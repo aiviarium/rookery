@@ -303,3 +303,33 @@ rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.2.0", case = cam
   StepState = enum(148, sigils = [133, 134, 135, 136, 137])
   Step = struct(149)
 }
+
+// The views of the jobs: the main one lists them, and view job follows one
+// (rookery.clients.views.jobs_views).
+rookery_jobs: sparrow.facet("rookery.jobs", version = "1.2.0", case = camel, implements = rookery_jobs_v1) {
+  view("", {
+    title = "Jobs",
+    body = [
+      {show = {
+        call = {method = list},
+        display = {
+          path = [jobs],
+          fields = [[kind], [subject], [state], [started_at]],
+          each = [
+            {link = {view = "job", label = "Open", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}}},
+          ],
+        },
+      }},
+    ],
+  })
+
+  view("job", {
+    title = "Job",
+    input = JobId,
+    body = [
+      {show = {call = {method = watch, set = [{to = [id], from = {input = []}}, {to = [log], from = {value = {bool = true}}}]}}},
+      {action = {call = {method = cancel, set = [{to = [], from = {input = []}}]}, label = "Cancel", confirm = "Cancel this job?"}},
+      {action = {call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry"}},
+    ],
+  })
+}

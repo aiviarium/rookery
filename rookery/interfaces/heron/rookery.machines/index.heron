@@ -258,3 +258,37 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.1.0", ca
   MachineState = enum(521, sigils = [524, 525, 526, 527, 528, 529, 533, 534])
   HostType = enum(560, sigils = [560, 561, 562])
 }
+
+// The views of the machines: the main one lists them, and view machine acts on one
+// (rookery.clients.views.machines_views).
+rookery_machines: sparrow.facet("rookery.machines", version = "1.1.0", case = camel, implements = rookery_machines_v1) {
+  view("", {
+    title = "Machines",
+    body = [
+      {show = {
+        call = {method = list},
+        display = {
+          path = [machines],
+          fields = [[name], [state], [provisioner]],
+          each = [
+            {link = {view = "machine", label = "Open", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}}},
+            {action = {call = {method = destroy, set = [{to = [], from = {item = [id]}}]}, label = "Destroy", confirm = "Destroy this machine?"}},
+          ],
+        },
+      }},
+    ],
+  })
+
+  view("machine", {
+    title = "Machine",
+    input = MachineId,
+    body = [
+      {show = {call = {method = get, set = [{to = [], from = {input = []}}]}}},
+      {show = {call = {method = logs, set = [{to = [id], from = {input = []}}, {to = [follow], from = {value = {bool = true}}}]}}},
+      {action = {call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry"}},
+      {action = {call = {method = refresh, set = [{to = [], from = {input = []}}]}, label = "Refresh"}},
+      {form = {call = {method = set_power, set = [{to = [id], from = {input = []}}]}, label = "Start or stop"}},
+      {form = {call = {method = exec, set = [{to = [id], from = {input = []}}]}, label = "Run a command"}},
+    ],
+  })
+}

@@ -9,8 +9,11 @@
 package interfaces
 
 import (
+	"bytes"
 	"embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"sort"
 	"sync"
 
@@ -31,6 +34,12 @@ const (
 
 //go:embed documents/*.sparrow
 var documents embed.FS
+
+// The facet documents of the trees that write a facet beside their
+// interface, to author its views (facets/<name>.sparrow).
+//
+//go:embed facets/*.sparrow
+var facetDocuments embed.FS
 
 // Def is one interface: its name, its version, who implements it, and its
 // document.
@@ -77,6 +86,28 @@ func (d *Def) build() {
 			d.hash, d.err = d.iface.Hash()
 		}
 	})
+}
+
+// Authored returns the annotations of the facet the interface's tree
+// writes beside it, which carry the facet's authored views, or nil when it
+// writes none. The facet is the interface's: the same definitions with
+// their ids.
+func (d *Def) Authored() (schema.Annotations, error) {
+	b, err := facetDocuments.ReadFile("facets/" + d.Name + ".sparrow")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	f, err := schema.DecodeFacet(b)
+	if err != nil {
+		return nil, fmt.Errorf("facets/%s.sparrow: %w", d.Name, err)
+	}
+	if f.Name != d.Name || f.Version != d.Version || !bytes.Equal(f.Implements, d.Hash()) {
+		return nil, fmt.Errorf("facets/%s.sparrow is %s %s of another interface: run heron/generate.sh", d.Name, f.Name, f.Version)
+	}
+	return f.Annotations, nil
 }
 
 // Interface returns a copy of the interface document. It panics if the

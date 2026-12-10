@@ -24,6 +24,10 @@ import (
 // types, services and sigils, the core error-detail types its errors carry,
 // and implements set to the interface hash. An empty name means the
 // interface's name. The facet ID is left 0 for the node to choose.
+//
+// The facet describes itself as Sparrow's renderers read it: each doc
+// comment of the interface is the definition's sparrow.doc. A facet of the
+// interface's own name also carries the views its tree authors.
 func Facet(d *interfaces.Def, name string) *schema.Facet {
 	iface := d.Interface()
 	if name == "" {
@@ -33,6 +37,15 @@ func Facet(d *interfaces.Def, name string) *schema.Facet {
 		Name: name, Version: iface.Version,
 		Types: iface.Types, Services: iface.Services, Sigils: iface.Sigils,
 		Implements: d.Hash(), Retired: d.Retired(), Annotations: schema.Annotations{},
+	}
+	if name == d.Name {
+		authored, err := d.Authored()
+		if err != nil {
+			panic(err)
+		}
+		for k, v := range authored {
+			f.Annotations[k] = v
+		}
 	}
 	ts, ss := interfaces.ErrorDetailTypes()
 	for _, t := range ts {
@@ -45,8 +58,39 @@ func Facet(d *interfaces.Def, name string) *schema.Facet {
 			f.Sigils = append(f.Sigils, s)
 		}
 	}
+	describe(f)
 	return f.Canonical()
 }
+
+// describe turns the doc comments the interfaces carry as `doc` into the
+// description annotation renderers read, sparrow.doc.
+func describe(f *schema.Facet) {
+	move := func(a schema.Annotations) {
+		if v, ok := a[interfaces.DocKey]; ok {
+			delete(a, interfaces.DocKey)
+			a[descriptionKey] = v
+		}
+	}
+	for i := range f.Types {
+		move(f.Types[i].Annotations)
+		for j := range f.Types[i].Fields {
+			move(f.Types[i].Fields[j].Annotations)
+		}
+	}
+	for i := range f.Services {
+		move(f.Services[i].Annotations)
+		for j := range f.Services[i].Methods {
+			move(f.Services[i].Methods[j].Annotations)
+		}
+	}
+	for i := range f.Sigils {
+		move(f.Sigils[i].Annotations)
+	}
+}
+
+// descriptionKey is the annotation of a definition's description
+// (sparrow.views.descriptions).
+const descriptionKey = "sparrow.doc"
 
 // Implements reports why a facet does not implement an interface: it must
 // claim the interface's hash, and conform to it.

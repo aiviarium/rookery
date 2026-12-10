@@ -439,3 +439,35 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.8.0", case = c
   InviteKind = enum(545, sigils = [544, 545])
   HostType = enum(560, sigils = [560, 561, 562])
 }
+
+// The views of the hosts: the main one lists them live, and view host acts on one
+// (rookery.clients.views.hosts_views).
+rookery_hosts: sparrow.facet("rookery.hosts", version = "1.8.0", case = camel, implements = rookery_hosts_v1) {
+  view("", {
+    title = "Hosts",
+    body = [
+      {show = {
+        call = {method = watch},
+        display = {
+          fields = [[changed, name], [changed, state], [changed, last_seen_at]],
+          each = [
+            {link = {view = "host", label = "Open", input = {type = HostId, set = [{to = [], from = {item = [changed, id]}}]}}},
+            {action = {call = {method = apply, set = [{to = [host], from = {item = [changed, id]}}]}, label = "Apply"}},
+          ],
+        },
+      }},
+    ],
+  })
+
+  view("host", {
+    title = "Host",
+    input = HostId,
+    body = [
+      {show = {call = {method = get, set = [{to = [], from = {input = []}}]}}},
+      {action = {call = {method = apply, set = [{to = [host], from = {input = []}}]}, label = "Apply"}},
+      {action = {call = {method = remove, set = [{to = [id], from = {input = []}}]}, label = "Remove", confirm = "Remove this host?"}},
+      {form = {call = {method = update, set = [{to = [id], from = {input = []}}]}, label = "Update"}},
+      {form = {call = {method = run_action, set = [{to = [host], from = {input = []}}]}, label = "Run an action"}},
+    ],
+  })
+}
