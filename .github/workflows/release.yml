@@ -63,12 +63,10 @@ jobs:
         run: |
           bin="$RUNNER_TEMP/bin"
           ROOKERY_DOWNLOAD_URL="file://$PWD/dist" ROOKERY_INSTALL_DIR="$bin" sh install.sh
-          MAGPIE_DOWNLOAD_URL="file://$PWD/dist" MAGPIE_INSTALL_DIR="$bin" sh rookery/platform/install.sh
           "$bin/rookery" help >/dev/null
           "$bin/rookery" version --json | cmp - dist/release.json
-          "$bin/magpie" version --json | cmp - dist/magpie-release.json
           test "$("$bin/rookery" --version)" = "rookery $VERSION"
-          for m in release magpie-release; do
+          for m in release; do
             test "$(jq -r .version dist/$m.json)" = "$VERSION"
             test "$(jq -r .commit dist/$m.json)" = "$GITHUB_SHA"
           done

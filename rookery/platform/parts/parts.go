@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/apps"
 	"github.com/aiviarium/rookery/rookery/platform/blobs"
-	"github.com/aiviarium/rookery/rookery/platform/config"
+	"github.com/aiviarium/rookery/rookery/platform/blobs/bytestore"
 	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/documents"
 	"github.com/aiviarium/rookery/rookery/platform/entities"
@@ -53,9 +53,9 @@ type Options struct {
 	Signals data.Signals
 	// DataDir is the server's data directory; blobs go in DataDir/blobs.
 	DataDir string
-	// BlobStore says where blob bytes are kept. Its zero value is the
-	// filesystem store under DataDir/blobs.
-	BlobStore config.BlobStore
+	// Bytes is where blob bytes are kept; nil is the filesystem store
+	// under DataDir/blobs.
+	Bytes bytestore.Store
 	// SettingsDefaults and SettingsFixed are the server config's values
 	// of settings (settings.Options Deployment and Fixed).
 	SettingsDefaults, SettingsFixed map[string]json.RawMessage
@@ -121,9 +121,12 @@ func Open(ctx context.Context, o Options) (*Parts, error) {
 		return
 	})
 	step("blobs", func() (e error) {
-		store, err := o.BlobStore.Open(ctx, o.DataDir)
-		if err != nil {
-			return err
+		store := o.Bytes
+		if store == nil {
+			var err error
+			if store, err = bytestore.NewFS(filepath.Join(o.DataDir, "blobs")); err != nil {
+				return err
+			}
 		}
 		p.Blobs, e = blobs.Open(blobs.Options{Storage: o.Storages.Blobs, Bytes: store, Dir: filepath.Join(o.DataDir, "blobs")})
 		return

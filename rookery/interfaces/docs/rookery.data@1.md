@@ -5,7 +5,7 @@
 Rows of the collections apps declare, queried with structured filters, aggregates, history and batches; live queries and change feeds as streams.
 
 - Version: 1.0.0
-- Implemented by: magpie.data on node magpie
+- Implemented by: rookery.data on node rookery
 - Hash: `016a3db3e20d9d51ab5e3ac1be9358939c4fe32044340d0117774ce629bdf65456`
 - Vectors: [vectors/rookery.data@1.json](../vectors/rookery.data@1.json)
 

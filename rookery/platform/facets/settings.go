@@ -31,8 +31,8 @@ func buildSettings(d Deps) (*node.Facet, error) {
 	if d.Settings == nil {
 		return nil, nil
 	}
-	f := &settingsFacet{newBase(d, interfaces.Settings, "magpie.settings")}
-	return f.bind(interfaces.Settings, "magpie.settings", map[string]handler{
+	f := &settingsFacet{newBase(d, interfaces.Settings, "rookery.settings")}
+	return f.bind(interfaces.Settings, "rookery.settings", map[string]handler{
 		"Settings.get":        f.get,
 		"Settings.list":       f.list,
 		"Settings.set":        f.set,
@@ -265,7 +265,7 @@ func (f *settingsFacet) auditAt(ctx context.Context, c caller, action, ns, key s
 // ChangedEvent is published on magpie.events when a value is set or
 // taken away. It names the setting and the layer, not the value: what a
 // setting resolves to depends on who asks, so a listener reads it again.
-const ChangedEvent = "magpie.settings.changed"
+const ChangedEvent = "rookery.settings.changed"
 
 func (f *settingsFacet) changed(ctx context.Context, c caller, ns, key string, at settings.At) {
 	p := map[string]any{"namespace": ns, "key": key, "scope": string(at.Scope)}

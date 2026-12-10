@@ -28,7 +28,7 @@ func buildData(d Deps) (*node.Facet, error) {
 	if d.Data == nil {
 		return nil, nil
 	}
-	f := &dataFacet{newBase(d, interfaces.Data, "magpie.data")}
+	f := &dataFacet{newBase(d, interfaces.Data, "rookery.data")}
 	hs := map[string]handler{
 		"Rows.find":        f.find,
 		"Rows.count":       f.count,
@@ -46,7 +46,7 @@ func buildData(d Deps) (*node.Facet, error) {
 		"Live.live":        f.live,
 		"Live.changes":     f.changes,
 	}
-	return f.bind(interfaces.Data, "magpie.data", hs)
+	return f.bind(interfaces.Data, "rookery.data", hs)
 }
 
 // ---- values in

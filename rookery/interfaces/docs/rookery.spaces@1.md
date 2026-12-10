@@ -5,7 +5,7 @@
 Spaces, the shared places rows, documents and entities live in, and the kinds apps contribute.
 
 - Version: 1.0.0
-- Implemented by: magpie.spaces on node magpie
+- Implemented by: rookery.spaces on node rookery
 - Hash: `01fd81bf578a0fc55b5d054046c6034bca1f46e7e6a47272cec73854b754ebcf87`
 - Vectors: [vectors/rookery.spaces@1.json](../vectors/rookery.spaces@1.json)
 

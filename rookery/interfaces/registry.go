@@ -135,15 +135,6 @@ func define(name, version, implementers, summary string) *Def {
 	return d
 }
 
-// defineInternal defines an interface between parts of Rookery that ship
-// together, such as the platform's server and its local command line. It
-// has no vectors or reference page, and may change in any release.
-func defineInternal(name, version, implementers, summary string) *Def {
-	d := &Def{Name: name, Version: version, Implementers: implementers, Summary: summary, Internal: true}
-	internal = append(internal, d)
-	return d
-}
-
 // Foreign wraps an interface another project defines, such as Sparrow's
 // sparrow.directory, so a facet can implement it with conform. It is not
 // one of All: its vectors and reference are its own project's.

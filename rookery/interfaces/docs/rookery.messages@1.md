@@ -5,7 +5,7 @@
 Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.
 
 - Version: 1.0.0
-- Implemented by: magpie.messages on node magpie
+- Implemented by: rookery.messages on node rookery
 - Hash: `0115bec0a99eb53bfe7b017fed7b032444108b54c93f81d1dea6eee2d1ae8edb8d`
 - Vectors: [vectors/rookery.messages@1.json](../vectors/rookery.messages@1.json)
 

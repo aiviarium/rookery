@@ -70,7 +70,7 @@ lane_integration() { gowork; go test -p 4 -race -timeout 3m -run Integration -co
 lane_platform() {
   gowork
   # The packages whose tests need no Postgres; pg runs the rest.
-  (cd rookery/platform && go test -p 4 -race -timeout 3m ./api ./seal/... ./jobs/... ./events/... ./filter/... ./cli ./config ./install ./slicectl ./release ./backup ./backups ./dbdump ./blobs/bytestore/... ./sqlite/... \
+  (cd rookery/platform && go test -p 4 -race -timeout 3m ./api ./seal/... ./jobs/... ./events/... ./filter/... ./blobs/bytestore/... ./sqlite/... \
     ./internal/codes ./internal/dyn ./internal/ids ./internal/names ./internal/plain ./internal/rank ./internal/signal)
   rookery/platform/scripts/conformance-coverage
 }
@@ -102,13 +102,13 @@ lane_spec() {
 }
 
 lane_sh() {
-  sh -n install.sh; sh -n rookery/platform/install.sh; bash -n recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh scripts/e2e-docker.sh rookery/platform/scripts/*.sh
-  if have shellcheck; then shellcheck install.sh rookery/platform/install.sh scripts/test-install.sh rookery/platform/scripts/test-install.sh recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh rookery/platform/scripts/test-pg.sh rookery/platform/scripts/test-s3.sh; else skip "no shellcheck"; fi
+  sh -n install.sh; bash -n recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh scripts/e2e-docker.sh rookery/platform/scripts/*.sh
+  if have shellcheck; then shellcheck install.sh scripts/test-install.sh recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh rookery/platform/scripts/test-pg.sh rookery/platform/scripts/test-s3.sh; else skip "no shellcheck"; fi
   if have actionlint; then actionlint; else skip "no actionlint"; fi
-  sh scripts/test-install.sh; (cd rookery/platform && sh scripts/test-install.sh)
+  sh scripts/test-install.sh
   # Ubuntu's openssl is older than 3.5, which checks the signature; Alpine's is current.
   if have docker && docker info >/dev/null 2>&1; then
-    docker run --rm --security-opt label=disable -v "$PWD:/w:ro" -w /w alpine:3.22 sh -c 'apk add -q curl openssl && openssl version && sh scripts/test-install.sh && cd rookery/platform && sh scripts/test-install.sh'
+    docker run --rm --security-opt label=disable -v "$PWD:/w:ro" -w /w alpine:3.22 sh -c 'apk add -q curl openssl && openssl version && sh scripts/test-install.sh'
   else skip "install.sh with openssl 3.5 needs Docker"; fi
 }
 
@@ -120,7 +120,7 @@ lane_plugins() {
 lane_cross() {
   gowork
   for t in darwin/amd64 darwin/arm64 windows/amd64; do
-    echo "$t"; CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./rookery/cmd/rookery ./rookery/platform/cmd/magpie
+    echo "$t"; CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./rookery/cmd/rookery
   done
 }
 

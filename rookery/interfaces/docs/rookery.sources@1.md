@@ -5,7 +5,7 @@
 What Rookery keeps about code, whichever provider holds it: repositories registered as a version-control facet and a locator, change requests, statuses any app sets, actions apps offer and people run, and a timeline of events. Workflows such as merge queues are apps built on these.
 
 - Version: 1.0.0
-- Implemented by: magpie.sources on node magpie
+- Implemented by: rookery.sources on node rookery
 - Hash: `01a92e5bbb0fa8cc253a4e1cbd7a038fbf55e6e63ad0fd3bb40856d460f1de9c29`
 - Vectors: [vectors/rookery.sources@1.json](../vectors/rookery.sources@1.json)
 

@@ -5,7 +5,7 @@
 Files kept by id and hash, sent and read as byte streams.
 
 - Version: 1.0.0
-- Implemented by: magpie.blobs on node magpie
+- Implemented by: rookery.blobs on node rookery
 - Hash: `0129afde810f0e1f155b231f3023a2da1995583db04e22235df9c42bbb87a5f529`
 - Vectors: [vectors/rookery.blobs@1.json](../vectors/rookery.blobs@1.json)
 

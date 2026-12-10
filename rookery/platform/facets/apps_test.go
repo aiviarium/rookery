@@ -75,9 +75,9 @@ func newAppsEnv(t *testing.T) appsEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := node.New(node.Options{ID: "magpie"})
+	srv := node.New(node.Options{ID: "rookery"})
 	for _, f := range fs {
-		if f.Def.Name == "magpie.apps" {
+		if f.Def.Name == "rookery.apps" {
 			conform.AssertImplements(t, f, interfaces.Apps)
 		}
 		if _, err := srv.Add(ctx, f); err != nil {
@@ -101,11 +101,11 @@ func newAppsEnv(t *testing.T) appsEnv {
 
 func (e appsEnv) declare(as string, in map[string]any) (map[string]any, error) {
 	e.t.Helper()
-	out, err := e.call(as, "magpie.apps", "Apps.declare", e.ty("magpie.apps").MustStruct("AppDeclaration", in))
+	out, err := e.call(as, "rookery.apps", "Apps.declare", e.ty("rookery.apps").MustStruct("AppDeclaration", in))
 	if err != nil {
 		return nil, err
 	}
-	return e.fields("magpie.apps", "App", out), nil
+	return e.fields("rookery.apps", "App", out), nil
 }
 
 func strs(v any) []string {
@@ -131,7 +131,7 @@ func sameStrs(a []string, b ...string) bool {
 
 func TestAppsDeclare(t *testing.T) {
 	e := newAppsEnv(t)
-	at := e.ty("magpie.apps")
+	at := e.ty("rookery.apps")
 
 	// Its own namespace, by default; not another's, not magpie's.
 	app, err := e.declare(shop, map[string]any{"version": "1.0.0", "collections": []byte(shopOrders), "settings": []byte(shopSettings),
@@ -179,7 +179,7 @@ func TestAppsDeclare(t *testing.T) {
 	// nothing.
 	_, err = e.declare(shop, map[string]any{"version": "2", "collections": []byte(shopRenamed)})
 	wantCode(t, "a field dropped", err, status.FailedPrecondition)
-	if got := e.must(shop, "magpie.apps", "Apps.get", "shop"); e.fields("magpie.apps", "App", got)["version"] != "1.1.0" {
+	if got := e.must(shop, "rookery.apps", "Apps.get", "shop"); e.fields("rookery.apps", "App", got)["version"] != "1.1.0" {
 		t.Fatalf("after the refused change: %v", got)
 	}
 
@@ -200,13 +200,13 @@ func TestAppsDeclare(t *testing.T) {
 
 	// Everyone lists them; remove is the app's or an administrator's, and
 	// keeps the rows unless purged.
-	if l, _ := e.must(mo, "magpie.apps", "Apps.list", nil).([]any); len(l) != 1 {
+	if l, _ := e.must(mo, "rookery.apps", "Apps.list", nil).([]any); len(l) != 1 {
 		t.Fatalf("list: %v", l)
 	}
-	_, err = e.call(mo, "magpie.apps", "Apps.remove", at.MustStruct("RemoveApp", map[string]any{"namespace": "shop"}))
+	_, err = e.call(mo, "rookery.apps", "Apps.remove", at.MustStruct("RemoveApp", map[string]any{"namespace": "shop"}))
 	wantCode(t, "mo removes shop", err, status.PermissionDenied)
-	e.must(shop, "magpie.apps", "Apps.remove", at.MustStruct("RemoveApp", map[string]any{"namespace": "shop"}))
-	_, err = e.call(mo, "magpie.apps", "Apps.get", "shop")
+	e.must(shop, "rookery.apps", "Apps.remove", at.MustStruct("RemoveApp", map[string]any{"namespace": "shop"}))
+	_, err = e.call(mo, "rookery.apps", "Apps.get", "shop")
 	wantCode(t, "a removed app", err, status.NotFound)
 	if app, err = e.declare(shop, map[string]any{"version": "4", "collections": []byte(shopOrders)}); err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestAppsDeclare(t *testing.T) {
 	if full, err := e.data.Holds(e.ctx, "shop", "carts"); err != nil || !full {
 		t.Fatalf("the cart kept: %v %v", full, err)
 	}
-	e.must(ada, "magpie.apps", "Apps.remove", at.MustStruct("RemoveApp", map[string]any{"namespace": "shop", "purge": true}))
+	e.must(ada, "rookery.apps", "Apps.remove", at.MustStruct("RemoveApp", map[string]any{"namespace": "shop", "purge": true}))
 	if cols, err := e.data.Declared(e.ctx, "shop"); err != nil || cols != nil {
 		t.Fatalf("purged: %v %v", cols, err)
 	}

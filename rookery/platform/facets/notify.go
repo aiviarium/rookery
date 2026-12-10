@@ -19,13 +19,13 @@ import (
 
 // AnsweredEvent is the event a notification's sender gets when it is
 // answered. Its payload has id, kind, action and by.
-const AnsweredEvent = "magpie.notify.answered"
+const AnsweredEvent = "rookery.notify.answered"
 
 type notifyFacet struct{ base }
 
 func buildNotify(d Deps) (*node.Facet, error) {
-	f := &notifyFacet{newBase(d, interfaces.Notify, "magpie.notify")}
-	return f.bind(interfaces.Notify, "magpie.notify", map[string]handler{
+	f := &notifyFacet{newBase(d, interfaces.Notify, "rookery.notify")}
+	return f.bind(interfaces.Notify, "rookery.notify", map[string]handler{
 		"Notify.send":          f.send,
 		"Notify.list":          f.list,
 		"Notify.markRead":      f.markRead,
@@ -212,8 +212,8 @@ func (f *notifyFacet) watch(ctx context.Context, call *session.ServerCall, c cal
 type storageFacet struct{ base }
 
 func buildStorage(d Deps) (*node.Facet, error) {
-	f := &storageFacet{newBase(d, interfaces.Storage, "magpie.storage")}
-	return f.bind(interfaces.Storage, "magpie.storage", map[string]handler{
+	f := &storageFacet{newBase(d, interfaces.Storage, "rookery.storage")}
+	return f.bind(interfaces.Storage, "rookery.storage", map[string]handler{
 		"Storage.get":    f.get,
 		"Storage.set":    f.set,
 		"Storage.delete": f.delete,

@@ -5,7 +5,7 @@
 Values by key with revisions, for a namespace's own state, globally, per space or per person.
 
 - Version: 1.0.0
-- Implemented by: magpie.storage on node magpie
+- Implemented by: rookery.storage on node rookery
 - Hash: `010f8120a999c5c8470cda13d435f1c6db258113702ee12af9433b680af1ef39c9`
 - Vectors: [vectors/rookery.storage@1.json](../vectors/rookery.storage@1.json)
 

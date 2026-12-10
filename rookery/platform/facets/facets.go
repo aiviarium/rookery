@@ -26,12 +26,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
-	"github.com/aiviarium/sparrow/signin"
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
@@ -75,11 +73,6 @@ type Deps struct {
 	Messages *messages.Messages
 	// Sources serves magpie.sources.
 	Sources sources.Storage
-	// Accounts serves magpie.accounts: Magpie's own sign-in, while it is
-	// on.
-	Accounts *signin.Issuer
-	// Server serves magpie.server.
-	Server *Server
 	// AdminGroups are the hub's groups whose members administer Magpie
 	// (server.json's access.admins), beside the built-in admins group and
 	// the issuer's admin group.
@@ -92,8 +85,7 @@ type Deps struct {
 }
 
 // Names of the facilities' facets Build always makes, in its order.
-var Names = []string{"magpie.access", "magpie.audit", "magpie.directory", "magpie.events", "magpie.jobs", "magpie.notify",
-	"magpie.secrets", "magpie.storage", "magpie.topics", "magpie.users"}
+var Names = []string{"rookery.directory", "rookery.events", "rookery.notify", "rookery.storage", "rookery.topics", "rookery.users"}
 
 // builders make every facet, by name. The facilities' are always made; a
 // part's builder returns nil, nil when its part is not in Deps.
@@ -101,28 +93,22 @@ var builders = []struct {
 	name  string
 	build func(Deps) (*node.Facet, error)
 }{
-	{"magpie.access", buildAccess},
-	{"magpie.accounts", buildAccounts},
-	{"magpie.apps", buildApps},
-	{"magpie.audit", buildAudit},
-	{"magpie.blobs", buildBlobs},
-	{"magpie.data", buildData},
-	{"magpie.directory", buildDirectory},
-	{"magpie.documents", buildDocuments},
-	{"magpie.entities", buildEntities},
-	{"magpie.events", buildEvents},
-	{"magpie.issues", buildIssues},
-	{"magpie.messages", buildMessages},
-	{"magpie.sources", buildSources},
-	{"magpie.jobs", buildJobs},
-	{"magpie.notify", buildNotify},
-	{"magpie.secrets", buildSecrets},
-	{"magpie.server", buildServer},
-	{"magpie.settings", buildSettings},
-	{"magpie.spaces", buildSpaces},
-	{"magpie.storage", buildStorage},
-	{"magpie.topics", buildTopics},
-	{"magpie.users", buildUsers},
+	{"rookery.apps", buildApps},
+	{"rookery.blobs", buildBlobs},
+	{"rookery.data", buildData},
+	{"rookery.directory", buildDirectory},
+	{"rookery.documents", buildDocuments},
+	{"rookery.entities", buildEntities},
+	{"rookery.events", buildEvents},
+	{"rookery.issues", buildIssues},
+	{"rookery.messages", buildMessages},
+	{"rookery.sources", buildSources},
+	{"rookery.notify", buildNotify},
+	{"rookery.settings", buildSettings},
+	{"rookery.spaces", buildSpaces},
+	{"rookery.storage", buildStorage},
+	{"rookery.topics", buildTopics},
+	{"rookery.users", buildUsers},
 }
 
 // Build makes the facets. It starts nothing.
@@ -174,15 +160,15 @@ type caller struct {
 // people, the spaces they were let into and the settings there. A guest
 // has no personal settings layers (caller.ownPrincipal).
 var guestMethods = map[string]bool{
-	"magpie.users/Users.search":           true,
-	"magpie.directory/Directory.lookup":   true,
-	"magpie.directory/Directory.search":   true,
-	"magpie.directory/Directory.avatar":   true,
-	"magpie.spaces/Spaces.list":           true,
-	"magpie.spaces/Spaces.get":            true,
-	"magpie.settings/Settings.get":        true,
-	"magpie.settings/Settings.list":       true,
-	"magpie.settings/Settings.namespaces": true,
+	"rookery.users/Users.search":           true,
+	"rookery.directory/Directory.lookup":   true,
+	"rookery.directory/Directory.search":   true,
+	"rookery.directory/Directory.avatar":   true,
+	"rookery.spaces/Spaces.list":           true,
+	"rookery.spaces/Spaces.get":            true,
+	"rookery.settings/Settings.get":        true,
+	"rookery.settings/Settings.list":       true,
+	"rookery.settings/Settings.namespaces": true,
 }
 
 func (b base) bind(def *interfaces.Def, name string, hs map[string]handler) (*node.Facet, error) {
@@ -261,6 +247,9 @@ func (c caller) own(what, name string) error {
 	}
 	return session.Errorf(status.PermissionDenied, "%s %q is not in %s's namespace, %s.*", what, name, c.Principal, ns)
 }
+
+// by is who a write records as its author.
+func (c caller) by() string { return c.Principal }
 
 // person is the caller's principal when it is a person's.
 func (c caller) person() (string, error) {
@@ -373,57 +362,11 @@ func (b base) failureIn(v any) (api.Failure, error) {
 	return f, nil
 }
 
-func (b base) progressOut(p *api.Progress) any {
-	if p == nil {
-		return nil
-	}
-	m := map[string]any{"done": p.Done}
-	if p.Total > 0 {
-		m["total"] = p.Total
-	}
-	if p.Note != "" {
-		m["note"] = p.Note
-	}
-	return b.mustStruct("Progress", m)
-}
-
 func (b base) levelOut(l api.Level) any {
 	if l == api.LevelNone {
 		return nil
 	}
 	return b.t.Enum("Level." + l.String())
-}
-
-func (b base) levelIn(v any) (api.Level, error) {
-	l, ok := api.ParseLevel(b.t.EnumName(v))
-	if !ok || l == api.LevelNone {
-		return 0, invalid("a level is view, use or manage")
-	}
-	return l, nil
-}
-
-// logLevel is a log level's sigil; one this side does not know is info.
-func (b base) logLevel(l string) uint64 {
-	if id, ok := b.t.Sigil("LogLevel." + l); ok {
-		return id
-	}
-	return b.t.Enum("LogLevel.info")
-}
-
-func (b base) grantOut(g api.ResourceGrant) value.Struct {
-	return b.mustStruct("Grant", map[string]any{"principal": g.Principal, "resource": g.Resource,
-		"level": b.levelOut(g.Level), "createdAt": g.CreatedAt, "createdBy": g.CreatedBy})
-}
-
-// timeIn reads a time field, zero when absent.
-func timeIn(v any) time.Time {
-	switch t := v.(type) {
-	case cbor.Time:
-		return t.Time().UTC()
-	case time.Time:
-		return t
-	}
-	return time.Time{}
 }
 
 // opt is nil for a zero value, so an optional field is left out.

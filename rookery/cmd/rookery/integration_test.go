@@ -142,17 +142,17 @@ func TestIntegrationServe(t *testing.T) {
 	if _, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", "rookery.none"); err != nil {
 		t.Fatalf("rookery.jobs on the local socket: %v", err)
 	}
-	// The platform's facets are gone: rookery serve publishes no
-	// rookery.spaces.
-	if n.Session().PeerFacet("rookery.spaces") != nil {
-		t.Fatal("rookery serve still publishes rookery.spaces")
+	// The platform's facets are rookery serve's: rookery.spaces is beside
+	// rookery.jobs.
+	if n.Session().PeerFacet("rookery.spaces") == nil {
+		t.Fatal("rookery serve publishes no rookery.spaces")
 	}
 	n.Close()
 	if _, err := os.Stat(config.StoreFile(dir)); err != nil {
 		t.Fatalf("the store's file is not in rookery serve's directory: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(serveDir, "blobs")); err == nil {
-		t.Fatal("rookery serve made a blobs directory")
+	if _, err := os.Stat(filepath.Join(serveDir, "blobs")); err != nil {
+		t.Fatalf("the blobs are not in rookery serve's directory: %v", err)
 	}
 
 	// A restart keeps the state: the host, and the hub link serve made.

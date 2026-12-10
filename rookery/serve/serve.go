@@ -66,6 +66,9 @@ type Options struct {
 	Version string
 	// Modules are Rookery's own facets of node rookery, usually Modules().
 	Modules []facet.Module
+	// Platform builds the platform's facets of node rookery, beside the
+	// modules' own; nil publishes none.
+	Platform func(facet.Deps) ([]*node.Facet, error)
 	// HostStatusEvery is how often the server records when hosts were
 	// last connected (default DefaultHostStatusEvery).
 	HostStatusEvery time.Duration
@@ -269,6 +272,13 @@ func (s *Server) Run(ctx context.Context) error {
 	facets, err := s.facets(deps)
 	if err != nil {
 		return err
+	}
+	if s.o.Platform != nil {
+		pf, err := s.o.Platform(deps)
+		if err != nil {
+			return fmt.Errorf("the platform's facets: %w", err)
+		}
+		facets = append(facets, pf...)
 	}
 	if s.o.SocketPath != "" {
 		lf, err := s.localFacet()

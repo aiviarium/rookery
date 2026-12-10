@@ -5,7 +5,7 @@
 The things apps register by URI so others can resolve, search, read and reference them.
 
 - Version: 1.0.0
-- Implemented by: magpie.entities on node magpie
+- Implemented by: rookery.entities on node rookery
 - Hash: `013d410ec2c7b4c9042fd4774e48f9dfb732e20a6ca4a7343cc22eae474ddacd3c`
 - Vectors: [vectors/rookery.entities@1.json](../vectors/rookery.entities@1.json)
 

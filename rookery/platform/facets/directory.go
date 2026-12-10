@@ -27,8 +27,8 @@ import (
 type directoryFacet struct{ base }
 
 func buildDirectory(d Deps) (*node.Facet, error) {
-	f := &directoryFacet{newBase(d, interfaces.Directory, "magpie.directory")}
-	return f.bind(interfaces.Directory, "magpie.directory", map[string]handler{
+	f := &directoryFacet{newBase(d, interfaces.Directory, "rookery.directory")}
+	return f.bind(interfaces.Directory, "rookery.directory", map[string]handler{
 		"Directory.self":   f.self,
 		"Directory.lookup": f.lookup,
 		"Directory.search": f.search,

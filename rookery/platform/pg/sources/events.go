@@ -108,8 +108,8 @@ func (s *Sources) AppendEvent(ctx context.Context, e sources.Event) (sources.Eve
 	if !eventKind.MatchString(e.Kind) || len(e.Kind) > 100 {
 		return e, fmt.Errorf("an event's kind is dot-separated lowercase words: %w", api.ErrInvalid)
 	}
-	if strings.HasPrefix(e.Kind, "magpie.") || e.Kind == "magpie" {
-		return e, fmt.Errorf("the events of kind magpie.* are Magpie's own: %w", api.ErrInvalid)
+	if strings.HasPrefix(e.Kind, "rookery.") || e.Kind == "rookery" {
+		return e, fmt.Errorf("the events of kind rookery.* are Rookery's own: %w", api.ErrInvalid)
 	}
 	if e.Summary, err = sources.Line("summary", e.Summary, sources.MaxTitle, true); err != nil {
 		return e, err

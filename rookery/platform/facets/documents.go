@@ -35,8 +35,8 @@ func buildDocuments(d Deps) (*node.Facet, error) {
 	if d.Documents == nil {
 		return nil, nil
 	}
-	f := &documentsFacet{newBase(d, interfaces.Documents, "magpie.documents")}
-	return f.bind(interfaces.Documents, "magpie.documents", map[string]handler{
+	f := &documentsFacet{newBase(d, interfaces.Documents, "rookery.documents")}
+	return f.bind(interfaces.Documents, "rookery.documents", map[string]handler{
 		"Documents.create":      f.create,
 		"Documents.get":         f.get,
 		"Documents.list":        f.list,

@@ -315,7 +315,7 @@ func (c *Controller) dialNode(ctx context.Context, link rk.HubLink) (*node.Node,
 		Session: c.o.Session, Logger: c.log,
 		// The hub's document holds no interface documents: the node brings
 		// those of the facets it publishes.
-		Interfaces: interfaces.Docs(interfaces.Rookery()...)})
+		Interfaces: interfaces.Docs(append(interfaces.Rookery(), interfaces.Platform()...)...)})
 	for _, f := range c.o.Facets {
 		if _, err := n.Add(ctx, f); err != nil {
 			return nil, err

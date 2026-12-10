@@ -24,8 +24,8 @@ func buildEntities(d Deps) (*node.Facet, error) {
 	if d.Entities == nil {
 		return nil, nil
 	}
-	f := &entitiesFacet{newBase(d, interfaces.Entities, "magpie.entities")}
-	return f.bind(interfaces.Entities, "magpie.entities", map[string]handler{
+	f := &entitiesFacet{newBase(d, interfaces.Entities, "rookery.entities")}
+	return f.bind(interfaces.Entities, "rookery.entities", map[string]handler{
 		"Entities.register":   f.register,
 		"Entities.remove":     f.remove,
 		"Entities.alias":      f.alias,

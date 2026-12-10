@@ -15,6 +15,7 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,8 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/names"
+
+	"github.com/aiviarium/rookery/rookery/platform/blobs/bytestore"
 )
 
 // Default paths.
@@ -95,6 +98,12 @@ type Server struct {
 	// Database is the server's Postgres database; nil keeps the store in
 	// SQLite, StoreFile.
 	Database *Database `json:"database,omitempty"`
+	// Blobs says where the bytes of blobs are kept; nil is a folder in
+	// rookery serve's directory.
+	Blobs *BlobStore `json:"blobs,omitempty"`
+	// Settings are this installation's values of declared settings:
+	// Defaults people may override and Fixed ones they may not.
+	Settings *Settings `json:"settings,omitempty"`
 	// Hub is the hub's part, which `rookery hub-config` turns into the
 	// sparrow hub's config.
 	Hub Hub `json:"hub"`
@@ -123,7 +132,7 @@ type Server struct {
 	Install *Install `json:"install,omitempty"`
 
 	// Ignored are the fields of an older server.json that ReadServer
-	// read past: databaseUrlFile, hooks, settings and the Zitadel stack's.
+	// read past: databaseUrlFile, hooks, plugins and the Zitadel stack's.
 	Ignored []string `json:"-"`
 	// Zitadel is what an earlier release's server.json recorded of the
 	// Zitadel it set up, which migrate-identity reads people from; nil
@@ -143,15 +152,13 @@ type LegacyZitadel struct {
 // legacyServer reads server.json with the fields of older releases that
 // Rookery no longer has, so that an existing file still reads: the
 // database's URL of a stack before the one store, the
-// address of a webhooks listener that is gone, the platform's settings,
-// the plugins' settings, whose one switch ran plugin code on the server,
+// address of a webhooks listener that is gone, the plugins' settings, whose one switch ran plugin code on the server,
 // and the identity stack of an install that predates the built-in issuer,
 // which keeps running at hub.oidc's issuer as an external provider.
 type legacyServer struct {
 	Server
 	DatabaseURLFile json.RawMessage `json:"databaseUrlFile"`
 	Hooks           json.RawMessage `json:"hooks"`
-	Settings        json.RawMessage `json:"settings"`
 	LegacyIdentity  json.RawMessage `json:"zitadel"`
 	Plugins         json.RawMessage `json:"plugins"`
 }
@@ -160,6 +167,63 @@ type legacyServer struct {
 // may carry a password, so it stays out of server.json.
 type Database struct {
 	URLFile string `json:"urlFile"`
+}
+
+// Settings are an installation's values of settings, by key.
+type Settings struct {
+	Defaults map[string]json.RawMessage `json:"defaults,omitempty"`
+	Fixed    map[string]json.RawMessage `json:"fixed,omitempty"`
+}
+
+// BlobStore says where the bytes of blobs are kept. Every server that
+// shares a database must share one: the filesystem kind serves one
+// instance, and an S3-compatible store serves many.
+type BlobStore struct {
+	// Kind is fs (default), a folder in rookery serve's directory, or s3,
+	// an S3-compatible bucket.
+	Kind string `json:"kind,omitempty"`
+	// S3 configures an S3-compatible store.
+	S3 S3Store `json:"s3,omitempty"`
+}
+
+// S3Store configures an S3-compatible byte store.
+type S3Store struct {
+	Endpoint  string `json:"endpoint,omitempty"`
+	Bucket    string `json:"bucket,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Prefix    string `json:"prefix,omitempty"`
+	Insecure  bool   `json:"insecure,omitempty"`
+	PathStyle bool   `json:"pathStyle,omitempty"`
+	// AccessKeyFile and SecretKeyFile hold the keys, which are secrets.
+	// Empty uses the environment or the instance's IAM role.
+	AccessKeyFile string `json:"accessKeyFile,omitempty"`
+	SecretKeyFile string `json:"secretKeyFile,omitempty"`
+}
+
+// OpenBlobs opens the byte store server.json names; dir holds the
+// filesystem store and every store's staging files.
+func (c *Server) OpenBlobs(ctx context.Context, dir string) (bytestore.Store, error) {
+	b := c.Blobs
+	if b == nil || b.Kind == "" || b.Kind == "fs" {
+		return bytestore.NewFS(filepath.Join(dir, "blobs"))
+	}
+	if b.Kind != "s3" {
+		return nil, fmt.Errorf("blobs.kind: %q is not fs or s3", b.Kind)
+	}
+	var access, secret string
+	var err error
+	if b.S3.AccessKeyFile != "" {
+		if access, err = ReadSecret(b.S3.AccessKeyFile); err != nil {
+			return nil, fmt.Errorf("blobs.s3.accessKeyFile: %w", err)
+		}
+	}
+	if b.S3.SecretKeyFile != "" {
+		if secret, err = ReadSecret(b.S3.SecretKeyFile); err != nil {
+			return nil, fmt.Errorf("blobs.s3.secretKeyFile: %w", err)
+		}
+	}
+	return bytestore.NewS3(ctx, bytestore.S3Options{Endpoint: b.S3.Endpoint, Bucket: b.S3.Bucket, Region: b.S3.Region, Prefix: b.S3.Prefix,
+		Insecure: b.S3.Insecure, PathStyle: b.S3.PathStyle, AccessKey: access, SecretKey: secret})
 }
 
 // DatabaseURL is the Postgres URL server.json names, or "" for SQLite.
@@ -453,7 +517,7 @@ func ReadServer(path string) (*Server, error) {
 	for _, f := range []struct {
 		v    json.RawMessage
 		name string
-	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}, {l.LegacyIdentity, "zitadel"}, {l.Plugins, "plugins"}} {
+	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.LegacyIdentity, "zitadel"}, {l.Plugins, "plugins"}} {
 		if f.v != nil {
 			c.Ignored = append(c.Ignored, f.name)
 		}

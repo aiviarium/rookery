@@ -29,8 +29,8 @@ func buildMessages(d Deps) (*node.Facet, error) {
 	if d.Messages == nil {
 		return nil, nil
 	}
-	f := &messagesFacet{newBase(d, interfaces.Messages, "magpie.messages")}
-	return f.bind(interfaces.Messages, "magpie.messages", map[string]handler{
+	f := &messagesFacet{newBase(d, interfaces.Messages, "rookery.messages")}
+	return f.bind(interfaces.Messages, "rookery.messages", map[string]handler{
 		"Conversations.createChannel":      f.createChannel,
 		"Conversations.open":               f.open,
 		"Conversations.conversation":       f.conversation,

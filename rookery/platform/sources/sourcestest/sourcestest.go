@@ -294,7 +294,7 @@ func events(t *testing.T, b Backend) {
 	s := b.Storage
 	r := repo(t, s, "alpha", "/srv/a")
 	target := sources.Target{Repository: r.ID, Kind: sources.TargetRepository}
-	_, err := s.AppendEvent(c, sources.Event{Target: target, Kind: "magpie.hidden", Namespace: "ci", Summary: "x"})
+	_, err := s.AppendEvent(c, sources.Event{Target: target, Kind: "rookery.hidden", Namespace: "ci", Summary: "x"})
 	is(t, err, api.ErrInvalid, "an event of Magpie's own kinds")
 	_, err = s.AppendEvent(c, sources.Event{Target: target, Kind: "Bad Kind", Namespace: "ci", Summary: "x"})
 	is(t, err, api.ErrInvalid, "a bad kind")

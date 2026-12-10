@@ -61,7 +61,7 @@ func BuiltinGrants(issuerID string) []rk.Grant {
 		return out
 	}
 	g := func(role string) string { return names.IssuerGroup(issuerID, role) }
-	return append(out, []rk.Grant{
+	out = append(out, []rk.Grant{
 		{Principal: g(RoleAdmin), Facet: "rookery.*", Level: "manage"},
 		{Principal: g(RoleAdmin), Facet: "host.*", Level: "manage"},
 		{Principal: g(RoleOps), Facet: "rookery.*", Level: "use"},
@@ -91,7 +91,18 @@ func BuiltinGrants(issuerID string) []rk.Grant {
 		// methods on other accounts are manage.
 		{Principal: g(RoleMember), Facet: "rookery.accounts", Level: "use"},
 	}...)
+	// The platform's facets check each person's level on what they touch.
+	for _, f := range PlatformFacets {
+		out = append(out, rk.Grant{Principal: g(RoleMember), Facet: f, Level: "use"})
+	}
+	return out
 }
+
+// PlatformFacets are the platform's facets of node rookery, which every
+// member uses.
+var PlatformFacets = []string{"rookery.apps", "rookery.blobs", "rookery.data", "rookery.directory", "rookery.documents", "rookery.entities",
+	"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.settings", "rookery.sources", "rookery.spaces",
+	"rookery.storage", "rookery.topics", "rookery.users"}
 
 // RoleLevel is the level a caller's groups give everywhere under a facet
 // name, such as host.<hex> or rookery.provisioners: the highest of the

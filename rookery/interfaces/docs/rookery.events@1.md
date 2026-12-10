@@ -5,7 +5,7 @@
 Events delivered at most once to whoever listens now.
 
 - Version: 1.0.0
-- Implemented by: magpie.events on node magpie
+- Implemented by: rookery.events on node rookery
 - Hash: `01589135d992f965646aec88aab86e8439926c0701cfb3ab330061b727b11b9e72`
 - Vectors: [vectors/rookery.events@1.json](../vectors/rookery.events@1.json)
 

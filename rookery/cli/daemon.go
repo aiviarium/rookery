@@ -140,6 +140,9 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 	}
+	if err := wirePlatform(ctx, c, st, o.Hub.IssuerID, log, &o); err != nil {
+		return err
+	}
 	o.Backup = facet.BackupFor(c, *path)
 	o.HubURL = serverHubURL(c)
 	o.EdgeURL = serverEdgeURL(c)

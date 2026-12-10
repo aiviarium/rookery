@@ -26,8 +26,8 @@ func buildApps(d Deps) (*node.Facet, error) {
 	if d.Apps == nil {
 		return nil, nil
 	}
-	f := &appsFacet{newBase(d, interfaces.Apps, "magpie.apps")}
-	return f.bind(interfaces.Apps, "magpie.apps", map[string]handler{
+	f := &appsFacet{newBase(d, interfaces.Apps, "rookery.apps")}
+	return f.bind(interfaces.Apps, "rookery.apps", map[string]handler{
 		"Apps.declare": f.declare,
 		"Apps.list":    f.list,
 		"Apps.get":     f.get,
@@ -93,7 +93,7 @@ func (f *appsFacet) declare(ctx context.Context, call *session.ServerCall, c cal
 		}
 	}
 	a, err := f.d.Apps.Declare(ctx, d)
-	f.audit(ctx, c, "magpie.apps.declare", data.AppURI(d.Namespace), api.Values{"version": d.Version, "prune": d.Prune}, err)
+	f.audit(ctx, c, "rookery.apps.declare", data.AppURI(d.Namespace), api.Values{"version": d.Version, "prune": d.Prune}, err)
 	var se *data.SchemaError
 	if errors.As(err, &se) {
 		reason := ""
@@ -147,6 +147,6 @@ func (f *appsFacet) remove(ctx context.Context, call *session.ServerCall, c call
 		return nil, err
 	}
 	_, err = f.d.Apps.Remove(ctx, ns, purge)
-	f.audit(ctx, c, "magpie.apps.remove", data.AppURI(ns), api.Values{"purge": purge}, err)
+	f.audit(ctx, c, "rookery.apps.remove", data.AppURI(ns), api.Values{"purge": purge}, err)
 	return nil, err
 }

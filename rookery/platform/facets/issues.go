@@ -28,8 +28,8 @@ func buildIssues(d Deps) (*node.Facet, error) {
 	if d.Issues == nil {
 		return nil, nil
 	}
-	f := &issuesFacet{newBase(d, interfaces.Issues, "magpie.issues")}
-	return f.bind(interfaces.Issues, "magpie.issues", map[string]handler{
+	f := &issuesFacet{newBase(d, interfaces.Issues, "rookery.issues")}
+	return f.bind(interfaces.Issues, "rookery.issues", map[string]handler{
 		"Issues.create":          f.create,
 		"Issues.get":             f.get,
 		"Issues.update":          f.update,

@@ -31,8 +31,8 @@ func buildSources(d Deps) (*node.Facet, error) {
 	if d.Sources == nil {
 		return nil, nil
 	}
-	f := &sourcesFacet{newBase(d, interfaces.Sources, "magpie.sources")}
-	return f.bind(interfaces.Sources, "magpie.sources", map[string]handler{
+	f := &sourcesFacet{newBase(d, interfaces.Sources, "rookery.sources")}
+	return f.bind(interfaces.Sources, "rookery.sources", map[string]handler{
 		"Repositories.register":         f.register,
 		"Repositories.repository":       f.repository,
 		"Repositories.repositories":     f.repositories,
@@ -269,7 +269,7 @@ func strPtr(m map[string]any, k string) *string {
 // SourcesChangedEvent is published on magpie.events when a repository is
 // registered or removed. It names the repository and the change, not what
 // else changed: a listener reads the space's sources again.
-const SourcesChangedEvent = "magpie.sources.changed"
+const SourcesChangedEvent = "rookery.sources.changed"
 
 // changed tells the listeners of a repository's registration or removal.
 func (f *sourcesFacet) changed(ctx context.Context, r sources.Repository, change string) {

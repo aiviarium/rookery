@@ -26,7 +26,7 @@ func TestDocumentsImplementsInterface(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range fs {
-		if f.Def.Name == "magpie.documents" {
+		if f.Def.Name == "rookery.documents" {
 			conform.AssertImplements(t, f, interfaces.Documents)
 			return
 		}

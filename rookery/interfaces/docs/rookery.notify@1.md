@@ -5,7 +5,7 @@
 Notifications in a person's inbox, answers, preferences, and a stream of new ones.
 
 - Version: 1.0.0
-- Implemented by: magpie.notify on node magpie
+- Implemented by: rookery.notify on node rookery
 - Hash: `0137a579292f7c5a4472804eab31cc1914a934089242cb07864d129fded556f3a6`
 - Vectors: [vectors/rookery.notify@1.json](../vectors/rookery.notify@1.json)
 

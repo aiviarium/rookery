@@ -20,8 +20,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/signal"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/jobs"
+	"github.com/aiviarium/rookery/rookery/platform/parts"
+	"github.com/aiviarium/rookery/rookery/platform/pg"
 	pgstore "github.com/aiviarium/rookery/rookery/platform/pg/store"
 	"github.com/aiviarium/rookery/rookery/platform/seal"
+	"github.com/aiviarium/rookery/rookery/platform/sqlite"
 	sqlitestore "github.com/aiviarium/rookery/rookery/platform/sqlite/store"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -56,6 +59,7 @@ type Store struct {
 	p      backend
 	signin signin.Storage
 	sqlite *sqlitestore.Store // nil on Postgres
+	pg     *pgstore.Store     // nil on SQLite
 
 	// mu orders the writes of Rookery's records, which one process makes:
 	// a name taken or free stays so until the write that checked it ends.
@@ -90,7 +94,7 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 			st.Close()
 			return nil, fmt.Errorf("store: the sign-in's tables: %w", err)
 		}
-		s.p, s.signin = st, ss
+		s.p, s.signin, s.pg = st, ss, st
 		return s, nil
 	}
 	if o.Path == "" {
@@ -118,6 +122,30 @@ func (s *Store) Close() { s.closeOnce.Do(s.p.Close) }
 
 // Platform is the platform's facilities on the same backend.
 func (s *Store) Platform() api.Platform { return s.p }
+
+// Parts opens the platform's parts beyond the facilities on the same
+// backend: data, apps, entities, settings, blobs, documents, issues,
+// messages and sources. o names the data directory, the byte store and
+// the settings; the store fills in the rest.
+func (s *Store) Parts(ctx context.Context, o parts.Options) (*parts.Parts, error) {
+	log := s.o.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	var err error
+	if s.sqlite != nil {
+		o.Storages, err = sqlite.Storages(s.sqlite, s.sqlite, s.sqlite, log.With("part", "data"))
+		o.Signals = s.sqlite
+	} else {
+		o.Storages, err = pg.Storages(s.pg.Pool(), s.pg, s.pg, log.With("part", "data"))
+		o.Signals = s.pg
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: the platform's parts: %w", err)
+	}
+	o.Platform, o.Key, o.Log = s.p, s.o.Key, log
+	return parts.Open(ctx, o)
+}
 
 // Signin is the storage of the embedded issuer, in the same database.
 func (s *Store) Signin() signin.Storage { return s.signin }

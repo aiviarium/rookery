@@ -7,7 +7,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api"
 )
 
-const users = "magpie.users"
+const users = "rookery.users"
 
 func TestUsersPrivacyForMembers(t *testing.T) {
 	e := newEnv(t)

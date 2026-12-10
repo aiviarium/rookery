@@ -5,7 +5,7 @@
 Durable topics with subscriptions, acknowledgements in a bidirectional stream, and dead letters.
 
 - Version: 1.0.0
-- Implemented by: magpie.topics on node magpie
+- Implemented by: rookery.topics on node rookery
 - Hash: `0103a15cd48a30ce9943ab855eb76d5fa9b9bc28b2cc43f14fbd59f878e022b3af`
 - Vectors: [vectors/rookery.topics@1.json](../vectors/rookery.topics@1.json)
 

@@ -156,7 +156,7 @@ func (s *Sources) CreateChange(ctx context.Context, n sources.NewChange) (source
 		asked = n.Reviewers
 		cid := id
 		_, err := s.record(ctx, tx, sources.Event{Target: sources.Target{Repository: n.Repository, Kind: sources.TargetChange, Change: &cid},
-			Kind: "magpie.change.opened", Namespace: ns(n.Namespace), Actor: n.By,
+			Kind: "rookery.change.opened", Namespace: ns(n.Namespace), Actor: n.By,
 			Summary: fmt.Sprintf("#%d %s", last+1, n.Title)})
 		return err
 	})
@@ -299,7 +299,7 @@ func (s *Sources) update(ctx context.Context, tx pgx.Tx, id [16]byte, u sources.
 	}
 	cid := id
 	_, err = s.record(ctx, tx, sources.Event{Target: sources.Target{Repository: c.Repository, Kind: sources.TargetChange, Change: &cid},
-		Kind: "magpie.change.updated", Namespace: ns(namespace), Actor: by, Summary: summary, Data: changed})
+		Kind: "rookery.change.updated", Namespace: ns(namespace), Actor: by, Summary: summary, Data: changed})
 	return asked, err
 }
 
@@ -416,13 +416,13 @@ func (s *Sources) comment(ctx context.Context, n sources.NewComment, verdict str
 			nullable(verdict)); err != nil {
 			return err
 		}
-		kind, summary := "magpie.change.commented", fmt.Sprintf("#%d: a comment", c.Number)
+		kind, summary := "rookery.change.commented", fmt.Sprintf("#%d: a comment", c.Number)
 		if verdict != "" {
 			if _, err := tx.Exec(ctx, `INSERT INTO magpie.change_reviewers (change, principal, verdict, at) VALUES ($1, $2, $3, now())
 				ON CONFLICT (change, principal) DO UPDATE SET verdict = EXCLUDED.verdict, at = EXCLUDED.at`, n.Change, n.By, verdict); err != nil {
 				return err
 			}
-			kind, summary = "magpie.change.reviewed", fmt.Sprintf("#%d: %s", c.Number, verdict)
+			kind, summary = "rookery.change.reviewed", fmt.Sprintf("#%d: %s", c.Number, verdict)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE magpie.change_requests SET updated_at = now() WHERE id = $1", n.Change); err != nil {
 			return err

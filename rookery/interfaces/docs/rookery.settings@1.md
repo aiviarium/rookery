@@ -5,7 +5,7 @@
 Settings that apps and Rookery declare, resolving from the person, the space, the installation and the default.
 
 - Version: 1.0.0
-- Implemented by: magpie.settings on node magpie
+- Implemented by: rookery.settings on node rookery
 - Hash: `017db18a768cba56efee5947f9ce7cf5517a73cf6104140351285f1af058314d1d`
 - Vectors: [vectors/rookery.settings@1.json](../vectors/rookery.settings@1.json)
 

@@ -5,7 +5,7 @@
 The people who sign in, and the groups grants can name.
 
 - Version: 1.0.0
-- Implemented by: magpie.users on node magpie
+- Implemented by: rookery.users on node rookery
 - Hash: `0181653d5cde91aa1e1c6cc09675275cad37675f76e148a5c14b03102c39a6b2f5`
 - Vectors: [vectors/rookery.users@1.json](../vectors/rookery.users@1.json)
 

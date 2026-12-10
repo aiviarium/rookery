@@ -68,7 +68,7 @@ func (s *Sources) PostStatus(ctx context.Context, st sources.Status) (sources.St
 		if before.Valid && before.String == st.State {
 			return nil
 		}
-		_, err = s.record(ctx, sources.Event{Target: t, Kind: "magpie.status", Namespace: st.Namespace, Actor: st.By,
+		_, err = s.record(ctx, sources.Event{Target: t, Kind: "rookery.status", Namespace: st.Namespace, Actor: st.By,
 			Summary: st.Namespace + "/" + st.Name + ": " + st.State + ", " + st.Summary, Link: st.DetailsURL,
 			Data: api.Values{"name": st.Name, "state": st.State}})
 		return err
@@ -385,7 +385,7 @@ func (s *Sources) Invoke(ctx context.Context, namespace, action string, t source
 			string(input), by, dbtx.Now()); err != nil {
 			return err
 		}
-		if _, err := s.record(ctx, sources.Event{Target: t, Kind: "magpie.action.invoked", Namespace: namespace, Actor: by,
+		if _, err := s.record(ctx, sources.Event{Target: t, Kind: "rookery.action.invoked", Namespace: namespace, Actor: by,
 			Summary: a.Label, Data: api.Values{"invocation": ids.Hex(id), "action": action}}); err != nil {
 			return err
 		}
@@ -517,7 +517,7 @@ func (s *Sources) Resolve(ctx context.Context, namespace string, id [16]byte, su
 		if message != "" {
 			summary += ": " + message
 		}
-		_, err = s.record(ctx, sources.Event{Target: v.Target, Kind: "magpie.action.resolved", Namespace: namespace, Actor: by,
+		_, err = s.record(ctx, sources.Event{Target: v.Target, Kind: "rookery.action.resolved", Namespace: namespace, Actor: by,
 			Summary: summary, Data: api.Values{"invocation": ids.Hex(id), "action": v.Action, "state": state}})
 		return err
 	})

@@ -29,8 +29,8 @@ func buildBlobs(d Deps) (*node.Facet, error) {
 	if d.Blobs == nil {
 		return nil, nil
 	}
-	f := &blobsFacet{newBase(d, interfaces.Blobs, "magpie.blobs")}
-	return f.bind(interfaces.Blobs, "magpie.blobs", map[string]handler{
+	f := &blobsFacet{newBase(d, interfaces.Blobs, "rookery.blobs")}
+	return f.bind(interfaces.Blobs, "rookery.blobs", map[string]handler{
 		"Blobs.put":    f.put,
 		"Blobs.get":    f.get,
 		"Blobs.read":   f.read,

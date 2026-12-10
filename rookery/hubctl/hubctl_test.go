@@ -359,15 +359,10 @@ func TestMemberBuiltinGrants(t *testing.T) {
 	if hasGrant(gs, "*", "rookery.mesh") {
 		t.Error("* keeps a grant on the retired rookery.mesh")
 	}
-	// The platform's facets are not Rookery's: the document grants nothing
-	// on them.
-	for _, gone := range []string{"rookery.blobs", "rookery.data", "rookery.entities",
-		"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.settings",
-		"rookery.sources", "rookery.spaces", "rookery.storage", "rookery.topics", "rookery.users"} {
-		for _, g := range gs {
-			if g.Target == gone {
-				t.Errorf("the document grants %s on %s, which Rookery no longer serves", g.Principal, gone)
-			}
+	// The platform's facets are Rookery's too: members use each of them.
+	for _, f := range hubctl.PlatformFacets {
+		if !hasGrant(gs, testenv.MemberGroup, f) {
+			t.Errorf("the member group lacks a grant on %s", f)
 		}
 	}
 	for _, excluded := range []string{"rookery.audit", "rookery.plugins", "rookery.profiles", "rookery.release", "rookery.*"} {

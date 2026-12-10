@@ -70,20 +70,6 @@ export type BlobId = string
 /** A level on a resource. Each includes the ones before it. */
 export type Level = "view" | "use" | "manage"
 
-/** A level a principal holds on a resource. */
-export interface Grant {
-  /** Who holds it. */
-  principal: Principal
-  /** What it is on. */
-  resource: Uri
-  /** The level. */
-  level: Level
-  /** When it was granted. */
-  createdAt: Date
-  /** Who granted it. */
-  createdBy: Principal
-}
-
 /** A job that a method started. Follow it with rookery.jobs Jobs.watch. */
 export interface JobRef {
   /** The job's id. */
@@ -129,16 +115,14 @@ export type ErrorDetail =
   | { variant: "denied"; value: Denied }
   | { variant: "retry"; value: Retry }
 
-/** Why a call or a job failed: a state it needs that is not there, or what went wrong. Rookery's error detail. */
+/** A state that a call needs and that is not there. */
 export interface Precondition {
-  /** A stable dotted code, such as host.offline or machine.join_failed, or a core status's name when nothing more specific is known. */
+  /** A stable dotted code, such as data.feed.trimmed. */
   reason: string
-  /** What is wrong, for a person. Never protocol text, a stack trace or a secret. */
+  /** What is wrong, for a person. */
   message: string
   /** What to do next: a command, or the method to call. */
   fix?: string
-  /** Whether the same call or job may succeed when tried again unchanged, such as once a nest is back. Absent: no. */
-  retryable?: boolean
 }
 
 /** What an input conflicts with. */
@@ -153,7 +137,7 @@ export interface Conflict {
 
 /** What was not found. */
 export interface Missing {
-  /** What kind of thing, such as host or job. */
+  /** What kind of thing, such as space or job. */
   kind: string
   /** The id or name that was asked for. */
   id: string
@@ -183,112 +167,8 @@ export interface Failure {
   detail?: ErrorDetail
 }
 
-/** How much a log item matters. */
-export type LogLevel = "debug" | "info" | "warn" | "error"
-
-/** One item of a log: a job's, an apply's, a provisioner's. */
-export interface LogItem {
-  /** Its position in the log, from 1. Pass it as after to read on from it. */
-  seq: number
-  /** When it was written. */
-  at: Date
-  /** How much it matters. */
-  level: LogLevel
-  /** The line, without its newline. */
-  text: string
-  /** Structured data that goes with it, such as the task of an apply. */
-  fields?: ValueMap
-  /** The step it belongs to. */
-  step?: string
-}
-
-/** How far some work is. */
-export interface Progress {
-  /** Units done. */
-  done: number
-  /** Units in all, when known. */
-  total?: number
-  /** What it is doing now. */
-  note?: string
-}
-
 /** An app's id, such as notes: lowercase letters, digits and -. */
 export type AppId = string
-
-// ---- rookery.access@1
-
-/** Grants of view, use and manage on resources and records, with inheritance, and the caller's own levels. */
-export namespace access {
-  /** A level to grant. */
-  export interface GrantRequest {
-    /** The resource, such as host://<hex> or provisioner://<hex>. */
-    resource: Uri
-    /** Who gets it: a user, a group, a node, a plugin as plugin:<id>, or * for everyone signed in. */
-    principal: Principal
-    /** The level. It replaces a level the principal held there. */
-    level: Level
-  }
-
-  /** A grant to take away. */
-  export interface RevokeRequest {
-    /** The resource. */
-    resource: Uri
-    /** Whose. */
-    principal: Principal
-  }
-
-  /** Who holds what on a resource. */
-  export interface GrantList {
-    /** The resource. */
-    resource: Uri
-    /** Who made it, who holds manage on it. */
-    owner?: Principal
-    /** The grants on it. */
-    grants: Grant[]
-    /** Grants it takes from the resources it is in, such as a space. */
-    inherited: Grant[]
-  }
-
-  /** A level held on a resource. */
-  export interface Held {
-    /** The resource. */
-    resource: Uri
-    /** The level. Absent: none. */
-    level?: Level
-  }
-
-  /** Resources to check. */
-  export interface FilterRequest {
-    /** The resources, at most 1000. */
-    resources: Uri[]
-    /** The level to hold. */
-    level: Level
-  }
-
-  /** Someone else's level on a resource. */
-  export interface LevelOfRequest {
-    /** Whose level. */
-    principal: Principal
-    /** The resource. */
-    resource: Uri
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** Grants a principal a level on a resource. Needs manage on it. */
-    "Access.grant": { input: GrantRequest; output: Grant; kind: "unary" }
-    /** Takes a principal's grant on a resource away, and ends its open streams there. */
-    "Access.revoke": { input: RevokeRequest; output: null; kind: "unary" }
-    /** Who holds what on a resource. Needs manage on it. */
-    "Access.grants": { input: Uri; output: GrantList; kind: "unary" }
-    /** The level the caller holds on a resource. */
-    "Access.level": { input: Uri; output: Held; kind: "unary" }
-    /** Those of some resources the caller holds a level on, in one call. */
-    "Access.filter": { input: FilterRequest; output: Uri[]; kind: "unary" }
-    /** The level another principal holds on a resource. Needs manage on it. */
-    "Access.levelOf": { input: LevelOfRequest; output: Held; kind: "unary" }
-  }
-}
 
 // ---- rookery.apps@1
 
@@ -2942,72 +2822,6 @@ export namespace settings {
   }
 }
 
-// ---- rookery.secrets@1
-
-/** Secrets sealed at rest, globally for a namespace or for one person. */
-export namespace secrets {
-  /** Whose a secret is. */
-  export type SecretScope = "global" | "user"
-
-  /** A secret. */
-  export interface SecretKey {
-    /** The plugin, or rookery for the installation's own, such as host passwords and registry logins. */
-    namespace: string
-    /** Its name. */
-    name: string
-    /** Whose. */
-    scope: SecretScope
-  }
-
-  /** A secret, without its value. */
-  export interface SecretInfo {
-    /** Which. */
-    key: SecretKey
-    /** When it was set. */
-    updatedAt: Date
-    /** Who set it. */
-    updatedBy: Principal
-  }
-
-  /** Which secrets. */
-  export interface SecretQuery {
-    /** Only this namespace's. */
-    namespace?: string
-    /** Only this scope's. */
-    scope?: SecretScope
-  }
-
-  /** A secret to set, new or changed. */
-  export interface SetSecret {
-    /** Which. */
-    key: SecretKey
-    /** Its value. */
-    value: Uint8Array
-  }
-
-  /** A secret to rename. */
-  export interface RenameSecret {
-    /** Which. */
-    key: SecretKey
-    /** Its new name. */
-    name: string
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** The secrets the caller may see, without their values. */
-    "Secrets.list": { input: SecretQuery; output: SecretInfo[]; kind: "unary" }
-    /** A secret's value: a global one for its namespace's owner or an administrator, a person's for that person. */
-    "Secrets.get": { input: SecretKey; output: Uint8Array; kind: "unary" }
-    /** Sets a secret. Its value is sealed. */
-    "Secrets.set": { input: SetSecret; output: null; kind: "unary" }
-    /** Removes a secret. */
-    "Secrets.delete": { input: SecretKey; output: null; kind: "unary" }
-    /** Gives a secret another name. */
-    "Secrets.rename": { input: RenameSecret; output: null; kind: "unary" }
-  }
-}
-
 // ---- rookery.blobs@1
 
 /** Files kept by id and hash, sent and read as byte streams. */
@@ -3072,228 +2886,6 @@ export namespace blobs {
     "Blobs.read": { input: BlobRead; output: BlobData; kind: "unary" }
     /** Deletes a blob the caller put. */
     "Blobs.delete": { input: BlobId; output: null; kind: "unary" }
-  }
-}
-
-// ---- rookery.jobs@1
-
-/** Jobs and how to follow them, with their steps, and leases with fences. */
-export namespace jobs {
-  /** Where a job is. Readers treat values they don't know as running. */
-  export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled"
-
-  /** A job. */
-  export interface Job {
-    /** Its id. */
-    id: JobId
-    /** What it does, such as apply. */
-    kind: string
-    /** What it works on. */
-    subject?: Uri
-    /** Where it is. */
-    state: JobState
-    /** Its parameters. */
-    params: ValueMap
-    /** What it gave, once it succeeded. */
-    result?: Value
-    /** Why it failed. */
-    failure?: Failure
-    /** How far it is. */
-    progress?: Progress
-    /** Its attempt, from 1. */
-    attempt: number
-    /** How many attempts it gets. */
-    maxAttempts: number
-    /** Whether someone asked it to stop. */
-    cancelRequested: boolean
-    /** The seq of its last log item. */
-    logSize: number
-    /** When it was made. */
-    createdAt: Date
-    /** Who made it. */
-    createdBy: Principal
-    /** When it may start, for a delayed job. */
-    runAt?: Date
-    /** When its attempt started. */
-    startedAt?: Date
-    /** When it ended. */
-    finishedAt?: Date
-    /** The job that started it, such as a roll-out for each host's apply. */
-    parent?: JobId
-    /** Its steps, in order. Empty in list. */
-    steps?: Step[]
-  }
-
-  /** Which jobs, newest first. */
-  export interface JobQuery {
-    /** Only these kinds. Empty: all. */
-    kinds: string[]
-    /** Only jobs on this subject. */
-    subject?: Uri
-    /** Only these states. Empty: all. */
-    states: JobState[]
-    /** Only jobs this principal made. */
-    createdBy?: Principal
-    /** Only the jobs this one started. */
-    parent?: JobId
-    /** At most this many items. The callee may give fewer, and caps it. */
-    limit?: number
-    /** Go on after this position, from next of the previous page. */
-    after?: Cursor
-  }
-
-  /** A page of jobs. */
-  export interface JobPage {
-    /** The jobs. */
-    jobs: Job[]
-    /** Where the next page starts. Absent on the last page. */
-    next?: Cursor
-  }
-
-  /** Following a job. */
-  export interface WatchJob {
-    /** The job. */
-    id: JobId
-    /** Also send its log. */
-    log: boolean
-    /** Send log items after this seq. Absent: the whole log. */
-    after?: number
-  }
-
-  /** One event of a job being watched. */
-  export type JobEvent =
-    | { variant: "state"; value: Job }
-    | { variant: "log"; value: LogItem }
-    | { variant: "progress"; value: Progress }
-    | { variant: "step"; value: Step }
-
-  /** A part of a job's log. */
-  export interface LogRequest {
-    /** The job. */
-    id: JobId
-    /** Items after this seq. */
-    after?: number
-    /** At most this many, up to 1000. */
-    limit?: number
-  }
-
-  /** A part of a job's log. */
-  export interface LogPage {
-    /** The items. */
-    items: LogItem[]
-    /** The job's state when they were read. */
-    state: JobState
-  }
-
-  /** A job to start. */
-  export interface Enqueue {
-    /** Its kind. */
-    kind: string
-    /** Its parameters. */
-    params: ValueMap
-    /** What it works on. */
-    subject?: Uri
-    /** Enqueueing again with the same key gives the first job. */
-    idempotencyKey?: string
-    /** Not before this time. */
-    runAt?: Date
-    /** How many attempts it gets. 1 by default. */
-    maxAttempts?: number
-  }
-
-  /** A lease to take. */
-  export interface LeaseRequest {
-    /** Its name, in the caller's own namespace. */
-    name: string
-    /** Who holds it, for the record. */
-    holder: string
-    /** How long it lasts without a renewal. */
-    ttlMs: number
-  }
-
-  /** A held lease. */
-  export interface Lease {
-    /** Its name. */
-    name: string
-    /** Who holds it. */
-    holder: string
-    /** Its fence, which goes up each time it is taken. */
-    fence: number
-    /** When it lapses. */
-    expiresAt: Date
-  }
-
-  /** Extending a lease one holds. */
-  export interface LeaseRenew {
-    /** Its name. */
-    name: string
-    /** The fence it was taken at. */
-    fence: number
-    /** How long it lasts from now. */
-    ttlMs: number
-  }
-
-  /** Giving a lease up. */
-  export interface LeaseRelease {
-    /** Its name. */
-    name: string
-    /** The fence it was taken at. */
-    fence: number
-  }
-
-  /** Who holds a lease. */
-  export interface LeaseState {
-    /** Its name. */
-    name: string
-    /** The lease. Absent: free. */
-    lease?: Lease
-  }
-
-  /** How a step of a job stands. */
-  export type StepState = "pending" | "running" | "succeeded" | "failed" | "skipped"
-
-  /** A named part of a job's attempt. */
-  export interface Step {
-    /** Its id, stable within the attempt, at most 100 bytes. */
-    id: string
-    /** Where it comes in the attempt, from 1, in the order steps were first reported. */
-    ordinal: number
-    /** Its name, at most 200 bytes. */
-    name: string
-    /** Where it is. */
-    state: StepState
-    /** One line about it, the cause first when it failed, at most 500 bytes. */
-    summary?: string
-    /** When it started. */
-    startedAt?: Date
-    /** When it ended. */
-    endedAt?: Date
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** One job. */
-    "Jobs.get": { input: JobId; output: Job; kind: "unary" }
-    /** The jobs the caller may see, newest first. */
-    "Jobs.list": { input: JobQuery; output: JobPage; kind: "unary" }
-    /** A job's state, then its log and progress as they come, until it ends or the caller ends the call. */
-    "Jobs.watch": { input: WatchJob; output: JobEvent; kind: "serverStream" }
-    /** A part of a job's log after a seq. */
-    "Jobs.log": { input: LogRequest; output: LogPage; kind: "unary" }
-    /** Cancels a job: a queued one at once, a running one at its next check. */
-    "Jobs.cancel": { input: JobId; output: Job; kind: "unary" }
-    /** Runs a failed or cancelled job again with the same parameters, as a new job. */
-    "Jobs.retry": { input: JobId; output: JobRef; kind: "unary" }
-    /** Starts a job of a kind. */
-    "Jobs.enqueue": { input: Enqueue; output: JobRef; kind: "unary" }
-    /** Takes a lease that is free or lapsed, with a new fence. */
-    "Leases.acquire": { input: LeaseRequest; output: Lease; kind: "unary" }
-    /** Extends a lease the caller holds at its fence. */
-    "Leases.renew": { input: LeaseRenew; output: Lease; kind: "unary" }
-    /** Gives up a lease the caller holds. */
-    "Leases.release": { input: LeaseRelease; output: null; kind: "unary" }
-    /** Who holds a lease, at which fence, until when. */
-    "Leases.inspect": { input: string; output: LeaseState; kind: "unary" }
   }
 }
 
@@ -3616,91 +3208,6 @@ export namespace notify {
   }
 }
 
-// ---- rookery.audit@1
-
-/** The record of what was done, by whom, to what. */
-export namespace audit {
-  /** One thing done. */
-  export interface AuditEntry {
-    /** Its position in the record. */
-    seq: number
-    /** When. */
-    at: Date
-    /** Who did it. */
-    actor: Principal
-    /** The node it came through, when that is not the actor. */
-    via?: Principal
-    /** What, such as rookery.hosts.remove. */
-    action: string
-    /** What it was done to. */
-    subject?: Uri
-    /** More about it. Never secrets. */
-    details: ValueMap
-    /** Why it failed. Absent: it succeeded. */
-    outcome?: Failure
-  }
-
-  /** Which entries, newest first. */
-  export interface AuditQuery {
-    /** Only this actor's. */
-    actor?: Principal
-    /** Only these actions, or prefixes ending in *. Empty: all. */
-    actions: string[]
-    /** Only those on this subject. */
-    subject?: Uri
-    /** Not before this. */
-    since?: Date
-    /** Before this. */
-    until?: Date
-    /** Only those that failed. */
-    failedOnly: boolean
-    /** At most this many items. The callee may give fewer, and caps it. */
-    limit?: number
-    /** Go on after this position, from next of the previous page. */
-    after?: Cursor
-  }
-
-  /** A page of entries. */
-  export interface AuditPage {
-    /** The entries. */
-    entries: AuditEntry[]
-    /** Where the next page starts. Absent on the last page. */
-    next?: Cursor
-  }
-
-  /** Following the record. */
-  export interface AuditFollow {
-    /** Entries after this seq first. Absent: only new ones. */
-    after?: number
-    /** Only these actions, or prefixes ending in *. Empty: all. */
-    actions: string[]
-  }
-
-  /** Something the caller did, to record. */
-  export interface AuditRecord {
-    /** What, in the caller's namespace. */
-    action: string
-    /** What it was done to. */
-    subject?: Uri
-    /** The person the caller acted for, when Rookery passed them on. */
-    onBehalfOf?: Principal
-    /** More about it. Never secrets. */
-    details: ValueMap
-    /** Why it failed. */
-    outcome?: Failure
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** Entries of the record, newest first. */
-    "Audit.list": { input: AuditQuery; output: AuditPage; kind: "unary" }
-    /** Entries as they are recorded, until the caller ends the call. */
-    "Audit.follow": { input: AuditFollow; output: AuditEntry; kind: "serverStream" }
-    /** Records something the caller did, and answers its seq. */
-    "Audit.record": { input: AuditRecord; output: number; kind: "unary" }
-  }
-}
-
 // ---- rookery.users@1
 
 /** The people who sign in, and the groups grants can name. */
@@ -3869,276 +3376,8 @@ export namespace users {
   }
 }
 
-// ---- rookery.platform.accounts@1
-
-/** The accounts of the platform's own sign-in: invites, roles, deactivation, resets and the caller's own passkeys and password. */
-export namespace platform_accounts {
-  /** What an account may do: its groups at the hub. */
-  export type Role = "admin" | "member"
-
-  /** A person Rookery's sign-in signs in. Its id is their user record's. */
-  export interface Account {
-    /** Their id. */
-    id: UserId
-    /** Their name. */
-    name: string
-    /** Their email address. */
-    email?: string
-    /** Their role. */
-    role: Role
-    /** Whether they may sign in: false until their invite is used, and after deactivation. */
-    active: boolean
-    /** Until when password sign-in is paused after failed attempts. */
-    locked?: Date
-    /** When they were invited. */
-    createdAt: Date
-    /** When they last signed in. */
-    lastSignIn?: Date
-  }
-
-  /** A way to sign in. */
-  export type CredentialKind = "passkey" | "password"
-
-  /** A way the caller signs in. */
-  export interface Credential {
-    /** Its id: a passkey's credential id in base64url, or password. */
-    id: string
-    /** What it is. */
-    kind: CredentialKind
-    /** Its name. */
-    name: string
-    /** When it was added. */
-    createdAt: Date
-    /** When it last signed in. */
-    lastUsed?: Date
-  }
-
-  /** A link made for an account. */
-  export interface Invited {
-    /** The account. */
-    account: Account
-    /** The link, which works once. Its secret is in the fragment. */
-    link: string
-    /** When it expires. */
-    expiresAt: Date
-  }
-
-  /** Which accounts. */
-  export interface AccountQuery {
-    /** Words in their name, login or email address. */
-    text?: string
-    /** Also those who may not sign in. */
-    includeInactive: boolean
-    /** At most this many items. The callee may give fewer, and caps it. */
-    limit?: number
-    /** Go on after this position, from next of the previous page. */
-    after?: Cursor
-  }
-
-  /** A page of accounts. */
-  export interface AccountPage {
-    /** The accounts. */
-    accounts: Account[]
-    /** Where the next page starts. Absent on the last page. */
-    next?: Cursor
-  }
-
-  /** An invite to make. */
-  export interface AccountInvite {
-    /** The person's name, which they may change when they use the link. */
-    name?: string
-    /** Their email address. */
-    email?: string
-    /** Their role. */
-    role: Role
-    /** How long the link lasts: 7 days without, at most 30 days. */
-    hours?: number
-  }
-
-  /** Changing an account's role. */
-  export interface SetRole {
-    /** The account. */
-    id: UserId
-    /** Its new role. */
-    role: Role
-  }
-
-  /** Letting an account sign in, or not. */
-  export interface SetActive {
-    /** The account. */
-    id: UserId
-    /** Whether it may. */
-    active: boolean
-  }
-
-  /** A link that adds a way to sign in. */
-  export interface CredentialLink {
-    /** The link, which works once. Its secret is in the fragment. */
-    link: string
-    /** When it expires: 10 minutes after it is made. */
-    expiresAt: Date
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** The accounts, oldest first. */
-    "Accounts.list": { input: AccountQuery; output: AccountPage; kind: "unary" }
-    /** One account. */
-    "Accounts.get": { input: UserId; output: Account; kind: "unary" }
-    /** Makes an account, inactive until the link it answers is used. */
-    "Accounts.invite": { input: AccountInvite; output: Invited; kind: "unary" }
-    /** Ends an account's sessions and refresh tokens and answers a link, lasting 24 hours, that replaces its ways to sign in. */
-    "Accounts.resetSignIn": { input: UserId; output: Invited; kind: "unary" }
-    /** Changes an account's role. The last active administrator stays one. */
-    "Accounts.setRole": { input: SetRole; output: Account; kind: "unary" }
-    /** Lets an account sign in, or stops it and ends its sessions and refresh tokens. The last active administrator stays active, and an account without a way to sign in cannot be activated. */
-    "Accounts.setActive": { input: SetActive; output: Account; kind: "unary" }
-    /** Ends a pause of password sign-in after failed attempts. */
-    "Accounts.unlock": { input: UserId; output: Account; kind: "unary" }
-    /** Removes an account with its ways to sign in and its sessions. Its user record stays, disabled, so history keeps its name. The last active administrator stays. */
-    "Accounts.remove": { input: UserId; output: null; kind: "unary" }
-    /** The caller's ways to sign in. */
-    "Me.credentials": { input: null; output: Credential[]; kind: "unary" }
-    /** Removes one of the caller's ways to sign in. The last one stays. */
-    "Me.removeCredential": { input: string; output: null; kind: "unary" }
-    /** A link that adds a passkey or password to the caller's account. WebAuthn binds a passkey to the issuer's origin, so the client opens the link there. */
-    "Me.addCredentialLink": { input: null; output: CredentialLink; kind: "unary" }
-  }
-}
-
-// ---- rookery.platform.server@1
-
-/** The platform's server itself: the version it runs, the newest release, upgrades to it with rollback, and backups. */
-export namespace platform_server {
-  /** Why an upgrade to a release would be refused without force. */
-  export interface ReleaseBlocker {
-    /** What would break and what to do, in a sentence for people. */
-    message: string
-  }
-
-  /** What the last look at the release source found. */
-  export interface ReleaseCheck {
-    /** Where releases come from, such as github.com/aiviarium/rookery. */
-    source: string
-    /** The version of the newest release, such as 0.2.0. Absent before the first check, and when the last check failed. */
-    latest?: string
-    /** A link to that release's notes. */
-    notes?: string
-    /** When the source was last read. */
-    checkedAt?: Date
-    /** Why the last check failed, when it did. */
-    problem?: string
-    /** Whether latest is newer than the version the server runs. A version that is not a release, such as dev, is never behind. */
-    newer: boolean
-    /** When latest is newer: what refuses an upgrade to it without force, such as a release without a manifest to check. */
-    blockers?: ReleaseBlocker[]
-  }
-
-  /** How the last upgrade of the server is. Readers treat values they don't know as failed. */
-  export type UpgradeState = "running" | "restarting" | "done" | "rolledBack" | "failed"
-
-  /** The last upgrade of the server, which goes on across the restart it makes. */
-  export interface Upgrade {
-    /** Its id, which names it in the upgrade unit's log. */
-    id: string
-    /** How it is. */
-    state: UpgradeState
-    /** The version the server ran before. */
-    from: string
-    /** The version it moved, or tried to move, to. */
-    to: string
-    /** When the state last changed. */
-    at: Date
-    /** What went wrong, or what happened last. */
-    message?: string
-    /** The job that asked for it, when a call did. */
-    job?: JobId
-  }
-
-  /** Which release to upgrade to. */
-  export interface UpgradeRequest {
-    /** A release's version, such as 0.2.1 or v0.2.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back. */
-    version?: string
-    /** Upgrade even when the release has blockers. */
-    force?: boolean
-  }
-
-  /** The server and what is newer than it. */
-  export interface ServerInfo {
-    /** The version of the magpie program the server runs, such as 0.1.0, or dev. */
-    version: string
-    /** The operating system it runs on, such as linux. */
-    os: string
-    /** Its architecture, such as amd64 or arm64. */
-    arch: string
-    /** The newest release its release source offers. Checked on a schedule, and on request. */
-    release: ReleaseCheck
-    /** Whether the server upgrades itself to a newer release when it finds one. Off unless an administrator turns it on. */
-    autoUpgrade: boolean
-    /** The last upgrade of the server. Absent when no upgrade ran. */
-    upgrade?: Upgrade
-    /** Whether the server has the upgrade unit `magpie server install` puts in place. */
-    canUpgrade: boolean
-  }
-
-  /** A backup in the server's backups folder. */
-  export interface Backup {
-    /** Its file name, magpie-backup-<UTC time>.tar.gz. */
-    name: string
-    /** Its size in bytes. */
-    size: number
-    /** When it was made. */
-    createdAt: Date
-  }
-
-  /** A backup's bytes. */
-  export interface BackupData {
-    /** The backup. */
-    backup: Backup
-    /** Its bytes. */
-    data: ByteToken
-  }
-
-  /** A backup to keep. */
-  export interface BackupPut {
-    /** Its file name, magpie-backup-<UTC time>.tar.gz. */
-    name: string
-    /** Its size in bytes. */
-    size: number
-    /** Its bytes. */
-    data: ByteToken
-  }
-
-  export interface DownloadBackupInput {
-    name: string
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** The version the server runs, and what the last release check found. */
-    "Server.status": { input: null; output: ServerInfo; kind: "unary" }
-    /** Reads the release source now, and answers what it found. */
-    "Server.checkRelease": { input: null; output: ServerInfo; kind: "unary" }
-    /** Turns upgrading the server by itself on or off. */
-    "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
-    /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS and their signature, dumps the database when Rookery runs it, replaces the program keeping the one before, restarts and rolls back the program and the database if the new one does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. */
-    "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
-    /** Writes a backup into the server's backups folder: the database, every blob and the sealing key. Answers the backup it wrote. */
-    "Server.backup": { input: null; output: Backup; kind: "unary" }
-    /** The backups in the server's backups folder, newest first. */
-    "Server.backups": { input: null; output: Backup[]; kind: "unary" }
-    /** Restores a backup from the server's backups folder. The server stops, restores and starts again; the job streams its log until it restarts, which ends it. */
-    "Server.restore": { input: string; output: JobRef; kind: "unary" }
-    /** A backup's bytes from the server's backups folder, as a byte stream. */
-    "Server.downloadBackup": { input: DownloadBackupInput; output: BackupData; kind: "unary" }
-    /** Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't magpie-backup-<UTC time>.tar.gz. Answers the backup it kept. */
-    "Server.uploadBackup": { input: BackupPut; output: Backup; kind: "unary" }
-  }
-}
-
 /** The methods of every interface here, by interface name. */
 export interface Interfaces {
-  "rookery.access": access.Methods
   "rookery.apps": apps.Methods
   "rookery.data": data.Methods
   "rookery.spaces": spaces.Methods
@@ -4149,16 +3388,11 @@ export interface Interfaces {
   "rookery.sources": sources.Methods
   "rookery.storage": storage.Methods
   "rookery.settings": settings.Methods
-  "rookery.secrets": secrets.Methods
   "rookery.blobs": blobs.Methods
-  "rookery.jobs": jobs.Methods
   "rookery.topics": topics.Methods
   "rookery.events": events.Methods
   "rookery.notify": notify.Methods
-  "rookery.audit": audit.Methods
   "rookery.users": users.Methods
-  "rookery.platform.accounts": platform_accounts.Methods
-  "rookery.platform.server": platform_server.Methods
 }
 
 /** What describes an interface at run time. */
@@ -4172,19 +3406,6 @@ export interface Descriptor {
 
 /** Every interface here, by name. */
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
-  "rookery.access": {
-    name: "rookery.access",
-    version: "1.0.0",
-    hash: "014d97a2070ba4e6c10da65e493cca9f88dbb44e1fbded229bc54eb481dc7e46a9",
-    methods: {
-      "Access.grant": { kind: "unary", level: "use", idempotent: false },
-      "Access.revoke": { kind: "unary", level: "use", idempotent: true },
-      "Access.grants": { kind: "unary", level: "use", idempotent: true },
-      "Access.level": { kind: "unary", level: "use", idempotent: true },
-      "Access.filter": { kind: "unary", level: "use", idempotent: true },
-      "Access.levelOf": { kind: "unary", level: "use", idempotent: true },
-    },
-  },
   "rookery.apps": {
     name: "rookery.apps",
     version: "1.0.0",
@@ -4381,18 +3602,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Settings.namespaces": { kind: "unary", level: "use", idempotent: true },
     },
   },
-  "rookery.secrets": {
-    name: "rookery.secrets",
-    version: "1.0.0",
-    hash: "0121bc594d51d44f35ba2f990e0d1db6683a78cd37bf2b68f05ddfaa8e78045330",
-    methods: {
-      "Secrets.list": { kind: "unary", level: "use", idempotent: true },
-      "Secrets.get": { kind: "unary", level: "use", idempotent: true },
-      "Secrets.set": { kind: "unary", level: "use", idempotent: false },
-      "Secrets.delete": { kind: "unary", level: "use", idempotent: true },
-      "Secrets.rename": { kind: "unary", level: "use", idempotent: false },
-    },
-  },
   "rookery.blobs": {
     name: "rookery.blobs",
     version: "1.0.0",
@@ -4402,24 +3611,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Blobs.get": { kind: "unary", level: "use", idempotent: true },
       "Blobs.read": { kind: "unary", level: "use", idempotent: true },
       "Blobs.delete": { kind: "unary", level: "use", idempotent: true },
-    },
-  },
-  "rookery.jobs": {
-    name: "rookery.jobs",
-    version: "1.2.0",
-    hash: "01ca571b1120acd3615bbdb771daefe5575af4899f4bcb0e75139a850569c18cb4",
-    methods: {
-      "Jobs.get": { kind: "unary", level: "use", idempotent: true },
-      "Jobs.list": { kind: "unary", level: "use", idempotent: true },
-      "Jobs.watch": { kind: "serverStream", level: "use", idempotent: false },
-      "Jobs.log": { kind: "unary", level: "use", idempotent: true },
-      "Jobs.cancel": { kind: "unary", level: "use", idempotent: true },
-      "Jobs.retry": { kind: "unary", level: "use", idempotent: false },
-      "Jobs.enqueue": { kind: "unary", level: "use", idempotent: false },
-      "Leases.acquire": { kind: "unary", level: "use", idempotent: false },
-      "Leases.renew": { kind: "unary", level: "use", idempotent: false },
-      "Leases.release": { kind: "unary", level: "use", idempotent: true },
-      "Leases.inspect": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.topics": {
@@ -4458,16 +3649,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Notify.watch": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
-  "rookery.audit": {
-    name: "rookery.audit",
-    version: "1.1.0",
-    hash: "01e767a3925191c54155b45d2e018e60957c80d9df176983293bb9dca4b4597c81",
-    methods: {
-      "Audit.list": { kind: "unary", level: "manage", idempotent: true },
-      "Audit.follow": { kind: "serverStream", level: "manage", idempotent: false },
-      "Audit.record": { kind: "unary", level: "use", idempotent: false },
-    },
-  },
   "rookery.users": {
     name: "rookery.users",
     version: "1.0.0",
@@ -4486,40 +3667,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Groups.addMember": { kind: "unary", level: "manage", idempotent: true },
       "Groups.removeMember": { kind: "unary", level: "manage", idempotent: true },
       "Groups.members": { kind: "unary", level: "use", idempotent: true },
-    },
-  },
-  "rookery.platform.accounts": {
-    name: "rookery.platform.accounts",
-    version: "1.0.0",
-    hash: "014f6b3521e63acd12ef89ac121fcf695be1b004b765793e3833fbecc8cae3463f",
-    methods: {
-      "Accounts.list": { kind: "unary", level: "manage", idempotent: true },
-      "Accounts.get": { kind: "unary", level: "manage", idempotent: true },
-      "Accounts.invite": { kind: "unary", level: "manage", idempotent: false },
-      "Accounts.resetSignIn": { kind: "unary", level: "manage", idempotent: false },
-      "Accounts.setRole": { kind: "unary", level: "manage", idempotent: true },
-      "Accounts.setActive": { kind: "unary", level: "manage", idempotent: true },
-      "Accounts.unlock": { kind: "unary", level: "manage", idempotent: true },
-      "Accounts.remove": { kind: "unary", level: "manage", idempotent: true },
-      "Me.credentials": { kind: "unary", level: "use", idempotent: true },
-      "Me.removeCredential": { kind: "unary", level: "use", idempotent: true },
-      "Me.addCredentialLink": { kind: "unary", level: "use", idempotent: false },
-    },
-  },
-  "rookery.platform.server": {
-    name: "rookery.platform.server",
-    version: "1.0.0",
-    hash: "01a39d767e3147ffd1ba24d4ba290ab6e4bc0011d4c22fa5b8397bc7cd73e20982",
-    methods: {
-      "Server.status": { kind: "unary", level: "use", idempotent: true },
-      "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
-      "Server.setAutoUpgrade": { kind: "unary", level: "manage", idempotent: false },
-      "Server.upgrade": { kind: "unary", level: "manage", idempotent: false },
-      "Server.backup": { kind: "unary", level: "manage", idempotent: false },
-      "Server.backups": { kind: "unary", level: "manage", idempotent: true },
-      "Server.restore": { kind: "unary", level: "manage", idempotent: false },
-      "Server.downloadBackup": { kind: "unary", level: "manage", idempotent: false },
-      "Server.uploadBackup": { kind: "unary", level: "manage", idempotent: false },
     },
   },
 }

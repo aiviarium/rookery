@@ -50,10 +50,10 @@ func TestReadServerReadsPastRemovedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"databaseUrlFile", "hooks", "settings", "plugins"}; !slices.Equal(c.Ignored, want) {
+	if want := []string{"databaseUrlFile", "hooks", "plugins"}; !slices.Equal(c.Ignored, want) {
 		t.Fatalf("Ignored = %v, want %v", c.Ignored, want)
 	}
-	if c.DataDir != "/srv/rookery" || c.Log != "debug" {
+	if c.DataDir != "/srv/rookery" || c.Log != "debug" || c.Settings == nil || len(c.Settings.Defaults) != 1 {
 		t.Fatalf("the other fields: %+v", c)
 	}
 

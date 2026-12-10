@@ -23,8 +23,8 @@ func buildSpaces(d Deps) (*node.Facet, error) {
 	if d.Data == nil {
 		return nil, nil
 	}
-	f := &spacesFacet{newBase(d, interfaces.Spaces, "magpie.spaces")}
-	return f.bind(interfaces.Spaces, "magpie.spaces", map[string]handler{
+	f := &spacesFacet{newBase(d, interfaces.Spaces, "rookery.spaces")}
+	return f.bind(interfaces.Spaces, "rookery.spaces", map[string]handler{
 		"Spaces.list":   f.list,
 		"Spaces.get":    f.get,
 		"Spaces.create": f.create,

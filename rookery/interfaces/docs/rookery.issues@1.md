@@ -5,7 +5,7 @@
 The issues of spaces with a key, such as projects and teams: numbered by the key, with workflow states from the space's settings, priorities, assignees, labels, estimates, due dates, cycles, sub-issues and relations, a manual order for boards, saved views, comments, activity, descriptions as documents, issue:// entities, notifications and a live watch.
 
 - Version: 1.0.0
-- Implemented by: magpie.issues on node magpie
+- Implemented by: rookery.issues on node rookery
 - Hash: `016992d57224c9760d80bcc658a5bf72ecadeeff6f8b10af00fa56b03b85518d37`
 - Vectors: [vectors/rookery.issues@1.json](../vectors/rookery.issues@1.json)
 

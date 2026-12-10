@@ -5,7 +5,7 @@
 What apps declare about themselves: their collections, kinds of space and settings, in one idempotent declaration with a version.
 
 - Version: 1.0.0
-- Implemented by: magpie.apps on node magpie
+- Implemented by: rookery.apps on node rookery
 - Hash: `015edffd4e4a1ba91637f6f4b2324d7199c968b916e1cfd67b6ead8bfe8cc69473`
 - Vectors: [vectors/rookery.apps@1.json](../vectors/rookery.apps@1.json)
 

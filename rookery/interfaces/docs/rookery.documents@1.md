@@ -5,7 +5,7 @@
 Documents people edit together: records, content as Markdown, ProseMirror JSON or text, server-side edits, live Yjs sync as byte streams, and saved versions.
 
 - Version: 1.0.0
-- Implemented by: magpie.documents on node magpie
+- Implemented by: rookery.documents on node rookery
 - Hash: `01e29e747647701a914e9b55f2b5eb22ce313fcdd965189271c1a54aa90f94fdfb`
 - Vectors: [vectors/rookery.documents@1.json](../vectors/rookery.documents@1.json)
 
