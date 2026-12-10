@@ -166,6 +166,9 @@ func (h *hostsFacet) probe(ctx context.Context, call *session.ServerCall) (any, 
 
 // addOverSSH is Hosts.add: the pending host now, the enrolment as a job.
 func (h *hostsFacet) addOverSSH(ctx context.Context, call *session.ServerCall) (any, error) {
+	if h.d.Single {
+		return nil, h.single()
+	}
 	in, err := call.Input()
 	if err != nil {
 		return nil, err

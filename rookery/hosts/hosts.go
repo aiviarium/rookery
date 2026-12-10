@@ -234,6 +234,9 @@ const (
 // invite adds a host, pending, with a one-time invite for rookery host
 // join. Its hub link comes when it joins.
 func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any, error) {
+	if h.d.Single {
+		return nil, h.single()
+	}
 	in, err := call.Input()
 	if err != nil {
 		return nil, err
@@ -403,6 +406,14 @@ func validName(s string) bool {
 		}
 	}
 	return true
+}
+
+// single refuses a host invite on a single machine, whose hub listens on
+// loopback: the machine itself is its one host (rookery.topology.single_machine_hosts).
+func (h *hostsFacet) single() error {
+	const msg = "this is a single-machine install, whose hub listens on loopback only: more hosts need a server install"
+	return h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition",
+		map[string]any{"reason": "hosts.single_machine", "message": msg, "fix": "install a server with `rookery server install`"})
 }
 
 // noEdge refuses to invite a host to a server without an edge.

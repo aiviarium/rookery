@@ -170,7 +170,7 @@ func commands() []command {
 		{"server auto-upgrade", "[on|off] [--local]", "whether the server upgrades itself to a newer release (off unless turned on)", runServerAutoUpgrade},
 		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},
 		{"hub-config", "--config FILE", "write the sparrow hub's config from the server's hub section (the rookery-hub unit runs this before the hub)", runHubConfig},
-		{"serve", "--config FILE", "run rookery serve, node rookery (the rookery-serve unit runs this)", runServe},
+		{"serve", "[--config FILE]", "run rookery serve, node rookery: the rookery-serve unit runs it, and with no config, a single machine runs it on its local hub", runServe},
 		{"update", "[--to VERSION] [--release-url URL]", "replace this program with the newest release, or the one named, checked against its SHA256SUMS", runUpdate},
 		{"version", "[--json]", "print the version (also rookery --version); --json prints the release manifest", runVersion},
 	}

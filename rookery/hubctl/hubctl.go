@@ -48,12 +48,19 @@ type Options struct {
 	// BootstrapCredential is the bootstrap administrator's bearer
 	// credential.
 	BootstrapCredential string
+	// BootstrapAuth, when set, signs in as the bootstrap administrator in
+	// place of that credential: a key's, made afresh for each session.
+	BootstrapAuth func() *wire.Auth
 	// Facets are published by node rookery.
 	Facets []*node.Facet
 	// IssuerID is the identity provider's ID at the hub (hub.oidc's id),
 	// which qualifies its groups (group:admin@<IssuerID>). Empty when
 	// people do not sign in.
 	IssuerID string
+	// Administrator is the one principal that administers where nobody
+	// signs in, as on a single machine: the hub's bootstrap
+	// administrator, key:<fingerprint>. Empty with an issuer.
+	Administrator string
 	// ConfirmWithin is the confirmWithinMs of every commit: at least
 	// ConfirmSteps times Timeout, the most a confirmation takes (default
 	// that).
@@ -323,8 +330,11 @@ func (c *Controller) dialNode(ctx context.Context, link rk.HubLink) (*node.Node,
 // adminSession opens a new session as the bootstrap administrator, with a
 // client of facet: the slice's, or "" for the hub's document.
 func (c *Controller) adminSession(ctx context.Context, facet string) (*node.Node, *admin.Client, error) {
-	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, c.o.BootstrapCredential)},
-		Session: c.o.Session, Logger: c.log})
+	auth := &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, c.o.BootstrapCredential)}
+	if c.o.BootstrapAuth != nil {
+		auth = c.o.BootstrapAuth()
+	}
+	n := node.New(node.Options{Auth: auth, Session: c.o.Session, Logger: c.log})
 	dctx, cancel := c.call(ctx)
 	defer cancel()
 	conn, err := c.o.Dial(dctx)
@@ -487,7 +497,7 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	if err := c.adoptEnrolled(ctx, snap.Config); err != nil {
 		return 0, err
 	}
-	want, err := Desired(ctx, c.o.State, c.o.IssuerID)
+	want, err := Desired(ctx, c.o.State, c.o.IssuerID, c.o.Administrator)
 	if err != nil {
 		return 0, err
 	}

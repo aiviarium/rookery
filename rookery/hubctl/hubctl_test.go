@@ -50,7 +50,7 @@ func hasGrant(gs []admin.Grant, p, f string) bool {
 }
 
 func desired(t *testing.T, e *testenv.Env) *admin.Config {
-	d, err := hubctl.Desired(context.Background(), e.State, testenv.Issuer)
+	d, err := hubctl.Desired(context.Background(), e.State, testenv.Issuer, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,6 +367,33 @@ func TestMemberBuiltinGrants(t *testing.T) {
 	for _, excluded := range []string{"rookery.audit", "rookery.plugins", "rookery.profiles", "rookery.release", "rookery.*"} {
 		if hasGrant(gs, testenv.MemberGroup, excluded) {
 			t.Errorf("the member group is unexpectedly granted %s", excluded)
+		}
+	}
+}
+
+// Where nobody signs in, the one administrator, the hub's key holder,
+// manages Rookery's facets and hosts, and the document names no group.
+func TestAdministratorManagesWhereNobodySignsIn(t *testing.T) {
+	e := testenv.New(t)
+	if _, err := hubctl.EnsureLink(e.Ctx, e.State, hubctl.RookeryNode); err != nil {
+		t.Fatal(err)
+	}
+	const admin1 = "key:0123456789abcdef"
+	d, err := hubctl.Desired(e.Ctx, e.State, "", admin1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := grantsOf(t, d)
+	for _, f := range []string{"rookery.*", "host.*"} {
+		found := false
+		for _, g := range gs {
+			found = found || (g.Principal == admin1 && g.Target == f && g.Level == admin.LevelManage)
+		}
+		if !found {
+			t.Errorf("the administrator has no manage grant on %s", f)
+		}
+		if hasGrant(gs, testenv.MemberGroup, f) {
+			t.Errorf("a group is granted %s with no issuer", f)
 		}
 	}
 }

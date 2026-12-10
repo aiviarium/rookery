@@ -30,6 +30,7 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	oidc "github.com/aiviarium/sparrow/go/client"
 	"github.com/aiviarium/sparrow/go/compat"
+	"github.com/aiviarium/sparrow/go/keyauth"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -238,14 +239,14 @@ func DialEndpoints(ctx context.Context, e *config.Endpoints, n Net) (transport.C
 	return dial(ctx, loopbackFirst(e.WebTransport), loopbackFirst(e.WebSocket), pin, n)
 }
 
-// Local dials the hub on the same machine, by the endpoints file in its
-// directory, read at each dial so a hub restarted on other ports is
-// found. It is how rookery serve reaches its hub.
-func Local(hubDir string) func(ctx context.Context) (transport.Conn, error) {
+// Local dials the hub on the same machine, by the endpoints read at each
+// dial so a hub restarted on other ports is found. It is how rookery serve
+// reaches its hub.
+func Local(read func() (*config.Endpoints, error)) func(ctx context.Context) (transport.Conn, error) {
 	return func(ctx context.Context) (transport.Conn, error) {
-		e, err := config.ReadEndpoints(hubDir)
+		e, err := read()
 		if err != nil {
-			return nil, fmt.Errorf("the hub's endpoints (%s): %w; is rookery-hub running?", hubDir, err)
+			return nil, fmt.Errorf("the hub's endpoints: %w; is the hub running?", err)
 		}
 		return DialEndpoints(ctx, e, nil)
 	}
@@ -322,8 +323,12 @@ func loopback(raw string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Connect opens a session at the hub as the signed-in person.
+// Connect opens a session at the hub as the signed-in person, or, for a
+// client with a key (a single machine's), as the key's holder.
 func (h *Hub) Connect(ctx context.Context) (*node.Node, error) {
+	if h.Config.Key != "" {
+		return h.connectKey(ctx)
+	}
 	tok, err := h.AccessToken(ctx)
 	if err != nil {
 		return nil, err
@@ -364,6 +369,32 @@ func (h *Hub) Connect(ctx context.Context) (*node.Node, error) {
 			return nil, fmt.Errorf("the hub refused the session (%v); run `rookery login`", err)
 		}
 		return nil, fmt.Errorf("the session handshake: %w", err)
+	}
+	return n, nil
+}
+
+// connectKey opens a session signed in with the key the client names.
+func (h *Hub) connectKey(ctx context.Context) (*node.Node, error) {
+	k, err := keyauth.Load(h.Config.Key)
+	if err != nil {
+		return nil, fmt.Errorf("the hub administrator's key: %w", err)
+	}
+	pin, err := tlspin.Parse(h.Config.Pin)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	conn, err := Dial(ctx, h.Config.Hub, pin, h.Net)
+	if err != nil {
+		return nil, err
+	}
+	self := compat.Self{Name: "rookery", Version: strings.TrimPrefix(h.Version, "v")}
+	n := node.New(node.Options{Auth: k.Auth(keyauth.Audience(h.Config.Hub), time.Now()),
+		Session: func(c *session.Config) { bulk.Configure(c); c.Client = self }})
+	if err := n.Connect(ctx, conn, false); err != nil {
+		_ = conn.Close(status.Cancelled, "handshake failed")
+		return nil, fmt.Errorf("the hub refused the key %s: %w", h.Config.Key, err)
 	}
 	return n, nil
 }

@@ -23,7 +23,7 @@ import (
 // in rookery serve's directory or the S3 store server.json names, and
 // their background work runs with the server's.
 func wirePlatform(ctx context.Context, c *config.Server, st *store.Store, issuerID string, log *slog.Logger, o *serve.Options) error {
-	dir := config.ServeDir(c.DataDir)
+	dir := c.ServeDir()
 	if b := c.Blobs; b != nil && b.Kind == "s3" && (b.S3.Insecure || strings.HasPrefix(b.S3.Endpoint, "http://")) {
 		log.Warn("the S3 byte store does not use TLS", "endpoint", b.S3.Endpoint)
 	}

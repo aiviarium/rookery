@@ -20,7 +20,7 @@ func servePlugins(_ context.Context, st *store.Store, c *config.Server, o *serve
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	dir := config.ServeDir(c.DataDir)
+	dir := c.ServeDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}

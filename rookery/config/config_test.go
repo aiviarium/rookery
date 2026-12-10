@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,5 +110,41 @@ func TestReadAdminLink(t *testing.T) {
 	}
 	if _, err := ReadAdminLink(filepath.Join(t.TempDir(), "none.json")); err == nil {
 		t.Fatal("a missing file reads")
+	}
+}
+
+// TestReadLocalHub reads the descriptor Sparrow's local hub keeps, and says
+// how to start a hub when there is none.
+func TestReadLocalHub(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := ReadLocalHub(dir); !errors.Is(err, ErrNoLocalHub) {
+		t.Fatalf("no descriptor: %v, want ErrNoLocalHub", err)
+	}
+	pin := strings.Repeat("ab", 32)
+	d := `{"webtransport":"https://127.0.0.1:7443/sparrow/wt","websocket":"wss://127.0.0.1:7443/sparrow/ws","web":"https://127.0.0.1:7443",
+		"certHash":"` + pin + `","pin":"` + pin + `","key":"/state/admin.key","credential":"/state/admin.token",
+		"listeners":[{"webtransport":"https://127.0.0.1:7443/sparrow/wt","websocket":"wss://127.0.0.1:7443/sparrow/ws","web":"https://127.0.0.1:7443"}]}`
+	if err := os.WriteFile(filepath.Join(dir, RunningFile), []byte(d), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := ReadLocalHub(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.KeyFile != "/state/admin.key" || h.Pin != pin || h.Web[0] != "https://127.0.0.1:7443" || h.WebSocketURL != "wss://127.0.0.1:7443/sparrow/ws" {
+		t.Fatalf("local hub %+v", h)
+	}
+}
+
+// TestSingleKeepsItsFilesInItsDirectory: a single machine's state is
+// rookery.db, blobs/ and seal.key in one directory, not under serve/.
+func TestSingleKeepsItsFilesInItsDirectory(t *testing.T) {
+	c := Single("/state/rookery")
+	if c.StoreFile() != "/state/rookery/rookery.db" || c.ServeDir() != "/state/rookery" || c.SecretKeyFile != "/state/rookery/seal.key" {
+		t.Fatalf("single machine: store %s, serve %s, key %s", c.StoreFile(), c.ServeDir(), c.SecretKeyFile)
+	}
+	s := &Server{DataDir: "/var/lib/rookery"}
+	if s.StoreFile() != StoreFile(s.DataDir) || s.ServeDir() != ServeDir(s.DataDir) {
+		t.Fatalf("a server install's files moved: %s, %s", s.StoreFile(), s.ServeDir())
 	}
 }

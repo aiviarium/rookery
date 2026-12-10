@@ -69,6 +69,9 @@ type Deps struct {
 	// Restore is the upgrade unit for a restore, in place of Upgrade
 	// (tests); nil uses Upgrade.
 	Restore Restorer
+	// Single says the server is a single-machine install: no host but the
+	// machine itself joins, and there are no accounts.
+	Single bool
 	// Docker says the server is a Docker install, whose nests make machines
 	// with the Docker engine rather than Incus.
 	Docker bool

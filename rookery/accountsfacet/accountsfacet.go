@@ -36,8 +36,11 @@ type accountsFacet struct {
 }
 
 // Build makes the facet. Without an identity provider of Rookery's own it
-// still answers, with unavailable.
+// still answers, with unavailable; a single machine publishes none.
 func Build(d facet.Deps) (*node.Facet, error) {
+	if d.Single {
+		return nil, nil
+	}
 	f := &accountsFacet{Base: facet.NewBase(d, interfaces.Accounts, Name), idp: d.Identity}
 	return f.Bind(map[string]facet.Handler{
 		"Accounts.list":             f.manage(f.list),

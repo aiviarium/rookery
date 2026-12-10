@@ -122,6 +122,26 @@ type Server struct {
 	// upgrade or an install again needs no flags. Nothing reads it but
 	// the install.
 	Install *Install `json:"install,omitempty"`
+	// Single is a single-machine install (Single): it has no file, and
+	// keeps its state directly in DataDir.
+	Single bool `json:"-"`
+}
+
+// ServeDir is rookery serve's directory: blobs and the plugins' folders.
+func (c *Server) ServeDir() string {
+	if c.Single {
+		return c.DataDir
+	}
+	return ServeDir(c.DataDir)
+}
+
+// StoreFile is the SQLite database of the store, when no Postgres
+// database is named.
+func (c *Server) StoreFile() string {
+	if c.Single {
+		return filepath.Join(c.DataDir, "rookery.db")
+	}
+	return StoreFile(c.DataDir)
 }
 
 // Database names a Postgres database by a file that holds its URL, which
@@ -519,6 +539,9 @@ type Client struct {
 	Socket string `json:"socket,omitempty"`
 	// RedirectPort is the loopback port of the sign-in redirect.
 	RedirectPort int `json:"redirectPort,omitempty"`
+	// Key is the file of the administrator's key, for the local hub of a
+	// single machine, which signs nobody in. It is never in a config file.
+	Key string `json:"-"`
 }
 
 // Read reads a JSON file into v, refusing unknown fields.
@@ -582,8 +605,8 @@ func UserDir() (string, error) {
 }
 
 // LoadClient finds the CLI's config: the user's own, written by
-// `rookery login --hub`, else, on the server, what
-// the hub's addrs.json and ca.pem say.
+// `rookery login --hub`, else, on the server, what the hub's addrs.json
+// and ca.pem say, else the local hub of a single machine.
 func LoadClient() (*Client, string, error) {
 	var tried []string
 	if d, err := UserDir(); err == nil {
@@ -605,6 +628,15 @@ func LoadClient() (*Client, string, error) {
 		return nil, eps, err
 	}
 	tried = append(tried, eps)
+	// A single machine: the local hub Sparrow's descriptor names.
+	local := filepath.Join(LocalHubDir(), RunningFile)
+	switch h, err := ReadLocalHub(LocalHubDir()); {
+	case err == nil:
+		return &Client{Hub: h.Web[0], Pin: h.Pin, Key: h.KeyFile}, local, nil
+	case !errors.Is(err, ErrNoLocalHub):
+		return nil, local, err
+	}
+	tried = append(tried, local)
 	return nil, "", fmt.Errorf("no hub configured (looked in %s); run `rookery login --hub https://HOST:PORT --pin PIN`", strings.Join(tried, " and "))
 }
 

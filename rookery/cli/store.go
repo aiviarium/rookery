@@ -18,8 +18,10 @@ import (
 // directory that holds the store of a release before the one backend
 // (rookery.setup.upgrade.no_earlier_store).
 func openStore(ctx context.Context, c *config.Server, log *slog.Logger) (*store.Store, error) {
-	if err := refuseEarlierStore(c.DataDir); err != nil {
-		return nil, err
+	if !c.Single {
+		if err := refuseEarlierStore(c.DataDir); err != nil {
+			return nil, err
+		}
 	}
 	key, err := seal.LoadKey(c.SecretKeyFile)
 	if err != nil {
@@ -29,7 +31,7 @@ func openStore(ctx context.Context, c *config.Server, log *slog.Logger) (*store.
 	if err != nil {
 		return nil, err
 	}
-	path := config.StoreFile(c.DataDir)
+	path := c.StoreFile()
 	st, err := store.Open(ctx, store.Options{Postgres: url, Path: path, Key: key, Log: log})
 	if err != nil {
 		if url != "" {

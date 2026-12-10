@@ -124,6 +124,18 @@ func RoleLevel(groups []string, facet string) rk.Level {
 	return l
 }
 
+// AdministratorGrants are the grants of the one administrator where nobody
+// signs in (Options.Administrator): manage on everything of Rookery's.
+func AdministratorGrants(principal string) []rk.Grant {
+	if principal == "" {
+		return nil
+	}
+	return []rk.Grant{
+		{Principal: principal, Facet: "rookery.*", Level: "manage"},
+		{Principal: principal, Facet: "host.*", Level: "manage"},
+	}
+}
+
 // HubGrants are the grants Rookery needs in the hub's document, outside its
 // scope: node rookery controls its slice, and admins adopt programs that
 // ask to become nodes and mint tokens that let them in without asking.
@@ -177,11 +189,12 @@ func HubDocument(have *admin.Config, issuerID string) *admin.Config {
 
 // Desired computes Rookery's slice document from the platform's state: a node
 // for every hub link, the grants (issuerID is the identity provider's, which
-// names its groups). Interface documents are not in it: each node brings
+// names its groups, and administrator the one principal that administers
+// where nobody signs in). Interface documents are not in it: each node brings
 // those of its facets (sparrow.interfaceDocuments). It is a pure function
 // of the state, so the same input always gives the same document, and an
 // unchanged document is never committed.
-func Desired(ctx context.Context, p rk.State, issuerID string) (*admin.Config, error) {
+func Desired(ctx context.Context, p rk.State, issuerID, administrator string) (*admin.Config, error) {
 	links, err := p.HubLinks().List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("hub links: %w", err)
@@ -201,7 +214,7 @@ func Desired(ctx context.Context, p rk.State, issuerID string) (*admin.Config, e
 	if err != nil {
 		return nil, err
 	}
-	gs, err := grants(append(append(append([]rk.Grant{}, BuiltinGrants(issuerID)...), stored...), hostGrants...))
+	gs, err := grants(slices.Concat(BuiltinGrants(issuerID), AdministratorGrants(administrator), stored, hostGrants))
 	if err != nil {
 		return nil, err
 	}

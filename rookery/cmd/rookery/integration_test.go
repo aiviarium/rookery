@@ -69,11 +69,7 @@ func TestIntegrationServe(t *testing.T) {
 	}
 	st.Close()
 
-	// The hub is the sparrow program of the Sparrow this module requires.
-	sparrow := filepath.Join(dir, "sparrow")
-	if out, err := exec.Command("go", "build", "-o", sparrow, "github.com/aiviarium/sparrow/go/cmd/sparrow").CombinedOutput(); err != nil {
-		t.Fatalf("building sparrow: %v: %s", err, out)
-	}
+	sparrow := buildSparrow(t, dir)
 	if code := cli.Run(ctx, env(), []string{"hub-config", "--config", serverFile}); code != 0 {
 		t.Fatalf("rookery hub-config exited %d", code)
 	}
@@ -177,6 +173,17 @@ func TestIntegrationServe(t *testing.T) {
 	}
 	cancel()
 	<-hubDone
+}
+
+// buildSparrow builds the sparrow program of the Sparrow checkout this
+// module is built against (SPARROW_DIR, through the workspace file) into dir.
+func buildSparrow(t *testing.T, dir string) string {
+	t.Helper()
+	sparrow := filepath.Join(dir, "sparrow")
+	if out, err := exec.Command("go", "build", "-o", sparrow, "github.com/aiviarium/sparrow/go/cmd/sparrow").CombinedOutput(); err != nil {
+		t.Fatalf("building sparrow: %v: %s", err, out)
+	}
+	return sparrow
 }
 
 // openStore opens rookery serve's SQLite store in the data directory dir.

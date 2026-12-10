@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -97,24 +98,33 @@ func runHubConfig(ctx context.Context, e *Env, args []string) error {
 
 func runServe(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "serve")
-	path := fs.String("config", config.ServerFile, "the server's config file")
+	path := fs.String("config", config.ServerFile, "the server's config file; with none given and none at the default path, rookery serve runs as a single machine on the local hub")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "config" })
 	c, err := config.ReadServer(*path)
-	if err != nil {
+	var local *localHub
+	if !given && errors.Is(err, os.ErrNotExist) {
+		if c, local, err = singleServer(e); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
 	problems := logring.New(200)
 	log := slog.New(problems.Handler(logger(e.Stderr, c.Log).Handler()))
-	cred, err := config.ReadSecret(c.Hub.Bootstrap.CredentialFile)
-	if err != nil {
-		return fmt.Errorf("the hub's bootstrap credential: %w", err)
+	var cred string
+	if local == nil {
+		if cred, err = config.ReadSecret(c.Hub.Bootstrap.CredentialFile); err != nil {
+			return fmt.Errorf("the hub's bootstrap credential: %w", err)
+		}
 	}
 	if e.Wiring.ServePlugins == nil {
 		return fmt.Errorf("this build has no plugins")
 	}
-	serveDir := config.ServeDir(c.DataDir)
+	serveDir := c.ServeDir()
 	if err := os.MkdirAll(serveDir, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
@@ -129,8 +139,15 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if uid, ok := localsock.AccountUID(); ok {
 		uids = append(uids, uid)
 	}
-	o := serve.Options{State: st, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
+	endpoints := func() (*config.Endpoints, error) { return config.ReadEndpoints(config.HubDir(c.DataDir)) }
+	if local != nil {
+		endpoints = local.endpoints
+	}
+	o := serve.Options{State: st, Dial: hubclient.Local(endpoints), BootstrapCredential: cred,
 		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Problems: problems, Release: release.New(e.Version, "", "")}
+	if local != nil {
+		local.wire(&o)
+	}
 	if oc := c.Hub.OIDC; oc != nil {
 		if o.Hub.IssuerID, err = oc.IssuerID(); err != nil {
 			return err
@@ -139,7 +156,9 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if err := wirePlatform(ctx, c, st, o.Hub.IssuerID, log, &o); err != nil {
 		return err
 	}
-	o.Backup = facet.BackupFor(c, *path)
+	if local == nil {
+		o.Backup = facet.BackupFor(c, *path)
+	}
 	o.HubURL = serverHubURL(c)
 	o.EdgeURL = serverEdgeURL(c)
 	if o.EdgeURL != "" && c.Install != nil {
@@ -152,7 +171,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		}
 	}
 	o.LocalHub = func() (string, error) {
-		eps, err := config.ReadEndpoints(config.HubDir(c.DataDir))
+		eps, err := endpoints()
 		if err != nil {
 			return "", fmt.Errorf("the hub's endpoints: %w", err)
 		}
@@ -163,16 +182,17 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		}
 		return "", errors.New("the hub lists no loopback address")
 	}
-	hubDir := config.HubDir(c.DataDir)
 	o.HubPin = func() (string, error) {
-		eps, err := config.ReadEndpoints(hubDir)
+		eps, err := endpoints()
 		if err != nil {
 			return "", fmt.Errorf("the hub's endpoints: %w", err)
 		}
 		return eps.Pin, nil
 	}
-	o.Hub.EnrolledSecret = enrolledSecret(hubDir)
-	o.RehomeFile = filepath.Join(config.ServeDir(c.DataDir), "rehome")
+	if local == nil {
+		o.Hub.EnrolledSecret = enrolledSecret(config.HubDir(c.DataDir))
+	}
+	o.RehomeFile = filepath.Join(serveDir, "rehome")
 	// With the built-in issuer, rookery serve serves the sign-in and
 	// manages its accounts. Without one, rookery.accounts answers
 	// unavailable.

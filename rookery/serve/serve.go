@@ -114,6 +114,11 @@ type Options struct {
 	// Identity manages the identity provider's accounts (rookery.accounts);
 	// nil: Rookery installed none.
 	Identity rk.IdentityProvider
+	// Single says the server is a single-machine install
+	// (rookery.topology.shape.single_machine): its hub is the local one, so
+	// no host but the machine itself joins, and it publishes no
+	// rookery.accounts. Hub.Administrator is its one administrator.
+	Single bool
 	// Docker says the server is a Docker install, whose nests make machines
 	// with the Docker engine (rookery.setup.docker.docker_local_nest).
 	Docker bool
@@ -208,12 +213,14 @@ func (s *Server) Caller(ctx context.Context, call *session.ServerCall) rk.Actor 
 
 // caller says who a call acts for: the principal the hub named on node
 // rookery's hub session, and the local peer on any other session, which
-// is a local socket session (the only other kind there is).
+// is a local socket session (the only other kind there is). The one
+// administrator of a single machine holds every level, as the local peer
+// does.
 func (s *Server) caller(_ context.Context, call *session.ServerCall) rk.Actor {
 	if c := s.controller(); c != nil && call.Session() == c.Session() {
 		p, _ := call.Principal()
 		g, _ := call.Groups()
-		return rk.Actor{Principal: p, Groups: g}
+		return rk.Actor{Principal: p, Groups: g, Local: p != "" && p == s.o.Hub.Administrator}
 	}
 	return rk.Actor{Principal: "local", Local: true}
 }
@@ -227,7 +234,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Plugins: plugins,
 		Runtime: s.o.PluginManager, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, RelayStatusFile: s.o.RelayStatusFile,
-		PluginSources: s.o.PluginSources, Identity: s.o.Identity, Docker: s.o.Docker,
+		PluginSources: s.o.PluginSources, Identity: s.o.Identity, Single: s.o.Single, Docker: s.o.Docker,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
@@ -333,6 +340,7 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 			case <-s.ready:
 			default:
 				close(s.ready)
+				s.log.Info("rookery serve is linked to the hub")
 			}
 			s.mu.Unlock()
 		case <-ctx.Done():
