@@ -915,3 +915,16 @@ func TestInstallDockerRefusesATakenProjectName(t *testing.T) {
 		}
 	}
 }
+
+// TestComposeNamesTheProject: the file carries the project's name,
+// COMPOSE_PROJECT_NAME's where it is set, so that later commands find the
+// project without the variable.
+func TestComposeNamesTheProject(t *testing.T) {
+	for env, want := range map[string]string{"": "name: rookery\n", "rookery-studio": "name: rookery-studio\n"} {
+		t.Setenv("COMPOSE_PROJECT_NAME", env)
+		text, err := Compose(DockerCompose{Tag: "0.9.0", HubName: "hub.example.com", IdentityName: "id.example.com"})
+		if err != nil || !strings.HasPrefix(text, want) {
+			t.Errorf("COMPOSE_PROJECT_NAME=%q: the file starts %q, want %q (%v)", env, text[:min(len(text), 30)], want, err)
+		}
+	}
+}

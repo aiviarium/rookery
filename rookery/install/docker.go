@@ -73,6 +73,9 @@ func DockerProject(dir string) string { return filepath.Join(dir, dockerCompose)
 // DockerCompose is what the Compose template needs. Ports is made by
 // dockerPorts, and the project holds no secret.
 type DockerCompose struct {
+	// Name is the project's name, dockerProjectName when empty, written into
+	// the file so that later commands find the project without the variable.
+	Name         string
 	Tag          string
 	HubName      string
 	IdentityName string
@@ -111,7 +114,7 @@ func dockerPorts(edge string, hubPort int) []string {
 // beside it unless the operator's database serves, and a host with
 // --local-host (rookery.setup.docker.docker_install, docker_volumes,
 // docker_no_socket, docker_local_host, rookery.topology.shape.managed_postgres).
-var dockerComposeTemplate = template.Must(template.New("compose").Parse(`name: ` + DockerProjectName + `
+var dockerComposeTemplate = template.Must(template.New("compose").Parse(`name: {{.Name}}
 services:
   ` + DockerService + `:
     image: ` + DockerImageRepo + `:{{.Tag}}
@@ -1018,6 +1021,9 @@ func readComposeFile(path string) (*composeFile, error) {
 
 // Compose renders the Docker project.
 func Compose(c DockerCompose) (string, error) {
+	if c.Name == "" {
+		c.Name = dockerProjectName()
+	}
 	var b strings.Builder
 	if err := dockerComposeTemplate.Execute(&b, c); err != nil {
 		return "", err
