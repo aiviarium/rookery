@@ -41,6 +41,20 @@ func TestCompatibleCatchesBreaks(t *testing.T) {
 	}
 }
 
+// An interface whose vectors are gone passes only when the same name is
+// there at a higher major.
+func TestCompatibleAllowsAHigherMajor(t *testing.T) {
+	for path, ok := range map[string]bool{
+		"vectors/rookery.documents@1.json": true,  // rookery.documents is at 2
+		"vectors/rookery.documents@3.json": false, // and not at 4
+		"vectors/rookery.gone@1.json":      false,
+	} {
+		if err := Compatible(map[string][]byte{path: []byte("{}")}); (err == nil) != ok {
+			t.Errorf("%s: %v, want ok %v", path, err, ok)
+		}
+	}
+}
+
 func TestDiag(t *testing.T) {
 	for _, c := range []struct {
 		hex  []byte

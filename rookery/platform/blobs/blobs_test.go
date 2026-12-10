@@ -130,3 +130,62 @@ func TestBlobs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A link is a blob of its own for bytes that are kept already, which the
+// bytes outlive until the last one goes.
+func TestLink(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, pgtest.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	dir := t.TempDir()
+	b, err := blobs.Open(blobs.Options{Storage: pgblobs.Storage{Pool: pool}, Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := b.Put(ctx, blobs.Put{Name: "a.txt", ContentType: "text/plain", By: "user:ada"}, bytes.NewReader([]byte("shared bytes")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := b.Link(ctx, one, "b.txt", "user:bo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if two.ID == one.ID || two.Name != "b.txt" || two.CreatedBy != "user:bo" || two.ContentType != "text/plain" || two.Size != one.Size ||
+		!bytes.Equal(two.SHA256, one.SHA256) || two.CreatedAt.IsZero() {
+		t.Fatalf("%+v of %+v", two, one)
+	}
+	if got, err := b.Get(ctx, two.ID); err != nil || got.ID != two.ID || got.Name != "b.txt" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(dir, "*", "*")); len(files) != 1 {
+		t.Fatalf("a link copies the bytes: %v", files)
+	}
+	if _, err := b.Link(ctx, one, "a/b", ""); !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("a bad name: %v", err)
+	}
+	// The first blob goes, and the link still reads; the last one takes the bytes.
+	if ok, err := b.Delete(ctx, one.ID); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	r, _, err := b.Open(two, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(r); string(got) != "shared bytes" {
+		t.Fatalf("%q", got)
+	}
+	_ = r.Close()
+	if ok, err := b.Delete(ctx, two.ID); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if _, err := b.Link(ctx, two, "c.txt", ""); !errors.Is(err, api.ErrNotFound) {
+		t.Fatalf("a link to bytes that are gone: %v", err)
+	}
+	if list, _ := b.List(ctx); len(list) != 0 {
+		t.Fatalf("a refused link left a record: %+v", list)
+	}
+}

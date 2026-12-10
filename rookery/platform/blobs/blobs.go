@@ -117,8 +117,8 @@ func Open(o Options) (*Blobs, error) {
 // Put keeps a blob from r. The bytes are staged aside first, so a reader
 // never sees half of them.
 func (b *Blobs) Put(ctx context.Context, p Put, r io.Reader) (Blob, error) {
-	if p.Name == "" || len(p.Name) > 255 || strings.ContainsAny(p.Name, "/\x00") {
-		return Blob{}, fmt.Errorf("%w: a blob's file name is 1 to 255 bytes, without a slash", api.ErrInvalid)
+	if err := checkName(p.Name); err != nil {
+		return Blob{}, err
 	}
 	if p.ContentType == "" {
 		p.ContentType = "application/octet-stream"
@@ -167,6 +167,38 @@ func (b *Blobs) Put(ctx context.Context, p Put, r io.Reader) (Blob, error) {
 		}
 		defer file.Close()
 		return b.o.Bytes.Put(ctx, sum32, n, file)
+	})
+	return out, err
+}
+
+func checkName(name string) error {
+	if name == "" || len(name) > 255 || strings.ContainsAny(name, "/\x00") {
+		return fmt.Errorf("%w: a blob's file name is 1 to 255 bytes, without a slash", api.ErrInvalid)
+	}
+	return nil
+}
+
+// Link records another blob for the bytes of one the store holds, with a
+// name and an owner of its own, without reading or copying them: of's
+// SHA-256, size and content type are what count. It is how a record that
+// must own its blob, such as a saved version, shares the bytes of another's.
+// It fails with api.ErrNotFound when the bytes are gone, as when the last
+// blob that held them was deleted.
+func (b *Blobs) Link(ctx context.Context, of Blob, name, by string) (Blob, error) {
+	if err := checkName(name); err != nil {
+		return Blob{}, err
+	}
+	var sum32 [32]byte
+	copy(sum32[:], of.SHA256)
+	out := Blob{ID: ids.New(), Name: name, ContentType: of.ContentType, Size: of.Size, SHA256: of.SHA256, CreatedBy: by}
+	// Under the same exclusion as a delete of the blobs with these bytes, so
+	// the bytes cannot go between the check and the record.
+	err := b.o.Storage.Insert(ctx, &out, func() error {
+		ok, err := b.o.Bytes.Exists(ctx, sum32)
+		if err == nil && !ok {
+			err = fmt.Errorf("%w: the bytes of blob %s", api.ErrNotFound, ids.Hex(of.ID))
+		}
+		return err
 	})
 	return out, err
 }

@@ -1,10 +1,10 @@
-// rookery.documents 1.1.0, generated from its document by heron's
-// scripts/sparrow-import; edit it as source.
+// rookery.documents 2.0.0: documents of any media type, with metadata, a
+// preview and a search text, their content kept as blobs.
 
 import("std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
-/// Documents, which are Markdown text, and their versions.
+/// Documents: content of any media type with an id, a title, metadata, a preview and a search text, and their versions.
 documents: service {
   /// Makes a document attached to an entity.
   create(request: CreateDocument): call(DocumentInfo)
@@ -12,14 +12,18 @@ documents: service {
   get(request: DocumentId): call(DocumentInfo)
   /// The documents attached to an entity, in their order.
   list(request: Uri): call(List(DocumentInfo))
-  /// Changes a document's title or place. Needs use on it; moving a page to another parent needs use there too, and manage on the page when the parent is in another space.
+  /// Changes a document's title, metadata or place. Needs use on it; moving a page to another parent needs use there too, and manage on the page when the parent is in another space.
   update(request: UpdateDocument): call(DocumentInfo)
   /// Deletes a document. Needs manage on it.
   delete(request: DocumentId): call
-  /// A document's content as Markdown or plain text, with its revision.
-  read(request: ReadDocument): call(DocumentContent)
-  /// Replaces a document's content, when it is still at the revision the call names. Otherwise it changes nothing and fails with aborted and the current revision.
+  /// A document's content or search text as a byte stream, with its revision.
+  read(request: ReadDocument): call(DocumentData)
+  /// A document's content or search text as text, when it is text of at most 1 MiB; otherwise it fails with failed_precondition.
+  read_text(request: ReadText): call(DocumentText)
+  /// Replaces a document's content, with its media type and texts, when it is still at the revision the call names. Otherwise it changes nothing and fails with aborted and the current revision.
   edit(request: EditDocument): call(Edited)
+  /// Sets the preview or search text of the content at the revision the call names, as a worker that reads the content gives them. Otherwise it changes nothing and fails with aborted and the current revision.
+  describe(request: Describe): call(Edited)
   /// A document's saved versions, newest first.
   versions(request: DocumentId): call(List(Version))
   /// Saves the document's content now as a named version.
@@ -43,6 +47,20 @@ DocumentInfo: type {
   parent: Uri
   /// Its space.
   space?: SpaceId
+  /// The media type of its content, such as text/markdown, text/html or application/pdf.
+  media_type: String
+  /// The size of its content in bytes.
+  size: u64
+  /// The SHA-256 of its content.
+  sha256: Bytes
+  /// The revision of its content: one more each time it changes.
+  revision: u64
+  /// A short plain text that shows what it holds, of at most 4 KiB. Absent until it is given or derived.
+  preview?: String
+  /// The size of its search text in bytes. Absent when it has none.
+  search_size?: u64
+  /// The values apps and people attach to it.
+  metadata: ValueMap
   /// When it was made.
   created_at: Timestamp
   /// Who made it.
@@ -55,20 +73,20 @@ DocumentInfo: type {
   rank?: String
 }
 
-/// A document's content in one format.
-Content: union {
-  /// Markdown.
-  markdown: String
-  /// Plain text.
+/// Bytes to keep, as text or as a byte stream.
+Body: union {
+  /// Text of at most 1 MiB, kept as its UTF-8 bytes; every bridge carries it.
   text: String
+  /// Bytes of any size up to the blob limit, over Sparrow.
+  data: sparrow.ByteStream
 }
 
-/// A format of content.
-Format: enum {
-  /// Markdown.
-  markdown: Self
-  /// Plain text.
-  text: Self
+/// What of a document to read.
+Part: enum {
+  /// Its content.
+  content: Self
+  /// Its search text.
+  search_text: Self
 }
 
 /// A document to make.
@@ -77,10 +95,18 @@ CreateDocument: type {
   parent: Uri
   /// Its space. The parent's by default.
   space?: SpaceId
-  /// Its title.
-  title: String
-  /// Its first content, as Markdown of at most 1 MiB.
-  content?: String
+  /// Its title. With none, the first line of its text, else Untitled.
+  title?: String
+  /// The media type of its content. text/markdown by default.
+  media_type?: String
+  /// Its first content. Empty by default.
+  content?: Body
+  /// Its preview. Derived from text content when absent.
+  preview?: String
+  /// Its search text. Derived from text content when absent.
+  search_text?: Body
+  /// Values to attach to it, of at most 64 KiB encoded.
+  metadata?: ValueMap
 }
 
 /// Changes to a document's record, and moves.
@@ -89,6 +115,8 @@ UpdateDocument: type {
   id: DocumentId
   /// A new title.
   title?: String
+  /// New metadata, which replaces all of it, of at most 64 KiB encoded.
+  metadata?: ValueMap
   /// A space or document to move a page to. A page is a document attached to a space or a document; others stay with their entity.
   parent?: Uri
   /// Puts it right after this document of the same parent.
@@ -97,25 +125,55 @@ UpdateDocument: type {
   before?: DocumentId
 }
 
-/// A document's content to read.
+/// What of a document to read as bytes.
 ReadDocument: type {
   /// The document.
   id: DocumentId
-  /// In this format.
-  format: Format
+  /// Its content by default.
+  part?: Part
+  /// At this saved version. Absent: as it is now.
+  version?: Uuid
+  /// From this byte.
+  offset?: u64
+  /// At most this many bytes.
+  length?: u64
+}
+
+/// A document's bytes.
+DocumentData: type {
+  /// The document.
+  id: DocumentId
+  /// The media type of the bytes: the content's, or text/plain for the search text.
+  media_type: String
+  /// The size of the whole part in bytes.
+  size: u64
+  /// The revision of the content: at a saved version, the revision the document is at now.
+  revision: u64
+  /// The bytes asked for.
+  data: sparrow.ByteStream
+}
+
+/// What of a document to read as text.
+ReadText: type {
+  /// The document.
+  id: DocumentId
+  /// Its content by default.
+  part?: Part
   /// At this saved version. Absent: as it is now.
   version?: Uuid
 }
 
-/// A document's content.
-DocumentContent: type {
+/// A document's text.
+DocumentText: type {
   /// The document.
   id: DocumentId
   /// Its title.
   title: String
-  /// Its content.
-  content: Content
-  /// The revision of the content: one more each time it changes. At a saved version, the revision the document is at now.
+  /// The media type of the text: the content's, or text/plain for the search text.
+  media_type: String
+  /// The text.
+  text: String
+  /// The revision of the content: at a saved version, the revision the document is at now.
   revision: u64
 }
 
@@ -125,13 +183,31 @@ EditDocument: type {
   id: DocumentId
   /// The revision the content was read at.
   revision: u64
-  /// The new content, as Markdown of at most 1 MiB.
-  content: String
+  /// The media type of the new content. The current one by default.
+  media_type?: String
+  /// The new content.
+  content: Body
+  /// Its preview. Derived from text content when absent, else none.
+  preview?: String
+  /// Its search text. Derived from text content when absent, else none.
+  search_text?: Body
 }
 
-/// What an edit did.
+/// Texts for a document's content.
+Describe: type {
+  /// The document.
+  id: DocumentId
+  /// The revision of the content the texts describe.
+  revision: u64
+  /// Its preview, of at most 4 KiB. Absent: as it is.
+  preview?: String
+  /// Its search text. Absent: as it is.
+  search_text?: Body
+}
+
+/// What an edit or a description did.
 Edited: type {
-  /// The revision of the new content.
+  /// The revision of the content.
   revision: u64
 }
 
@@ -157,8 +233,12 @@ Version: type {
   created_at: Timestamp
   /// Who.
   created_by: Principal
-  /// Its size in bytes.
+  /// The media type of its content.
+  media_type: String
+  /// The size of its content in bytes.
   size: u64
+  /// Its preview.
+  preview?: String
 }
 
 /// Saving a version now.
@@ -177,10 +257,10 @@ RestoreVersion: type {
   version: Uuid
 }
 
-rookery_documents_v1: sparrow.interface("rookery.documents", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.0.0", case = camel, doc_key = "doc") {
   service(documents, id = 0, name = "Documents") {
     create = method<unwrap>(0) {
-      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied"])
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
       annotation("sparrow.level", "use")
     }
     get = method<idempotent, unwrap>(1) {
@@ -199,22 +279,30 @@ rookery_documents_v1: sparrow.interface("rookery.documents", version = "1.1.0", 
       annotation("sparrow.level", "use")
     }
     read = method<idempotent, unwrap>(5) {
+      annotation("rookery.errors", ["not_found", "out_of_range"])
+      annotation("sparrow.level", "use")
+    }
+    read_text = method<idempotent, unwrap>(6) {
+      annotation("rookery.errors", ["failed_precondition", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    edit = method<unwrap>(7) {
+      annotation("rookery.errors", ["aborted", "invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
+      annotation("sparrow.level", "use")
+    }
+    describe = method<unwrap>(8) {
+      annotation("rookery.errors", ["aborted", "invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
+      annotation("sparrow.level", "use")
+    }
+    versions = method<idempotent, unwrap>(9) {
       annotation("rookery.errors", ["not_found"])
       annotation("sparrow.level", "use")
     }
-    edit = method<unwrap>(6) {
-      annotation("rookery.errors", ["aborted", "invalid_argument", "not_found", "permission_denied"])
-      annotation("sparrow.level", "use")
-    }
-    versions = method<idempotent, unwrap>(8) {
-      annotation("rookery.errors", ["not_found"])
-      annotation("sparrow.level", "use")
-    }
-    save_version = method<unwrap>(9) {
+    save_version = method<unwrap>(10) {
       annotation("rookery.errors", ["not_found", "permission_denied"])
       annotation("sparrow.level", "use")
     }
-    restore = method<unwrap>(10) {
+    restore = method<unwrap>(11) {
       annotation("rookery.errors", ["not_found", "permission_denied"])
       annotation("sparrow.level", "use")
     }
@@ -224,34 +312,30 @@ rookery_documents_v1: sparrow.interface("rookery.documents", version = "1.1.0", 
   Uri = alias(65)
   SpaceId = alias(71)
   Level = enum(76, sigils = [64, 65, 66])
+  Value = union(79)
+  ValueMap = alias(80)
   DocumentId = alias(128)
   DocumentInfo = struct(129)
-  Content = union(130) {
-    /// Removed: documents are Markdown.
-    removed(prosemirror?: Bytes, after = markdown)
-  }
-  Format = enum(131, sigils = [128, 130])
+  Body = union(130)
+  Part = enum(131, sigils = [128, 129])
   CreateDocument = struct(132)
   UpdateDocument = struct(133)
   ReadDocument = struct(134)
-  DocumentContent = struct(135)
-  EditDocument = struct(139) {
-    /// Removed: an edit replaces the content.
-    removed(ops?: Bytes, after = id)
-  }
-  Edited = struct(140) {
-    /// Removed: the revision tells where the document is.
-    removed(blocks?: u64)
-  }
-  VersionKind = enum(143, sigils = [132, 133])
-  Version = struct(144)
-  SaveVersion = struct(145)
-  RestoreVersion = struct(146)
+  DocumentData = struct(135)
+  ReadText = struct(136)
+  DocumentText = struct(137)
+  EditDocument = struct(138)
+  Describe = struct(139)
+  Edited = struct(140)
+  VersionKind = enum(141, sigils = [130, 131])
+  Version = struct(142)
+  SaveVersion = struct(143)
+  RestoreVersion = struct(144)
 }
 
 // The facet of the interface, described for those who list facets
 // (rookery.clients.views.forms_from_types).
-/// Documents, which are Markdown text, and their versions.
+/// Documents: content of any media type with metadata, a preview and a search text, and their versions.
 @display("Documents")
 @icon("file-text")
-rookery_documents: sparrow.facet("rookery.documents", version = "1.1.0", case = camel, implements = rookery_documents_v1) {}
+rookery_documents: sparrow.facet("rookery.documents", version = "2.0.0", case = camel, implements = rookery_documents_v2) {}

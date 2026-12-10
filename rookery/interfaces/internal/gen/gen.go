@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
@@ -251,8 +252,8 @@ func spaceName(s schema.Space) string {
 
 // Compatible checks the definitions against the vector files on disk, the
 // published state: within a major version an interface may only grow as
-// core 6.7 allows, and an interface is never dropped. old maps paths to
-// file contents.
+// core 6.7 allows, and an interface is dropped only for a higher major of
+// the same name. old maps paths to file contents.
 func Compatible(old map[string][]byte) error {
 	var problems []string
 	seen := map[string]bool{}
@@ -277,7 +278,7 @@ func Compatible(old map[string][]byte) error {
 		}
 	}
 	for p := range old {
-		if strings.HasPrefix(p, "vectors/rookery.") && strings.HasSuffix(p, ".json") && !seen[p] {
+		if strings.HasPrefix(p, "vectors/rookery.") && strings.HasSuffix(p, ".json") && !seen[p] && !succeeded(p) {
 			problems = append(problems, p+": the interface is gone")
 		}
 	}
@@ -286,6 +287,23 @@ func Compatible(old map[string][]byte) error {
 		return fmt.Errorf("breaking changes:\n  %s", strings.Join(problems, "\n  "))
 	}
 	return nil
+}
+
+// succeeded reports whether the interface of a vector file that is gone
+// lives on as the same name at a higher major, which is how a breaking
+// change goes out (core 10.3).
+func succeeded(path string) bool {
+	name, major, _ := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(path, "vectors/"), ".json"), "@")
+	old, err := strconv.Atoi(major)
+	if err != nil {
+		return false
+	}
+	for _, d := range interfaces.All() {
+		if n, err := strconv.Atoi(schema.Major(d.Version)); d.Name == name && err == nil && n > old {
+			return true
+		}
+	}
+	return false
 }
 
 type decoded struct {

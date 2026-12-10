@@ -13,11 +13,13 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/platform/blobs"
 	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/documents"
 	"github.com/aiviarium/rookery/rookery/platform/entities"
 	"github.com/aiviarium/rookery/rookery/platform/facets"
 	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
+	pgblobs "github.com/aiviarium/rookery/rookery/platform/pg/blobs"
 	pgdata "github.com/aiviarium/rookery/rookery/platform/pg/data"
 	pgentities "github.com/aiviarium/rookery/rookery/platform/pg/entities"
 	"github.com/aiviarium/rookery/rookery/platform/pg/pgtest"
@@ -54,11 +56,15 @@ func newPagesEnv(t *testing.T) *pagesEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := documents.New(documents.Options{Data: d, Platform: st, Entities: ents})
+	bl, err := blobs.Open(blobs.Options{Storage: pgblobs.Storage{Pool: st.Pool()}, Dir: t.TempDir(), MaxSize: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fs, err := facets.Build(facets.Deps{Platform: st, Data: d, Entities: ents, Documents: docs, Caller: testCaller})
+	docs, err := documents.New(documents.Options{Data: d, Platform: st, Entities: ents, Blobs: bl})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := facets.Build(facets.Deps{Platform: st, Data: d, Entities: ents, Documents: docs, Blobs: bl, Caller: testCaller})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +202,7 @@ func TestDocumentPages(t *testing.T) {
 	notes := "kestrel migration notes, see [Cedar](" + uri(c) + ")"
 	edit := func(revision uint64) error {
 		_, err := e.call(mo, "rookery.documents", "Documents.edit", dt.MustStruct("EditDocument",
-			map[string]any{"id": d["id"], "revision": revision, "content": notes}))
+			map[string]any{"id": d["id"], "revision": revision, "content": dt.MustUnion("Body", "text", notes)}))
 		return err
 	}
 	if err := edit(1); err != nil {

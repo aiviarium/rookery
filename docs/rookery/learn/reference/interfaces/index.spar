@@ -23,7 +23,7 @@ include(
   "./rookery_data_v1.spar.md",
   "./rookery_spaces_v1.spar.md",
   "./rookery_entities_v1.spar.md",
-  "./rookery_documents_v1.spar.md",
+  "./rookery_documents_v2.spar.md",
   "./rookery_messages_v1.spar.md",
   "./rookery_storage_v1.spar.md",
   "./rookery_settings_v1.spar.md",

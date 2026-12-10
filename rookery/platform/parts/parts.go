@@ -126,7 +126,7 @@ func Open(ctx context.Context, o Options) (*Parts, error) {
 	})
 	if o.Storages.Documents != nil {
 		step("documents", func() (e error) {
-			p.Documents, e = o.Storages.Documents(documents.Options{Platform: o.Platform, Entities: p.Entities,
+			p.Documents, e = o.Storages.Documents(documents.Options{Platform: o.Platform, Blobs: p.Blobs, Entities: p.Entities,
 				Log: log.With("part", "documents")})
 			return
 		})

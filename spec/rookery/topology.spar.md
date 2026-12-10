@@ -192,7 +192,7 @@ daemon's facets the third.
 | `rookery.groups`        | Groups of people, nested, that grants name                                        |
 | `rookery.spaces`        | Spaces: personal and project spaces, and the kinds apps declare                   |
 | `rookery.notify`        | Each person's inbox of notifications, answers and preferences                     |
-| `rookery.documents`     | Markdown documents and pages, with versions                                       |
+| `rookery.documents`     | Documents of any media type and pages, with versions                              |
 | `rookery.messages`      | Channels and conversations: threads, reactions, mentions, read state and retention |
 | `rookery.directory`     | `sparrow.directory`: people's names, pictures and groups for any client           |
 | `rookery.local`         | This `rookery serve`'s own state, on the local socket only                        |

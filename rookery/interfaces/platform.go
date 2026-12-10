@@ -22,12 +22,9 @@ var (
 	// Entities is entities by URI.
 	Entities = define("rookery.entities", "1.0.0", "rookery.entities on node rookery",
 		"The things apps register by URI so others can resolve, search, read and reference them.")
-	// Documents is documents edited together.
-	Documents = define("rookery.documents", "1.1.0", "rookery.documents on node rookery",
-		"Documents, which are Markdown text: records, content as Markdown or plain text with its revision, edits at the revision they read, and saved versions.").
-		retire(schema.SpaceType, 79, 80).retire(schema.SpaceType, 136, 138).retire(schema.SpaceType, 141, 142).retire(schema.SpaceType, 147, 147).
-		retire(schema.SpaceMethod, 7, 7).retire(schema.SpaceMethod, 11, 11).
-		retire(schema.SpaceSigil, 129, 129).retire(schema.SpaceSigil, 131, 131)
+	// Documents is content of any media type.
+	Documents = define("rookery.documents", "2.0.0", "rookery.documents on node rookery",
+		"Documents of any media type, with metadata, a preview and a search text: records, content as a byte stream or as text with its revision, edits at the revision they read, texts that workers give later, and saved versions.")
 	// Messages is channels and conversations.
 	Messages = define("rookery.messages", "1.0.0", "rookery.messages on node rookery",
 		"Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.")

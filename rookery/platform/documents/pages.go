@@ -13,33 +13,37 @@ import (
 )
 
 // index registers a document in the entity index as it is now: its
-// title, space, parent, plain text and the entities it mentions. The
-// index is derived, and the next change registers it again, so a failure
-// is logged, not returned.
+// title, space, parent, as much of its search text as the index holds and
+// the entities its Markdown mentions. The index is derived, and the next
+// change registers it again, so a failure is logged, not returned.
 func (d *Documents) index(ctx context.Context, id [16]byte) {
 	if d.ents == nil {
 		return
 	}
-	doc, err := d.Get(ctx, id)
-	if err != nil {
-		d.log.Warn("cannot read a document to index it", "document", URI(id), "err", err)
-		return
+	if err := d.register(ctx, id); err != nil {
+		d.log.Warn("cannot index a document", "document", URI(id), "err", err)
 	}
-	ix, err := d.Indexed(ctx, id)
+}
+
+func (d *Documents) register(ctx context.Context, id [16]byte) error {
+	r, err := d.get(ctx, id)
 	if err != nil {
-		d.log.Warn("cannot read a document to index it", "document", URI(id), "err", err)
-		return
+		return err
 	}
-	refs := make([]string, 0, len(ix.Mentions))
-	for _, m := range ix.Mentions {
+	text, err := d.searchText(ctx, r, entities.MaxSearchText)
+	if err != nil {
+		return err
+	}
+	doc := documentOf(r)
+	refs := make([]string, 0, 16)
+	for _, m := range mentionsOf(r.Values["mentions"]) {
 		if _, _, err := entities.ParseURI(m); err == nil && m != doc.URI() && len(refs) < 1000 {
 			refs = append(refs, m)
 		}
 	}
-	if _, err := d.ents.Register(ctx, "", entities.Record{URI: doc.URI(), Title: doc.Title, Space: doc.Space, Parent: doc.Parent,
-		Owner: doc.CreatedBy, SearchText: ix.Text, Refs: refs}); err != nil {
-		d.log.Warn("cannot index a document", "document", doc.URI(), "err", err)
-	}
+	_, err = d.ents.Register(ctx, "", entities.Record{URI: doc.URI(), Title: doc.Title, Space: doc.Space, Parent: doc.Parent,
+		Owner: doc.CreatedBy, SearchText: text, Refs: refs})
+	return err
 }
 
 // IsPage reports whether an entity may hold pages: a space or a document.
@@ -230,8 +234,8 @@ func (d *Documents) moveSpace(ctx context.Context, root string, space *[16]byte)
 	return nil
 }
 
-// EntityText is a document's title and whole plain text, for the entity
-// index's Text; ok is false for a URI that is not a document's.
+// EntityText is a document's title and its search text, up to MaxText bytes,
+// for the entity index's Text; ok is false for a URI that is not a document's.
 func (d *Documents) EntityText(ctx context.Context, uri string) (string, bool, error) {
 	rest, ok := strings.CutPrefix(uri, Scheme+"://")
 	if !ok {
@@ -241,19 +245,20 @@ func (d *Documents) EntityText(ctx context.Context, uri string) (string, bool, e
 	if !ok {
 		return "", false, nil
 	}
-	doc, err := d.Get(ctx, id)
+	r, err := d.get(ctx, id)
 	if errors.Is(err, api.ErrNotFound) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	ix, err := d.Indexed(ctx, id)
+	text, err := d.searchText(ctx, r, MaxText)
 	if err != nil {
 		return "", false, err
 	}
-	if ix.Text == "" {
-		return doc.Title, true, nil
+	title := documentOf(r).Title
+	if text == "" {
+		return title, true, nil
 	}
-	return doc.Title + "\n\n" + ix.Text, true, nil
+	return title + "\n\n" + text, true, nil
 }

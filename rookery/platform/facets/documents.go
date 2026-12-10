@@ -3,7 +3,9 @@ package facets
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -18,8 +20,8 @@ import (
 )
 
 // rookery.documents: a document is attached to an entity and inherits its
-// grants. View reads it, use edits it, renames it and saves or restores
-// versions, manage deletes it. Making one needs use on
+// grants. View reads it, use edits and describes it, renames it and saves or
+// restores versions, manage deletes it. Making one needs use on
 // the entity, except for an app's node attaching it to an entity of its
 // own scheme.
 type documentsFacet struct{ base }
@@ -36,7 +38,9 @@ func buildDocuments(d Deps) (*node.Facet, error) {
 		"Documents.update":      f.update,
 		"Documents.delete":      f.delete,
 		"Documents.read":        f.read,
+		"Documents.readText":    f.readText,
 		"Documents.edit":        f.edit,
+		"Documents.describe":    f.describe,
 		"Documents.versions":    f.versions,
 		"Documents.saveVersion": f.saveVersion,
 		"Documents.restore":     f.restore,
@@ -45,11 +49,78 @@ func buildDocuments(d Deps) (*node.Facet, error) {
 
 func (f *documentsFacet) info(doc documents.Document, l api.Level) value.Struct {
 	m := map[string]any{"id": value.UUID(doc.ID), "uri": doc.URI(), "title": doc.Title, "parent": doc.Parent, "rank": doc.Rank,
+		"mediaType": doc.MediaType, "size": doc.Size, "sha256": doc.SHA256, "revision": doc.Revision, "metadata": f.valuesOut(doc.Metadata),
 		"createdAt": doc.CreatedAt, "createdBy": doc.CreatedBy, "updatedAt": doc.UpdatedAt, "level": f.levelOut(l)}
 	if doc.Space != nil {
 		m["space"] = value.UUID(*doc.Space)
 	}
+	if doc.Preview != "" {
+		m["preview"] = doc.Preview
+	}
+	if doc.SearchSize > 0 {
+		m["searchSize"] = doc.SearchSize
+	}
 	return f.mustStruct("DocumentInfo", m)
+}
+
+// DocumentsChangedEvent is published on rookery.events when a document's content
+// changes. It names the document, its revision and media type, to those who
+// may view its space, so a worker that gives texts knows when to read.
+const DocumentsChangedEvent = "rookery.documents.changed"
+
+func (f *documentsFacet) changed(ctx context.Context, c caller, doc documents.Document) {
+	var aud api.Audience
+	if doc.Space != nil {
+		aud.Space = SpaceURI(*doc.Space)
+	}
+	f.d.Platform.Events().Publish(ctx, api.Event{Name: DocumentsChangedEvent, At: time.Now().UTC(), Source: c.Principal, Audience: aud,
+		Payload: api.Values{"id": value.UUID(doc.ID), "revision": int64(doc.Revision), "mediaType": doc.MediaType}})
+}
+
+// failed is a write's error as the call's: a stale revision is aborted, with
+// the revision the document is at, and the blob store's errors have codes of
+// their own.
+func (f *documentsFacet) failed(err error) error {
+	var stale *documents.StaleError
+	if errors.As(err, &stale) {
+		return f.t.Error(status.Aborted, stale.Error(), "conflict", "Conflict", map[string]any{"revision": stale.Revision})
+	}
+	return blobErr(err)
+}
+
+// body is the bytes of a Body, nil when there is none: text of at most
+// 1 MiB, or the byte stream the call carries.
+func (f *documentsFacet) body(ctx context.Context, call *session.ServerCall, v any) (io.Reader, error) {
+	if v == nil {
+		return nil, nil
+	}
+	switch name, x := f.t.Variant("Body", v); name {
+	case "text":
+		s, _ := x.(string)
+		if len(s) > documents.MaxText {
+			return nil, invalid("text is at most %d bytes, not %d: send larger content as data", documents.MaxText, len(s))
+		}
+		return strings.NewReader(s), nil
+	case "data":
+		if tok, ok := x.(value.Token); ok {
+			return readerCtx{ctx, call.Reader(uint64(tok))}, nil
+		}
+	}
+	return nil, invalid("a body is text or a byte stream")
+}
+
+// content is the Content a call gives.
+func (f *documentsFacet) content(ctx context.Context, call *session.ServerCall, in map[string]any) (documents.Content, error) {
+	c := documents.Content{MediaType: sval.String(in, "mediaType")}
+	var err error
+	if c.Data, err = f.body(ctx, call, in["content"]); err != nil {
+		return c, err
+	}
+	if p, ok := in["preview"].(string); ok {
+		c.Preview = &p
+	}
+	c.Search, err = f.body(ctx, call, in["searchText"])
+	return c, err
 }
 
 // open is a document the caller holds at least l on. One they cannot see
@@ -104,14 +175,23 @@ func (f *documentsFacet) create(ctx context.Context, call *session.ServerCall, c
 			return nil, err
 		}
 	}
-	n := documents.NewDocument{Parent: parent, Title: sval.String(in, "title"), Content: sval.String(in, "content"), CreatedBy: c.by()}
+	n := documents.NewDocument{Parent: parent, Title: sval.String(in, "title"), CreatedBy: c.by()}
 	if s, ok := uuidIn(in["space"]); ok {
 		n.Space = &s
 	}
-	doc, err := f.d.Documents.Create(ctx, n)
-	if err != nil {
+	if n.Content, err = f.content(ctx, call, in); err != nil {
 		return nil, err
 	}
+	if raw := in["metadata"]; raw != nil {
+		if n.Metadata, err = f.valuesIn(raw); err != nil {
+			return nil, err
+		}
+	}
+	doc, err := f.d.Documents.Create(ctx, n)
+	if err != nil {
+		return nil, f.failed(err)
+	}
+	f.changed(ctx, c, doc)
 	return f.info(doc, api.LevelManage), nil
 }
 
@@ -181,8 +261,17 @@ func (f *documentsFacet) update(ctx context.Context, call *session.ServerCall, c
 			return nil, err
 		}
 	}
+	var ch documents.Change
 	if t, ok := in["title"].(string); ok {
-		if doc, err = f.d.Documents.Rename(ctx, doc.ID, t, c.by()); err != nil {
+		ch.Title = &t
+	}
+	if raw := in["metadata"]; raw != nil {
+		if ch.Metadata, err = f.valuesIn(raw); err != nil {
+			return nil, err
+		}
+	}
+	if ch.Title != nil || ch.Metadata != nil {
+		if doc, err = f.d.Documents.Update(ctx, doc.ID, ch, c.by()); err != nil {
 			return nil, err
 		}
 	}
@@ -235,6 +324,24 @@ func code(err error) status.Code {
 	return status.OK
 }
 
+// part is the part of a document a call reads: its content by default.
+func (f *documentsFacet) part(v any) documents.Part {
+	if f.t.EnumName(v) == "searchText" {
+		return documents.PartSearchText
+	}
+	return documents.PartContent
+}
+
+// version is the saved version a read names, or nil.
+func version(v any) *[16]byte {
+	if id, ok := uuidIn(v); ok {
+		return &id
+	}
+	return nil
+}
+
+// read answers with the document's bytes' description first, then sends the
+// bytes on the output's token, so the caller can start reading at once.
 func (f *documentsFacet) read(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
 	in, err := f.input(call, "ReadDocument")
 	if err != nil {
@@ -244,29 +351,39 @@ func (f *documentsFacet) read(ctx context.Context, call *session.ServerCall, c c
 	if err != nil {
 		return nil, err
 	}
-	format := strings.TrimPrefix(f.t.EnumName(in["format"]), "Format.")
-	content, revision := "", doc.Revision
-	if vid, ok := uuidIn(in["version"]); ok {
-		if _, content, err = f.d.Documents.Version(ctx, doc.ID, vid); err != nil {
-			return nil, err
-		}
-	} else if content, revision, err = f.d.Documents.Content(ctx, doc.ID); err != nil {
+	got, err := f.d.Documents.Read(ctx, doc.ID, version(in["version"]), f.part(in["part"]), sval.Uint(in, "offset"), sval.Uint(in, "length"))
+	if err != nil {
+		return nil, f.failed(err)
+	}
+	defer got.Reader.Close()
+	out := f.mustStruct("DocumentData", map[string]any{"id": value.UUID(doc.ID), "mediaType": got.MediaType, "size": got.Size,
+		"revision": got.Revision, "data": value.Token(readToken)})
+	if err := call.Respond(ctx, out); err != nil {
 		return nil, err
 	}
-	if format == formatText {
-		content = documents.Extract(content).Text
+	w := call.Writer(ctx, readToken)
+	if _, err := io.Copy(w, got.Reader); err != nil {
+		return nil, err
 	}
-	out, err := f.t.Union("Content", format, content)
+	return nil, w.Close()
+}
+
+func (f *documentsFacet) readText(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	in, err := f.input(call, "ReadText")
 	if err != nil {
 		return nil, err
 	}
-	return f.mustStruct("DocumentContent", map[string]any{"id": value.UUID(doc.ID), "title": doc.Title, "content": out,
-		"revision": revision}), nil
+	doc, _, err := f.open(ctx, c, in["id"], api.LevelView)
+	if err != nil {
+		return nil, err
+	}
+	got, err := f.d.Documents.ReadText(ctx, doc.ID, version(in["version"]), f.part(in["part"]))
+	if err != nil {
+		return nil, f.failed(err)
+	}
+	return f.mustStruct("DocumentText", map[string]any{"id": value.UUID(doc.ID), "title": doc.Title, "mediaType": got.MediaType,
+		"text": got.Text, "revision": got.Revision}), nil
 }
-
-// formatText is the Format of plain text; the other is Markdown, the
-// content as it is kept.
-const formatText = "text"
 
 func (f *documentsFacet) edit(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
 	in, err := f.input(call, "EditDocument")
@@ -277,13 +394,34 @@ func (f *documentsFacet) edit(ctx context.Context, call *session.ServerCall, c c
 	if err != nil {
 		return nil, err
 	}
-	revision, err := f.d.Documents.Edit(ctx, doc.ID, sval.Uint(in, "revision"), sval.String(in, "content"), c.by())
-	var stale *documents.StaleError
-	if errors.As(err, &stale) {
-		return nil, f.t.Error(status.Aborted, stale.Error(), "conflict", "Conflict", map[string]any{"revision": stale.Revision})
-	}
+	ct, err := f.content(ctx, call, in)
 	if err != nil {
 		return nil, err
+	}
+	doc, err = f.d.Documents.Edit(ctx, doc.ID, sval.Uint(in, "revision"), ct, c.by())
+	if err != nil {
+		return nil, f.failed(err)
+	}
+	f.changed(ctx, c, doc)
+	return f.mustStruct("Edited", map[string]any{"revision": doc.Revision}), nil
+}
+
+func (f *documentsFacet) describe(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	in, err := f.input(call, "Describe")
+	if err != nil {
+		return nil, err
+	}
+	doc, _, err := f.open(ctx, c, in["id"], api.LevelUse)
+	if err != nil {
+		return nil, err
+	}
+	ct, err := f.content(ctx, call, in)
+	if err != nil {
+		return nil, err
+	}
+	revision := sval.Uint(in, "revision")
+	if err := f.d.Documents.Describe(ctx, doc.ID, revision, ct.Preview, ct.Search); err != nil {
+		return nil, f.failed(err)
 	}
 	return f.mustStruct("Edited", map[string]any{"revision": revision}), nil
 }
@@ -310,7 +448,8 @@ func (f *documentsFacet) versions(ctx context.Context, call *session.ServerCall,
 
 func (f *documentsFacet) versionOut(v documents.Version) value.Struct {
 	return f.mustStruct("Version", map[string]any{"id": value.UUID(v.ID), "document": value.UUID(v.Document), "name": opt(v.Name),
-		"kind": f.t.Enum("VersionKind." + v.Kind), "createdAt": v.CreatedAt, "createdBy": v.CreatedBy, "size": v.Size})
+		"kind": f.t.Enum("VersionKind." + v.Kind), "createdAt": v.CreatedAt, "createdBy": v.CreatedBy,
+		"mediaType": v.MediaType, "size": v.Size, "preview": opt(v.Preview)})
 }
 
 func (f *documentsFacet) saveVersion(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
@@ -342,9 +481,10 @@ func (f *documentsFacet) restore(ctx context.Context, call *session.ServerCall, 
 	if !ok {
 		return nil, invalid("a version's id is a UUID")
 	}
-	v, err := f.d.Documents.Restore(ctx, doc.ID, vid, c.by())
+	v, doc, err := f.d.Documents.Restore(ctx, doc.ID, vid, c.by())
 	if err != nil {
 		return nil, err
 	}
+	f.changed(ctx, c, doc)
 	return f.versionOut(v), nil
 }
