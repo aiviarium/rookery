@@ -413,23 +413,25 @@ func (h *hostsFacet) noEdge() error {
 
 // Forget removes a host with everything Rookery keeps for it: its
 // certificates (revoked), its hub link, its grants and its profile. A
-// host not there is no error.
+// host not there is no error. The link goes after the host record: the
+// hub controller takes a hub node that has a host but no link for one the
+// hub enrolled, so a link removed first is made again while the host
+// is still there, and then stays.
 func Forget(ctx context.Context, d facet.Deps, id [16]byte, by string) error {
 	x, err := d.State.Hosts().Get(ctx, id)
-	if errors.Is(err, rk.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
+	switch {
+	case err == nil:
+		if err := (profiles.Store{P: d.State}).Forget(ctx, x); err != nil {
+			return err
+		}
+		_ = d.State.Access().Forget(ctx, Resource(id))
+		if err := d.State.Hosts().Remove(ctx, id); err != nil && !errors.Is(err, rk.ErrNotFound) {
+			return err
+		}
+	case !errors.Is(err, rk.ErrNotFound):
 		return err
 	}
 	if err := d.State.HubLinks().Remove(ctx, NodeID(id)); err != nil && !errors.Is(err, rk.ErrNotFound) {
-		return err
-	}
-	if err := (profiles.Store{P: d.State}).Forget(ctx, x); err != nil {
-		return err
-	}
-	_ = d.State.Access().Forget(ctx, Resource(id))
-	if err := d.State.Hosts().Remove(ctx, id); err != nil && !errors.Is(err, rk.ErrNotFound) {
 		return err
 	}
 	return nil
