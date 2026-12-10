@@ -42,8 +42,14 @@ func wireIssuer(ctx context.Context, c *config.Server, st *store.Store, log *slo
 	if ic.Admin != nil {
 		adminEmail = ic.Admin.Email
 	}
+	// The hub serves its shell at its public address, which signs people in
+	// with this issuer (rookery.identity.sign_in.issuer_client).
+	var redirects []string
+	if u := c.Hub.PublicURL(); u != "" {
+		redirects = []string{u + "/"}
+	}
 	iss, err := issuer.New(ctx, issuer.Options{Storage: st.Signin(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
-		HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, AdminEmail: adminEmail, Front: front, Log: log})
+		HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, Redirects: redirects, AdminEmail: adminEmail, Front: front, Log: log})
 	if err != nil {
 		return fmt.Errorf("the sign-in: %w", err)
 	}

@@ -35,7 +35,8 @@ The issuer the server serves itself: Sparrow's embedded sign-in, with Rookery as
 </rule>
 
 <rule id="issuer_client" refs="system.server">
-<must>register one client, `rookery-client`, with any loopback redirect on `127.0.0.1`</must>
+<must>register one client, `rookery-client`, with any loopback redirect on `127.0.0.1` and, on a server with an edge, the hub's public address with the path `/`</must>
+<then>a person signs in to the [hub's shell](#sparrow.reference_server.shell_sign_in) in a browser with the embedded issuer, as the command line does</then>
 </rule>
 
 <rule id="issuer_roles" refs="system.server">

@@ -138,18 +138,7 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 			s.Listen = append(s.Listen, l)
 		}
 		s.SignInFrom = e.Relays
-		port := ""
-		if len(e.Listen) > 0 {
-			_, port, _ = net.SplitHostPort(e.Listen[0])
-		} else if len(s.Listen) > 0 {
-			// Relays forward to the overlay listener: the edge's URLs
-			// have its port.
-			_, port, _ = net.SplitHostPort(s.Listen[0].Addr)
-		}
-		if e.PublicPort != 0 {
-			port = strconv.Itoa(e.PublicPort)
-		}
-		s.PublicURL = "https://" + net.JoinHostPort(e.Name, port)
+		s.PublicURL = c.PublicURL()
 		if e.CertFile != "" {
 			s.TLS.Names = []SparrowNamed{{Name: e.Name, Cert: e.CertFile}}
 		}
@@ -162,6 +151,44 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 		s.Issuers = []SparrowIssuer{{ID: id, Issuer: o.Issuer, ClientID: o.ClientID, Audience: o.Audience, Scopes: o.Scopes, CAFile: o.CAFile}}
 	}
 	return s, nil
+}
+
+// PublicURL is the hub's origin as clients reach it at its edge's name, or
+// empty for a hub without an edge.
+func (c *Hub) PublicURL() string {
+	e := c.Edge
+	if e == nil {
+		return ""
+	}
+	port := ""
+	switch {
+	case e.PublicPort != 0:
+		port = strconv.Itoa(e.PublicPort)
+	case len(e.Listen) > 0:
+		_, port, _ = net.SplitHostPort(e.Listen[0])
+	default:
+		// Relays forward to the overlay listener: the edge's URLs have
+		// its port.
+		port = overlayPort(c.Listen)
+	}
+	return "https://" + net.JoinHostPort(e.Name, port)
+}
+
+// overlayPort is the port of the first listener the hub lists, which puts
+// those on loopback last.
+func overlayPort(listen []string) string {
+	port := ""
+	for _, a := range listen {
+		h, p, err := net.SplitHostPort(a)
+		switch {
+		case err != nil:
+		case !isLoopback(h):
+			return p
+		case port == "":
+			port = p
+		}
+	}
+	return port
 }
 
 // WriteSparrowConfig writes the sparrow hub's config for c into the hub's

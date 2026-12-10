@@ -2,12 +2,17 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"log/slog"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/issuer"
 	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/store/storetest"
@@ -57,6 +62,29 @@ func TestWireIssuer(t *testing.T) {
 	c.SecretKeyFile = filepath.Join(t.TempDir(), "none")
 	if err := wireIssuer(context.Background(), c, storetest.New(t), slog.New(slog.DiscardHandler), &serve.Options{}); err == nil {
 		t.Fatal("an issuer without its sealing key")
+	}
+}
+
+// The issuer takes the hub's public address as a redirect, where the hub
+// serves its shell, and no other https address.
+func TestIssuerTakesTheShellsRedirect(t *testing.T) {
+	c := issuerConfig(t)
+	c.Hub.Edge.PublicPort = 7443
+	var o serve.Options
+	if err := wireIssuer(context.Background(), c, storetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
+		t.Fatal(err)
+	}
+	h := o.Identity.(*issuer.Issuer).Handler()
+	sum := sha256.Sum256([]byte("a verifier of the shell's, long enough for PKCE"))
+	for redirect, ok := range map[string]bool{"https://hub.example.test:7443/": true, "https://other.example.test/": false} {
+		q := url.Values{"response_type": {"code"}, "client_id": {"rookery-client"}, "redirect_uri": {redirect}, "scope": {"openid"},
+			"state": {"s1"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "https://id.example.test/authorize?"+q.Encode(), nil))
+		// An accepted request goes on to the sign-in page; a refused one ends.
+		if got := w.Code < 400; got != ok {
+			t.Errorf("%s: %d %s", redirect, w.Code, w.Header().Get("Location"))
+		}
 	}
 }
 
