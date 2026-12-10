@@ -1,7 +1,8 @@
 // Package gen makes the files generated from the interface definitions:
 // vectors/ holds each interface's canonical encoding, hash and test
-// vectors and docs/ its reference. cmd/gen writes them, and a test fails
-// when the files on disk are stale.
+// vectors and docs/ its reference, which the documentation site carries as
+// pages of its own. cmd/gen writes them, and a test fails when the files on
+// disk are stale.
 package gen
 
 import (
@@ -19,8 +20,10 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 )
 
-// Dirs are the directories gen owns. Every file in them is generated.
-var Dirs = []string{"vectors", "docs"}
+// Dirs are the directories and files gen owns, under interfaces/. Every file
+// in them is generated: the vectors, docs/, and the reference's pages on the
+// documentation site.
+var Dirs = []string{"vectors", "docs", siteDir + "/interfaces", siteDir + "/interfaces.spar.md"}
 
 // Vector is one test vector, in the style of Sparrow's test-vectors.
 type Vector struct {
@@ -99,6 +102,7 @@ func Files() (map[string][]byte, error) {
 		}
 		out[vectorPath(d)] = b
 		out[docPath(d)] = []byte(Doc(d))
+		out[pagePath(d)] = []byte(Page(d))
 		methods := 0
 		for _, s := range iface.Services {
 			methods += len(s.Methods)
@@ -116,6 +120,8 @@ func Files() (map[string][]byte, error) {
 	out["vectors/index.json"] = b
 	out["vectors/interfaces.cbor"] = list
 	out["docs/README.md"] = []byte(DocIndex())
+	out[siteDir+"/interfaces.spar.md"] = []byte(PageIndex())
+	out[siteDir+"/interfaces/index.spar"] = []byte(PageList())
 	return out, nil
 }
 

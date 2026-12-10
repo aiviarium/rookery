@@ -34,7 +34,7 @@ the earlier releases: install a new server and enrol the hosts again.
 - `box desktop` and `box mcp` are back in Go, with more tools: screenshots of a window or region, with a labelled grid and a scale, double click, drag, move, holding keys, `windows` and `focus`, `wait_change`, and the accessibility tree (`tree`, `click_element`) through a helper the workstation's desktop feature installs.
 - A feature's service may declare `uses`, the hub interfaces it calls: rookeryd offers it the hub facets that implement them, under their own names, and passes the calls on as the host's node. Plugin API 1.5.0, capability `service-uses`.
 - `rookery plugin source set SOURCE --releases [--release-url URL] | --ref REF` (`Sources.set`, `rookery.plugins` 2.2.0) switches a git source between a ref and its releases in place, then accepts the commit it finds: its plugins, their features and config stay installed throughout, and running it again picks up where it stopped.
-- The interface reference is on the documentation site; the generated `interfaces/docs/` and the `docs` field of `interfaces/vectors/index.json` are gone.
+- The interface reference is on the documentation site, one page for each interface, generated from `interfaces/docs/` so the gen lane fails when they drift; the `docs` field of `interfaces/vectors/index.json` is gone.
 - The command reference is a page of the guide, rendered from the release's `cli.json`; `docs/cli.md` and `rookery help --markdown` are gone.
 - The `deps/sparrow` submodule is gone.
 - `rookery help --json` writes the command reference as data, and releases carry it as `cli.json`, listed in `SHA256SUMS`, for the documentation site to render.

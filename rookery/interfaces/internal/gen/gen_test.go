@@ -131,3 +131,35 @@ func TestRetiredIDsKeepPredecessors(t *testing.T) {
 		t.Fatal("dropping a method without retiring it passes")
 	}
 }
+
+// The site's markup reads angle brackets, square brackets and ${ as markup,
+// so a page escapes them, except in a code span.
+func TestPageEscapesMarkup(t *testing.T) {
+	got := escSite("host.<id> says [82, x] and ${NAME}, but `a<b` stays")
+	want := "host.&lt;id> says &#91;82, x&#93; and $&#123;NAME}, but `a<b` stays"
+	if got != want {
+		t.Fatalf("escSite = %q, want %q", got, want)
+	}
+}
+
+// Every interface has a page of its own on the site, listed in the order of
+// the reference, with ids that start with its slug.
+func TestPagesCoverEveryInterface(t *testing.T) {
+	files, err := Files()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := string(files[siteDir+"/interfaces/index.spar"])
+	for _, d := range interfaces.All() {
+		page := string(files[pagePath(d)])
+		if !strings.HasPrefix(page, "# "+d.ID()+" {#"+slug(d)+"}\n") {
+			t.Errorf("%s: the page does not open with its id", d.ID())
+		}
+		if !strings.Contains(list, "\"./"+slug(d)+".spar.md\"") {
+			t.Errorf("%s: not in the list of pages", d.ID())
+		}
+		if !strings.Contains(string(files[siteDir+"/interfaces.spar.md"]), "(#"+slug(d)+")") {
+			t.Errorf("%s: not in the index page", d.ID())
+		}
+	}
+}

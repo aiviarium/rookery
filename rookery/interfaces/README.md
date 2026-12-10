@@ -18,7 +18,7 @@ The reference of every interface is on the
 | `all.go`, `platform.go` | The interfaces in order, with who implements them, their summaries and their retired ids: the rookery program's (`Rookery`) and the platform's program's (`Platform`), which share `rookery.access`, `rookery.secrets`, `rookery.jobs` and `rookery.audit`. |
 | `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
 | `internal/gen/`, `cmd/gen/` | The generator. |
-| `docs/` | Generated. The reference page of every interface, and `README.md` the list. |
+| `docs/` | Generated. The reference page of every interface, and `README.md` the list. The same pages are on the documentation site, in `docs/rookery/learn/reference/interfaces/`, which `go run ./cmd/gen` writes too. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list of the current documents. |
 
 Run `go test ./...` here to check the definitions, the conformance helpers

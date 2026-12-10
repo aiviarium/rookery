@@ -1,6 +1,7 @@
 // Command gen writes the files generated from the interface definitions:
 // vectors/ (canonical encodings, hashes and test vectors) and docs/ (the
-// reference). Run it in interfaces/:
+// reference), and the same reference as pages of the documentation site,
+// in docs/rookery/learn/reference/. Run it in interfaces/:
 //
 //	go run ./cmd/gen
 //
