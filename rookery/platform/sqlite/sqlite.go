@@ -1,4 +1,4 @@
-// Package sqlite is Magpie's SQLite backend: the facilities (sqlite/store)
+// Package sqlite is the platform's SQLite backend: the facilities (sqlite/store)
 // and each part's storage (sqlite/<part>). Nothing outside sqlite/ reaches
 // SQLite, as nothing outside pg/ reaches Postgres.
 package sqlite

@@ -1,4 +1,4 @@
--- Magpie's own sign-in on SQLite: accounts, credentials, invites, browser
+-- The platform's own sign-in on SQLite: accounts, credentials, invites, browser
 -- sessions, OAuth state and signing keys (package sqlite/signin). Secrets
 -- are kept only as SHA-256 hashes; keys are sealed. Arrays are JSON.
 

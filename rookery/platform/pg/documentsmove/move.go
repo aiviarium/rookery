@@ -17,7 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/pg/dbtx"
 )
 
-// Move moves magpie's document tables into the documents collections and
+// Move moves rookery's document tables into the documents collections and
 // drops them, in one transaction. It does nothing once they are gone, so
 // every start may call it.
 //
@@ -27,14 +27,14 @@ import (
 // store.
 func Move(ctx context.Context, pool *pgxpool.Pool, _ data.Storage) error {
 	var exists bool
-	if err := pool.QueryRow(ctx, "SELECT to_regclass('magpie.documents') IS NOT NULL").Scan(&exists); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('rookery.documents') IS NOT NULL").Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {
 		return nil
 	}
 	return dbtx.Begin(ctx, pool, func(ctx context.Context, tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT to_regclass('magpie.documents') IS NOT NULL").Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT to_regclass('rookery.documents') IS NOT NULL").Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -52,17 +52,17 @@ func Move(ctx context.Context, pool *pgxpool.Pool, _ data.Storage) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO p_documents.updates (id, created_at, created_by, rev, "document", "position", "data")
 SELECT gen_random_uuid(), u.created_at, coalesce(u.actor, ''), 1,
   'document://' || replace(u.document_id::text, '-', ''), u.seq, u.data
-FROM magpie.document_updates u JOIN magpie.documents d ON d.id = u.document_id
+FROM rookery.document_updates u JOIN rookery.documents d ON d.id = u.document_id
 WHERE u.seq > d.snapshot_seq`); err != nil {
 			return fmt.Errorf("documentsmove: updates: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO p_documents.versions (id, created_at, created_by, rev, "document", "kind", "name", "state", "madeBy")
 SELECT id, created_at, coalesce(created_by, ''), 1,
   'document://' || replace(document_id::text, '-', ''), kind, name, data, coalesce(created_by, '')
-FROM magpie.document_versions`); err != nil {
+FROM rookery.document_versions`); err != nil {
 			return fmt.Errorf("documentsmove: versions: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `DROP TABLE magpie.document_versions, magpie.document_updates, magpie.documents`); err != nil {
+		if _, err := tx.Exec(ctx, `DROP TABLE rookery.document_versions, rookery.document_updates, rookery.documents`); err != nil {
 			return fmt.Errorf("documentsmove: dropping the old tables: %w", err)
 		}
 		return nil
@@ -87,7 +87,7 @@ type oldDocument struct {
 func copyDocuments(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `SELECT id, parent, replace(space_id::text, '-', ''), title, content_title, search_text,
   mentions, created_at, created_by, updated_at, updated_by, snapshot
-FROM magpie.documents ORDER BY parent, rank, id`)
+FROM rookery.documents ORDER BY parent, rank, id`)
 	if err != nil {
 		return fmt.Errorf("documentsmove: documents: %w", err)
 	}

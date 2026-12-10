@@ -13,7 +13,7 @@
 //   - Rows of a global collection by the actor's level on the app
 //     (app://<id>) or on the row itself (row://<app>/<collection>/<hex>),
 //     whose owner its creator is.
-//   - Magpie itself and the local socket hold every level. An app's
+//   - the platform itself and the local socket hold every level. An app's
 //     host half serving no one holds every level on its own collections;
 //     acting for a person, it holds what the person holds. A collection
 //     with access.admin is for administrators and the app alone.
@@ -197,8 +197,8 @@ func (d *Data) Install(ctx context.Context, app string, decl data.Declarations) 
 	if err := data.ValidApp(app); err != nil {
 		return err
 	}
-	if app == data.Magpie {
-		return fmt.Errorf("magpie is data.Magpie's own namespace: %w", api.ErrInvalid)
+	if app == data.Own {
+		return fmt.Errorf("rookery is data.Own's own namespace: %w", api.ErrInvalid)
 	}
 	defs := decl.Collections
 	if err := data.CheckCollections(defs); err != nil {
@@ -248,7 +248,7 @@ func (d *Data) Install(ctx context.Context, app string, decl data.Declarations) 
 		for i := range defs {
 			if defs[i].ScopeOf() == data.ScopeGlobal {
 				if _, err := d.o.Platform.Access().Grant(ctx, api.ResourceGrant{Resource: data.AppURI(app), Principal: "*",
-					Level: api.LevelUse, CreatedBy: "system:magpie"}); err != nil {
+					Level: api.LevelUse, CreatedBy: "system:rookery"}); err != nil {
 					return err
 				}
 				break

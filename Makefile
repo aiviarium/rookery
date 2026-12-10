@@ -25,7 +25,7 @@ help:
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
-	@echo "dist           the release's files in $(DIST): rookery and magpie for each system, webdev, the install scripts, the JS packages, the manifests, cli.json and SHA256SUMS"
+	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, the JS packages, the manifests, cli.json and SHA256SUMS"
 	@echo "The checks are scripts/check."
 
 # rookery/e2e is its own module, outside go.work (GOWORK from the environment

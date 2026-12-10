@@ -26,10 +26,10 @@ func RowURI(app, collection string, id [16]byte) string {
 // who is an actor as the data layer sees it, for one collection.
 type who struct {
 	api.Actor
-	// all: every row of the collection at every level (Magpie, the local
+	// all: every row of the collection at every level (the platform, the local
 	// socket, an administrator, the app's own node on its namespace).
 	all bool
-	// admin: a member of admins, or Magpie itself.
+	// admin: a member of admins, or the platform itself.
 	admin bool
 	// own: the app's own node, node:<namespace>.
 	own bool
@@ -209,14 +209,14 @@ func (d *Data) scopeSQL(ctx context.Context, c *Collection, w who, spaces [][16]
 	}
 	prefix := a.add("row://" + c.App + "/" + c.Def.Name + "/")
 	p := a.add(ps)
-	return fmt.Sprintf(`(EXISTS (SELECT 1 FROM magpie.grants g WHERE g.resource = %[1]s || replace(%[3]s::text, '-', '')
+	return fmt.Sprintf(`(EXISTS (SELECT 1 FROM rookery.grants g WHERE g.resource = %[1]s || replace(%[3]s::text, '-', '')
 		AND g.principal = ANY(%[2]s::text[]) AND g.level >= %[4]d)
-		OR EXISTS (SELECT 1 FROM magpie.owners o WHERE o.resource = %[1]s || replace(%[3]s::text, '-', '')
+		OR EXISTS (SELECT 1 FROM rookery.owners o WHERE o.resource = %[1]s || replace(%[3]s::text, '-', '')
 		AND o.principal = ANY(%[2]s::text[])))`, prefix, p, col("id"), int(l)), nil
 }
 
 func (d *Data) allSpaces(ctx context.Context) ([][16]byte, error) {
-	rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, "SELECT id FROM magpie.spaces")
+	rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, "SELECT id FROM rookery.spaces")
 	if err != nil {
 		return nil, err
 	}

@@ -60,10 +60,10 @@ func TestIssuesImplementsInterface(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("no magpie.issues")
+	t.Fatal("no rookery.issues")
 }
 
-// issueEnv serves magpie.issues, magpie.spaces and magpie.entities on
+// issueEnv serves rookery.issues, rookery.spaces and rookery.entities on
 // a store. ada is the administrator; mo a person who sees what grants
 // give; the team PLAT holds the project ROOK.
 type issueEnv struct {
@@ -482,7 +482,7 @@ func TestIssues(t *testing.T) {
 
 	// The team's workflow reaches its projects.
 	custom := []issues.State{{ID: "open", Name: "Open", Category: "unstarted"}, {ID: "closed", Name: "Closed", Category: "completed"}}
-	if err := e.set.Set(e.ctx, "magpie", issues.StatesKey, settings.At{Scope: settings.ScopeSpace, Space: e.team},
+	if err := e.set.Set(e.ctx, "rookery", issues.StatesKey, settings.At{Scope: settings.ScopeSpace, Space: e.team},
 		issues.StatesValue(custom), false, ada); err != nil {
 		t.Fatal(err)
 	}

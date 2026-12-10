@@ -1,5 +1,5 @@
-// Package entities is entities.Storage on Postgres: magpie.entities with
-// its full-text index, magpie.refs and magpie.entity_aliases.
+// Package entities is entities.Storage on Postgres: rookery.entities with
+// its full-text index, rookery.refs and rookery.entity_aliases.
 package entities
 
 import (
@@ -28,7 +28,7 @@ func (s Storage) Put(ctx context.Context, namespace string, x entities.Entity, t
 	var updated time.Time
 	err := dbtx.Begin(ctx, s.Pool, func(ctx context.Context, tx pgx.Tx) error {
 		var have string
-		err := tx.QueryRow(ctx, "SELECT namespace FROM magpie.entities WHERE uri = $1 FOR UPDATE", x.URI).Scan(&have)
+		err := tx.QueryRow(ctx, "SELECT namespace FROM rookery.entities WHERE uri = $1 FOR UPDATE", x.URI).Scan(&have)
 		if err == nil && namespace != "" && have != x.Namespace {
 			return fmt.Errorf("%w: %s is %s's entity", api.ErrDenied, x.URI, have)
 		}
@@ -39,7 +39,7 @@ func (s Storage) Put(ctx context.Context, namespace string, x entities.Entity, t
 		if x.Space != nil {
 			space = *x.Space
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO magpie.entities (scheme, id, namespace, title, subtitle, icon, space_id, parent, private, owner, search_text, search, updated_at)
+		if err := tx.QueryRow(ctx, `INSERT INTO rookery.entities (scheme, id, namespace, title, subtitle, icon, space_id, parent, private, owner, search_text, search, updated_at)
 			VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $7, nullif($8, ''), $9, nullif($10, ''), $11,
 			  setweight(to_tsvector('simple', $4), 'A') || setweight(to_tsvector('simple', $5), 'B') || setweight(to_tsvector('simple', $11), 'C'), now())
 			ON CONFLICT (scheme, id) DO UPDATE SET namespace = EXCLUDED.namespace, title = EXCLUDED.title, subtitle = EXCLUDED.subtitle,
@@ -55,11 +55,11 @@ func (s Storage) Put(ctx context.Context, namespace string, x entities.Entity, t
 }
 
 func setRefs(ctx context.Context, tx pgx.Tx, src, field string, targets []string) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM magpie.refs WHERE src = $1 AND field = $2 AND NOT (dst = ANY ($3))", src, field, targets); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM rookery.refs WHERE src = $1 AND field = $2 AND NOT (dst = ANY ($3))", src, field, targets); err != nil {
 		return err
 	}
 	for _, t := range targets {
-		if _, err := tx.Exec(ctx, "INSERT INTO magpie.refs (src, field, dst) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", src, field, t); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO rookery.refs (src, field, dst) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", src, field, t); err != nil {
 			return err
 		}
 	}
@@ -74,7 +74,7 @@ func (s Storage) SetRefs(ctx context.Context, src, field string, targets []strin
 // Namespace implements entities.Storage.
 func (s Storage) Namespace(ctx context.Context, uri string) (string, bool, error) {
 	var have string
-	err := dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT namespace FROM magpie.entities WHERE uri = $1", uri).Scan(&have)
+	err := dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT namespace FROM rookery.entities WHERE uri = $1", uri).Scan(&have)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
@@ -84,24 +84,24 @@ func (s Storage) Namespace(ctx context.Context, uri string) (string, bool, error
 // Delete implements entities.Storage.
 func (s Storage) Delete(ctx context.Context, uri string) error {
 	return dbtx.Begin(ctx, s.Pool, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "DELETE FROM magpie.entities WHERE uri = $1", uri); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM rookery.entities WHERE uri = $1", uri); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "DELETE FROM magpie.refs WHERE src = $1", uri)
+		_, err := tx.Exec(ctx, "DELETE FROM rookery.refs WHERE src = $1", uri)
 		return err
 	})
 }
 
 // PutAlias implements entities.Storage.
 func (s Storage) PutAlias(ctx context.Context, uri, target, namespace string) error {
-	_, err := dbtx.On(ctx, s.Pool).Exec(ctx, `INSERT INTO magpie.entity_aliases (uri, target, namespace) VALUES ($1, $2, $3)
+	_, err := dbtx.On(ctx, s.Pool).Exec(ctx, `INSERT INTO rookery.entity_aliases (uri, target, namespace) VALUES ($1, $2, $3)
 		ON CONFLICT (uri) DO UPDATE SET target = EXCLUDED.target, namespace = EXCLUDED.namespace, created_at = now()`, uri, target, namespace)
 	return err
 }
 
 // Aliases implements entities.Storage.
 func (s Storage) Aliases(ctx context.Context, uris []string) (map[string]string, error) {
-	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT uri, target FROM magpie.entity_aliases WHERE uri = ANY ($1)", uris)
+	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT uri, target FROM rookery.entity_aliases WHERE uri = ANY ($1)", uris)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func fields(x *entities.Entity, space **[16]byte) []any {
 
 // Load implements entities.Storage.
 func (s Storage) Load(ctx context.Context, uris []string) (map[string]entities.Entity, error) {
-	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT "+columns+" FROM magpie.entities WHERE uri = ANY ($1)", uris)
+	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT "+columns+" FROM rookery.entities WHERE uri = ANY ($1)", uris)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func (s Storage) Find(ctx context.Context, f entities.Find) ([]entities.Found, e
 		where = append(where, "scheme = ANY ("+arg(f.Schemes)+")")
 	}
 	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT "+columns+", "+score+" AS score, "+
-		"left(coalesce(nullif(search_text, ''), coalesce(subtitle, '')), 200) FROM magpie.entities WHERE "+strings.Join(where, " AND ")+
+		"left(coalesce(nullif(search_text, ''), coalesce(subtitle, '')), 200) FROM rookery.entities WHERE "+strings.Join(where, " AND ")+
 		" ORDER BY "+order+" OFFSET "+strconv.Itoa(f.Offset)+" LIMIT "+strconv.Itoa(f.Limit), args...)
 	if err != nil {
 		return nil, err
@@ -196,16 +196,16 @@ func (s Storage) Find(ctx context.Context, f entities.Find) ([]entities.Found, e
 // Text implements entities.Storage.
 func (s Storage) Text(ctx context.Context, uri string) (string, error) {
 	var st string
-	err := dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT search_text FROM magpie.entities WHERE uri = $1", uri).Scan(&st)
+	err := dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT search_text FROM rookery.entities WHERE uri = $1", uri).Scan(&st)
 	return st, err
 }
 
 // Refs implements entities.Storage.
 func (s Storage) Refs(ctx context.Context, uri string, to bool) ([]entities.Ref, error) {
-	q := "SELECT src, field, dst FROM magpie.refs WHERE src = $1 ORDER BY created_at, dst"
+	q := "SELECT src, field, dst FROM rookery.refs WHERE src = $1 ORDER BY created_at, dst"
 	if to {
-		q = `SELECT src, field, dst FROM magpie.refs
-			WHERE dst = $1 OR dst IN (SELECT uri FROM magpie.entity_aliases WHERE target = $1) ORDER BY created_at, src`
+		q = `SELECT src, field, dst FROM rookery.refs
+			WHERE dst = $1 OR dst IN (SELECT uri FROM rookery.entity_aliases WHERE target = $1) ORDER BY created_at, src`
 	}
 	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, q, uri)
 	if err != nil {

@@ -280,7 +280,7 @@ func (j *Jobs) kinds() (kinds, once []string) {
 func newInstance() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
-	return "magpie:" + hex.EncodeToString(b)
+	return "rookery:" + hex.EncodeToString(b)
 }
 
 func newWorker(instance string) string {

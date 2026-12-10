@@ -17,7 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/issues"
 )
 
-// magpie.issues: an issue's access is its space's. View reads issues,
+// rookery.issues: an issue's access is its space's. View reads issues,
 // comments, labels, cycles, shared views and activity, and watches; use
 // makes and changes issues, comments, relates and keeps personal views;
 // manage deletes issues, keeps labels, cycles and shared views, and

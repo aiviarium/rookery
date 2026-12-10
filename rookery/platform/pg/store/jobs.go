@@ -125,13 +125,13 @@ func (q queue) Insert(ctx context.Context, n api.NewJob) (api.Job, error) {
 		subject = &n.Subject
 	}
 	id := ids.New()
-	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, `INSERT INTO magpie.jobs
+	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, `INSERT INTO rookery.jobs
 		(id, kind, subject, params, state, max_attempts, run_after, idempotency_key, created_by, parent)
 		VALUES ($1, $2, $3, $4::jsonb, 'queued', $5, coalesce($6, now()), $7, $8, $9)
 		ON CONFLICT (kind, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
 		RETURNING `+jobCols, id, n.Kind, subject, string(params), n.MaxAttempts, runAt, key, n.CreatedBy, n.Parent))
 	if errors.Is(err, pgx.ErrNoRows) && key != nil {
-		return scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, "SELECT "+jobCols+" FROM magpie.jobs WHERE kind = $1 AND idempotency_key = $2", n.Kind, *key))
+		return scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, "SELECT "+jobCols+" FROM rookery.jobs WHERE kind = $1 AND idempotency_key = $2", n.Kind, *key))
 	}
 	if isCheck(err) {
 		return j, fmt.Errorf("a job: %v: %w", err, api.ErrInvalid)
@@ -140,7 +140,7 @@ func (q queue) Insert(ctx context.Context, n api.NewJob) (api.Job, error) {
 }
 
 func (q queue) Get(ctx context.Context, id [16]byte) (api.Job, error) {
-	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, "SELECT "+jobCols+" FROM magpie.jobs WHERE id = $1", id))
+	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, "SELECT "+jobCols+" FROM rookery.jobs WHERE id = $1", id))
 	if err != nil {
 		return j, notFound(err, "job "+ids.Hex(id))
 	}
@@ -151,7 +151,7 @@ func (q queue) Get(ctx context.Context, id [16]byte) (api.Job, error) {
 // steps reads a job's steps, in the order they were first reported.
 func (q queue) steps(ctx context.Context, id [16]byte) ([]api.Step, error) {
 	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `SELECT step_id, ordinal, name, state, summary, started_at, ended_at
-		FROM magpie.job_steps WHERE job_id = $1 ORDER BY ordinal`, id)
+		FROM rookery.job_steps WHERE job_id = $1 ORDER BY ordinal`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (q queue) steps(ctx context.Context, id [16]byte) ([]api.Step, error) {
 // and tells its watchers.
 func (q queue) SetStep(ctx context.Context, id [16]byte, fence uint64, st api.Step) error {
 	return dbtx.Begin(ctx, q.s.pool, func(ctx context.Context, tx pgx.Tx) error {
-		t, err := tx.Exec(ctx, `UPDATE magpie.jobs SET progress = progress WHERE id = $1 AND fence = $2 AND state = 'running'`, id, int64(fence))
+		t, err := tx.Exec(ctx, `UPDATE rookery.jobs SET progress = progress WHERE id = $1 AND fence = $2 AND state = 'running'`, id, int64(fence))
 		if err != nil {
 			return err
 		}
@@ -181,8 +181,8 @@ func (q queue) SetStep(ctx context.Context, id [16]byte, fence uint64, st api.St
 			return lostClaim(id, fence)
 		}
 		// A new step goes after the ones the attempt reported before it.
-		_, err = tx.Exec(ctx, `INSERT INTO magpie.job_steps (job_id, step_id, ordinal, name, state, summary, started_at, ended_at)
-			VALUES ($1, $2, (SELECT coalesce(max(ordinal), 0) + 1 FROM magpie.job_steps WHERE job_id = $1), $3, $4, $5, $6, $7)
+		_, err = tx.Exec(ctx, `INSERT INTO rookery.job_steps (job_id, step_id, ordinal, name, state, summary, started_at, ended_at)
+			VALUES ($1, $2, (SELECT coalesce(max(ordinal), 0) + 1 FROM rookery.job_steps WHERE job_id = $1), $3, $4, $5, $6, $7)
 			ON CONFLICT (job_id, step_id) DO UPDATE SET name = excluded.name, state = excluded.state, summary = excluded.summary,
 				started_at = excluded.started_at, ended_at = excluded.ended_at`,
 			id, st.ID, st.Name, string(st.State), st.Summary, st.StartedAt, st.EndedAt)
@@ -220,7 +220,7 @@ func (q queue) List(ctx context.Context, jq api.JobQuery) (api.JobPage, error) {
 		}
 		where = append(where, "id < "+arg(a))
 	}
-	sql := "SELECT " + jobCols + " FROM magpie.jobs"
+	sql := "SELECT " + jobCols + " FROM rookery.jobs"
 	if len(where) > 0 {
 		sql += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -243,7 +243,7 @@ func (q queue) List(ctx context.Context, jq api.JobQuery) (api.JobPage, error) {
 }
 
 func (q queue) Cancel(ctx context.Context, id [16]byte) (api.Job, error) {
-	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, `UPDATE magpie.jobs SET
+	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, `UPDATE rookery.jobs SET
 			cancel_requested = cancel_requested OR state IN ('queued', 'running'),
 			state = CASE WHEN state = 'queued' THEN 'cancelled' ELSE state END,
 			finished_at = CASE WHEN state = 'queued' THEN now() ELSE finished_at END
@@ -255,7 +255,7 @@ func (q queue) Log(ctx context.Context, id [16]byte, after uint64, limit int) ([
 	if _, err := q.Get(ctx, id); err != nil {
 		return nil, err
 	}
-	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `SELECT seq, at, attempt, level, text, fields, step FROM magpie.job_log
+	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `SELECT seq, at, attempt, level, text, fields, step FROM rookery.job_log
 		WHERE job_id = $1 AND seq > $2 ORDER BY seq LIMIT $3`, id, int64(after), limit)
 	if err != nil {
 		return nil, err
@@ -287,12 +287,12 @@ func (q queue) Claim(ctx context.Context, kinds []string, worker string, lease t
 	// A new attempt starts with no steps: what the last one reported is
 	// kept no longer.
 	row := dbtx.On(ctx, q.s.pool).QueryRow(ctx, `WITH claimed AS (
-			UPDATE magpie.jobs SET state = 'running', attempt = attempt + 1, fence = fence + 1,
+			UPDATE rookery.jobs SET state = 'running', attempt = attempt + 1, fence = fence + 1,
 				claimed_by = $2, claimed_until = now() + make_interval(secs => $3), started_at = coalesce(started_at, now())
-			WHERE id = (SELECT id FROM magpie.jobs WHERE state = 'queued' AND kind = ANY($1) AND run_after <= now()
+			WHERE id = (SELECT id FROM rookery.jobs WHERE state = 'queued' AND kind = ANY($1) AND run_after <= now()
 			            ORDER BY run_after, id LIMIT 1 FOR UPDATE SKIP LOCKED)
 			RETURNING fence, claimed_until, id),
-		cleared AS (DELETE FROM magpie.job_steps WHERE job_id IN (SELECT id FROM claimed))
+		cleared AS (DELETE FROM rookery.job_steps WHERE job_id IN (SELECT id FROM claimed))
 		SELECT fence, claimed_until, id FROM claimed`, kinds, worker, secs(lease))
 	var id [16]byte
 	err := row.Scan(&fence, &until, &id)
@@ -316,7 +316,7 @@ func lostClaim(id [16]byte, fence uint64) error {
 
 func (q queue) Heartbeat(ctx context.Context, id [16]byte, fence uint64, lease time.Duration) (api.Reported, error) {
 	var r api.Reported
-	err := dbtx.On(ctx, q.s.pool).QueryRow(ctx, `UPDATE magpie.jobs SET claimed_until = now() + make_interval(secs => $3)
+	err := dbtx.On(ctx, q.s.pool).QueryRow(ctx, `UPDATE rookery.jobs SET claimed_until = now() + make_interval(secs => $3)
 		WHERE id = $1 AND fence = $2 AND state = 'running' RETURNING claimed_until, cancel_requested`,
 		id, int64(fence), secs(lease)).Scan(&r.LeaseUntil, &r.CancelRequested)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -347,9 +347,9 @@ func (q queue) Append(ctx context.Context, id [16]byte, fence uint64, lines []ap
 	// One statement: the UPDATE takes the next seqs of the job's log and
 	// holds its row until the lines are in.
 	t, err := dbtx.On(ctx, q.s.pool).Exec(ctx, `WITH job AS (
-			UPDATE magpie.jobs SET log_size = log_size + $3 WHERE id = $1 AND fence = $2 AND state = 'running'
+			UPDATE rookery.jobs SET log_size = log_size + $3 WHERE id = $1 AND fence = $2 AND state = 'running'
 			RETURNING id, attempt, log_size - $3 AS base)
-		INSERT INTO magpie.job_log (job_id, seq, attempt, level, text, fields, step)
+		INSERT INTO rookery.job_log (job_id, seq, attempt, level, text, fields, step)
 		SELECT job.id, job.base + l.n, job.attempt, l.level, l.text, l.fields::jsonb, l.step
 		FROM job, unnest($4::text[], $5::text[], $6::text[], $7::text[]) WITH ORDINALITY AS l(level, text, fields, step, n)`,
 		id, int64(fence), len(lines), levels, texts, fields, steps)
@@ -367,7 +367,7 @@ func (q queue) Append(ctx context.Context, id [16]byte, fence uint64, lines []ap
 
 func (q queue) SetProgress(ctx context.Context, id [16]byte, fence uint64, p api.Progress) error {
 	b, _ := json.Marshal(progressJSON{p.Done, p.Total, p.Note})
-	t, err := dbtx.On(ctx, q.s.pool).Exec(ctx, `UPDATE magpie.jobs SET progress = $3::jsonb WHERE id = $1 AND fence = $2 AND state = 'running'`,
+	t, err := dbtx.On(ctx, q.s.pool).Exec(ctx, `UPDATE rookery.jobs SET progress = $3::jsonb WHERE id = $1 AND fence = $2 AND state = 'running'`,
 		id, int64(fence), string(b))
 	if err == nil && t.RowsAffected() == 0 {
 		return lostClaim(id, fence)
@@ -388,7 +388,7 @@ func (q queue) Finish(ctx context.Context, id [16]byte, fence uint64, result api
 		s := secs(retryIn)
 		retry = &s
 	}
-	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, `UPDATE magpie.jobs SET
+	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, `UPDATE rookery.jobs SET
 			state = CASE WHEN cancel_requested THEN 'cancelled'
 			             WHEN $4::jsonb IS NULL THEN 'succeeded'
 			             WHEN $5::float8 IS NOT NULL AND attempt < max_attempts THEN 'queued'
@@ -411,7 +411,7 @@ func (q queue) Finish(ctx context.Context, id [16]byte, fence uint64, result api
 // endClaims is Recover and Reclaim: it ends running attempts that match
 // cond, the SQL condition over $3 and $4.
 func (q queue) endClaims(ctx context.Context, once []string, why api.Failure, cond string, a3, a4 any) ([]api.Job, error) {
-	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `UPDATE magpie.jobs SET
+	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `UPDATE rookery.jobs SET
 			state = CASE WHEN cancel_requested THEN 'cancelled'
 			             WHEN kind = ANY($1) OR attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
 			failure = CASE WHEN cancel_requested THEN failure ELSE $2::jsonb END,
@@ -437,7 +437,7 @@ func (q queue) Reclaim(ctx context.Context, once []string, except [][16]byte, wh
 }
 
 func (q queue) FailQueued(ctx context.Context, prefix string, why api.Failure) ([]api.Job, error) {
-	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `UPDATE magpie.jobs SET state = 'failed', failure = $2::jsonb, finished_at = now()
+	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `UPDATE rookery.jobs SET state = 'failed', failure = $2::jsonb, finished_at = now()
 		WHERE state = 'queued' AND starts_with(kind, $1) RETURNING `+jobCols, prefix, string(failureBytes(&why)))
 	if err != nil {
 		return nil, err
@@ -447,7 +447,7 @@ func (q queue) FailQueued(ctx context.Context, prefix string, why api.Failure) (
 
 func (q queue) NextReady(ctx context.Context, kinds []string) (time.Time, bool, error) {
 	var at *time.Time
-	err := dbtx.On(ctx, q.s.pool).QueryRow(ctx, "SELECT min(run_after) FROM magpie.jobs WHERE state = 'queued' AND kind = ANY($1)", kinds).Scan(&at)
+	err := dbtx.On(ctx, q.s.pool).QueryRow(ctx, "SELECT min(run_after) FROM rookery.jobs WHERE state = 'queued' AND kind = ANY($1)", kinds).Scan(&at)
 	if err != nil || at == nil {
 		return time.Time{}, false, err
 	}

@@ -18,12 +18,12 @@ import (
 // oldTables is the messages tables as migration 0001 made them (its lines
 // 164-523), which the move reads.
 var oldTables = []string{
-	`CREATE TABLE magpie.conversation_members (
+	`CREATE TABLE rookery.conversation_members (
     conversation uuid NOT NULL,
     principal text NOT NULL,
     joined_at timestamp with time zone DEFAULT now() NOT NULL
 )`,
-	`CREATE TABLE magpie.conversations (
+	`CREATE TABLE rookery.conversations (
     id uuid NOT NULL,
     kind text NOT NULL,
     space_id uuid,
@@ -37,8 +37,8 @@ var oldTables = []string{
     last_at timestamp with time zone,
     version bigint DEFAULT 0 NOT NULL
 )`,
-	`CREATE SEQUENCE magpie.message_change_seq START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1`,
-	`CREATE TABLE magpie.message_changes (
+	`CREATE SEQUENCE rookery.message_change_seq START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1`,
+	`CREATE TABLE rookery.message_changes (
     conversation uuid NOT NULL,
     seq bigint NOT NULL,
     kind text NOT NULL,
@@ -46,18 +46,18 @@ var oldTables = []string{
     principal text,
     at timestamp with time zone DEFAULT now() NOT NULL
 )`,
-	`CREATE TABLE magpie.message_reactions (
+	`CREATE TABLE rookery.message_reactions (
     message uuid NOT NULL,
     emoji text NOT NULL,
     principal text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 )`,
-	`CREATE TABLE magpie.message_reads (
+	`CREATE TABLE rookery.message_reads (
     conversation uuid NOT NULL,
     principal text NOT NULL,
     read_seq bigint DEFAULT 0 NOT NULL
 )`,
-	`CREATE TABLE magpie.messages (
+	`CREATE TABLE rookery.messages (
     id uuid NOT NULL,
     conversation uuid NOT NULL,
     seq bigint NOT NULL,
@@ -99,18 +99,18 @@ func TestMove(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO magpie.conversations (id, kind, space_id, name, topic, archived, created_at, created_by, last_seq, last_at, version)
+		{`INSERT INTO rookery.conversations (id, kind, space_id, name, topic, archived, created_at, created_by, last_seq, last_at, version)
 		  VALUES ($1, 'channel', $2, 'general', 'Everything', false, now() - interval '1 hour', 'user:ann', 3, now(), 3)`, []any{conv, space}},
-		{`INSERT INTO magpie.conversations (id, kind, name, pair, created_at, created_by, last_seq, version)
+		{`INSERT INTO rookery.conversations (id, kind, name, pair, created_at, created_by, last_seq, version)
 		  VALUES ($1, 'direct', '', 'user:ann user:kit', now(), 'user:ann', 0, 0)`, []any{dm}},
-		{`INSERT INTO magpie.conversation_members (conversation, principal) VALUES ($1, 'user:ann'), ($1, 'user:kit')`, []any{dm}},
-		{`INSERT INTO magpie.messages (id, conversation, seq, author, body, attachments, mentions, replies, created_at, deleted, version)
+		{`INSERT INTO rookery.conversation_members (conversation, principal) VALUES ($1, 'user:ann'), ($1, 'user:kit')`, []any{dm}},
+		{`INSERT INTO rookery.messages (id, conversation, seq, author, body, attachments, mentions, replies, created_at, deleted, version)
 		  VALUES ($1, $4, 1, 'user:ann', 'one', '[{"blob":"aaaa","name":"a.txt","contentType":"text/plain","size":3}]', '{}', 0, now(), false, 1),
 		         ($2, $4, 2, 'user:kit', 'two', '[]', '{"user://bbbb"}', 0, now(), false, 2),
 		         ($3, $4, 3, 'user:ann', 'three', '[]', '{}', 0, now(), false, 3)`, []any{m1, m2, m3, conv}},
-		{`INSERT INTO magpie.message_reactions (message, emoji, principal) VALUES ($1, ':ship:', 'user:kit')`, []any{m1}},
-		{`INSERT INTO magpie.message_reads (conversation, principal, read_seq) VALUES ($1, 'user:kit', 2)`, []any{dm}},
-		{`INSERT INTO magpie.message_changes (conversation, seq, kind, message, principal) VALUES ($1, 1, 'message', $2, 'user:ann')`, []any{conv, m1}},
+		{`INSERT INTO rookery.message_reactions (message, emoji, principal) VALUES ($1, ':ship:', 'user:kit')`, []any{m1}},
+		{`INSERT INTO rookery.message_reads (conversation, principal, read_seq) VALUES ($1, 'user:kit', 2)`, []any{dm}},
+		{`INSERT INTO rookery.message_changes (conversation, seq, kind, message, principal) VALUES ($1, 1, 'message', $2, 'user:ann')`, []any{conv, m1}},
 	} {
 		if _, err := st.Pool().Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatal(err)
@@ -146,7 +146,7 @@ func TestMove(t *testing.T) {
 
 	// The tables are gone, and a second run does nothing.
 	var name *string
-	if err := st.Pool().QueryRow(ctx, "SELECT to_regclass('magpie.conversations')::text").Scan(&name); err != nil || name != nil {
+	if err := st.Pool().QueryRow(ctx, "SELECT to_regclass('rookery.conversations')::text").Scan(&name); err != nil || name != nil {
 		t.Fatalf("the table is still there: %v %v", name, err)
 	}
 	if err := messagesmove.Move(ctx, st.Pool(), d); err != nil {

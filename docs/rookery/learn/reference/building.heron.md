@@ -26,7 +26,7 @@ go build -o rookery ./rookery/cmd/rookery
 
 The program embeds the role and the built-in plugins, both of which are committed. A release sets the version and commit with `-ldflags "-X main.version=0.5.0 -X main.commit=SHA"`. Without them, `rookery version` prints `dev`.
 
-`make dist` builds what a release publishes: the programs of Rookery and Magpie for each system, `webdev-linux-amd64` (the hub with fakes that clients test against), the install scripts, the manifests `release.json` and `magpie-release.json`, and `SHA256SUMS` over all of them. `release.json` is what `rookery version --json` prints: the interfaces and contracts the release provides, such as `rookery.hosts 1.4.0`, `rookery.plugin-api` and each plugin capability, and the ones its command line requires. The release workflow runs it for a tag `vX.Y.Z` and attaches the files to a GitHub release.
+`make dist` builds what a release publishes: the program for each system, `webdev-linux-amd64` (the hub with fakes that clients test against), the install scripts, the manifest `release.json`, and `SHA256SUMS` over all of them. `release.json` is what `rookery version --json` prints: the interfaces and contracts the release provides, such as `rookery.hosts 1.4.0`, `rookery.plugin-api` and each plugin capability, and the ones its command line requires. The release workflow runs it for a tag `vX.Y.Z` and attaches the files to a GitHub release.
 
 After changing a built-in plugin's `plugin.heron`, raise its version there. The program embeds the definitions as they are, and nothing is generated from them.
 

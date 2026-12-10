@@ -19,11 +19,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api"
 )
 
-// magpie.directory serves sparrow.directory from Magpie's people and
+// rookery.directory serves sparrow.directory from the platform's people and
 // groups: everyone who may call it sees the people who are not disabled,
-// as magpie.users' search does. A picture is listed when it fits the
+// as rookery.users' search does. A picture is listed when it fits the
 // directory's limits (64 KiB, PNG, JPEG or WebP); a larger one is only
-// magpie.users'.
+// rookery.users'.
 type directoryFacet struct{ base }
 
 func buildDirectory(d Deps) (*node.Facet, error) {

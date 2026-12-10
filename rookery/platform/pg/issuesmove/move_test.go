@@ -17,12 +17,12 @@ import (
 
 // oldTables is the issues tables as migration 0001 made them (its lines
 // 312-444), which the move reads.
-var dropOld = `DROP TABLE IF EXISTS magpie.issue_activity, magpie.issue_assignees, magpie.issue_comments,
-  magpie.issue_counters, magpie.issue_cycles, magpie.issue_label_links, magpie.issue_labels,
-  magpie.issue_relations, magpie.issue_subscribers, magpie.issue_views, magpie.issues CASCADE`
+var dropOld = `DROP TABLE IF EXISTS rookery.issue_activity, rookery.issue_assignees, rookery.issue_comments,
+  rookery.issue_counters, rookery.issue_cycles, rookery.issue_label_links, rookery.issue_labels,
+  rookery.issue_relations, rookery.issue_subscribers, rookery.issue_views, rookery.issues CASCADE`
 
 var oldTables = []string{
-	`CREATE TABLE magpie.issue_activity (
+	`CREATE TABLE rookery.issue_activity (
     seq bigint NOT NULL PRIMARY KEY,
     issue uuid NOT NULL,
     space_id uuid NOT NULL,
@@ -31,8 +31,8 @@ var oldTables = []string{
     kind text NOT NULL,
     old jsonb,
     new jsonb)`,
-	`CREATE TABLE magpie.issue_assignees (issue uuid NOT NULL, principal text NOT NULL)`,
-	`CREATE TABLE magpie.issue_comments (
+	`CREATE TABLE rookery.issue_assignees (issue uuid NOT NULL, principal text NOT NULL)`,
+	`CREATE TABLE rookery.issue_comments (
     id uuid NOT NULL PRIMARY KEY,
     issue uuid NOT NULL,
     parent uuid,
@@ -40,31 +40,31 @@ var oldTables = []string{
     created_by text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     edited_at timestamp with time zone)`,
-	`CREATE TABLE magpie.issue_counters (space_id uuid NOT NULL PRIMARY KEY, last bigint DEFAULT 0 NOT NULL)`,
-	`CREATE TABLE magpie.issue_cycles (
+	`CREATE TABLE rookery.issue_counters (space_id uuid NOT NULL PRIMARY KEY, last bigint DEFAULT 0 NOT NULL)`,
+	`CREATE TABLE rookery.issue_cycles (
     id uuid NOT NULL PRIMARY KEY,
     space_id uuid NOT NULL,
     number integer NOT NULL,
     name text DEFAULT ''::text NOT NULL,
     starts date NOT NULL,
     ends date NOT NULL)`,
-	`CREATE TABLE magpie.issue_label_links (issue uuid NOT NULL, label uuid NOT NULL)`,
-	`CREATE TABLE magpie.issue_labels (
+	`CREATE TABLE rookery.issue_label_links (issue uuid NOT NULL, label uuid NOT NULL)`,
+	`CREATE TABLE rookery.issue_labels (
     id uuid NOT NULL PRIMARY KEY,
     space_id uuid NOT NULL,
     name text NOT NULL,
     color text DEFAULT ''::text NOT NULL,
     description text DEFAULT ''::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL)`,
-	`CREATE TABLE magpie.issue_relations (
+	`CREATE TABLE rookery.issue_relations (
     issue uuid NOT NULL,
     other uuid NOT NULL,
     kind text NOT NULL,
     created_by text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     PRIMARY KEY (issue, other, kind))`,
-	`CREATE TABLE magpie.issue_subscribers (issue uuid NOT NULL, principal text NOT NULL)`,
-	`CREATE TABLE magpie.issue_views (
+	`CREATE TABLE rookery.issue_subscribers (issue uuid NOT NULL, principal text NOT NULL)`,
+	`CREATE TABLE rookery.issue_views (
     id uuid NOT NULL PRIMARY KEY,
     space_id uuid NOT NULL,
     owner text NOT NULL,
@@ -74,7 +74,7 @@ var oldTables = []string{
     sort text DEFAULT ''::text NOT NULL,
     display jsonb DEFAULT '{}'::jsonb NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL)`,
-	`CREATE TABLE magpie.issues (
+	`CREATE TABLE rookery.issues (
     id uuid NOT NULL PRIMARY KEY,
     space_id uuid NOT NULL,
     number bigint NOT NULL,
@@ -129,22 +129,22 @@ func TestMove(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO magpie.issue_cycles (id, space_id, number, name, starts, ends)
+		{`INSERT INTO rookery.issue_cycles (id, space_id, number, name, starts, ends)
 		  VALUES ($1, $2, 1, 'Launch', '2026-12-01', '2026-12-15')`, []any{cycle, space.ID}},
-		{`INSERT INTO magpie.issue_labels (id, space_id, name, color) VALUES ($1, $2, 'Bug', '#e5484d')`, []any{label, space.ID}},
-		{`INSERT INTO magpie.issues (id, space_id, number, title, state, category, priority, due, cycle, rank, description, created_by, created_at, updated_at)
+		{`INSERT INTO rookery.issue_labels (id, space_id, name, color) VALUES ($1, $2, 'Bug', '#e5484d')`, []any{label, space.ID}},
+		{`INSERT INTO rookery.issues (id, space_id, number, title, state, category, priority, due, cycle, rank, description, created_by, created_at, updated_at)
 		  VALUES ($1, $3, 1, 'Fix the login', 'todo', 'unstarted', 2, '2026-12-24', $4, 'b', $5, 'user:ann', $6, $6),
 		         ($2, $3, 2, 'Rate limit the API', 'done', 'completed', 1, NULL, NULL, 'a', NULL, 'user:kit', $6, $6)`,
 			[]any{one, two, space.ID, cycle, doc, created}},
-		{`INSERT INTO magpie.issue_assignees (issue, principal) VALUES ($1, 'user:ann')`, []any{one}},
-		{`INSERT INTO magpie.issue_subscribers (issue, principal) VALUES ($1, 'user:ann'), ($1, 'user:kit')`, []any{one}},
-		{`INSERT INTO magpie.issue_label_links (issue, label) VALUES ($1, $2)`, []any{one, label}},
-		{`INSERT INTO magpie.issue_comments (id, issue, body, created_by, created_at) VALUES ($1, $2, 'On it', 'user:ann', $3)`,
+		{`INSERT INTO rookery.issue_assignees (issue, principal) VALUES ($1, 'user:ann')`, []any{one}},
+		{`INSERT INTO rookery.issue_subscribers (issue, principal) VALUES ($1, 'user:ann'), ($1, 'user:kit')`, []any{one}},
+		{`INSERT INTO rookery.issue_label_links (issue, label) VALUES ($1, $2)`, []any{one, label}},
+		{`INSERT INTO rookery.issue_comments (id, issue, body, created_by, created_at) VALUES ($1, $2, 'On it', 'user:ann', $3)`,
 			[]any{comment, one, created}},
-		{`INSERT INTO magpie.issue_relations (issue, other, kind, created_by) VALUES ($1, $2, 'related', 'user:ann')`, []any{one, two}},
-		{`INSERT INTO magpie.issue_views (id, space_id, owner, shared, name, filter, sort, display, updated_at)
+		{`INSERT INTO rookery.issue_relations (issue, other, kind, created_by) VALUES ($1, $2, 'related', 'user:ann')`, []any{one, two}},
+		{`INSERT INTO rookery.issue_views (id, space_id, owner, shared, name, filter, sort, display, updated_at)
 		  VALUES ($1, $2, 'user:ann', true, 'Mine', '{"states":["todo"]}', 'created', '{}', $3)`, []any{view, space.ID, created}},
-		{`INSERT INTO magpie.issue_activity (seq, issue, space_id, at, by, kind, old, new)
+		{`INSERT INTO rookery.issue_activity (seq, issue, space_id, at, by, kind, old, new)
 		  VALUES (2, $1, $3, $4, 'user:ann', 'state', '{"s":"todo"}', '{"s":"done"}'),
 		         (1, $1, $3, $4, 'user:ann', 'created', NULL, '{"title":"Fix the login"}'),
 		         (3, $2, $3, $4, 'user:kit', 'created', NULL, '{"title":"Rate limit the API"}')`,
@@ -219,7 +219,7 @@ func TestMove(t *testing.T) {
 
 	// The tables are gone, and a second run does nothing.
 	var name *string
-	if err := st.Pool().QueryRow(ctx, "SELECT to_regclass('magpie.issues')::text").Scan(&name); err != nil || name != nil {
+	if err := st.Pool().QueryRow(ctx, "SELECT to_regclass('rookery.issues')::text").Scan(&name); err != nil || name != nil {
 		t.Fatalf("the table is still there: %v %v", name, err)
 	}
 	if err := issuesmove.Move(ctx, st.Pool(), d); err != nil {

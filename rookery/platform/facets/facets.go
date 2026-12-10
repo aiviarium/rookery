@@ -1,7 +1,7 @@
-// Package facets serves the platform's facilities as Magpie's facets on
-// node magpie: magpie.jobs, magpie.topics, magpie.events,
-// magpie.notify, magpie.storage, magpie.audit, magpie.users and
-// magpie.access, each implementing its interface of the same name.
+// Package facets serves the platform's facilities and parts as facets of
+// node rookery, such as rookery.topics, rookery.events, rookery.notify,
+// rookery.storage, rookery.users and rookery.data, each implementing its
+// interface of the same name.
 //
 // Who may do what:
 //
@@ -56,24 +56,24 @@ type Deps struct {
 
 	// The platform's parts beyond the facilities. A facet whose part is
 	// nil is not built, so a server or a test can publish a subset.
-	// Apps serves magpie.apps.
+	// Apps serves rookery.apps.
 	Apps *apps.Apps
-	// Data serves magpie.data (Rows, Live) and magpie.spaces.
+	// Data serves rookery.data (Rows, Live) and rookery.spaces.
 	Data data.Storage
-	// Entities serves magpie.entities.
+	// Entities serves rookery.entities.
 	Entities *entities.Entities
-	// Settings and Blobs serve magpie.settings and magpie.blobs.
+	// Settings and Blobs serve rookery.settings and rookery.blobs.
 	Settings *settings.Settings
 	Blobs    *blobs.Blobs
-	// Documents serves magpie.documents.
+	// Documents serves rookery.documents.
 	Documents *documents.Documents
-	// Issues serves magpie.issues.
+	// Issues serves rookery.issues.
 	Issues *issues.Issues
-	// Messages serves magpie.messages.
+	// Messages serves rookery.messages.
 	Messages *messages.Messages
-	// Sources serves magpie.sources.
+	// Sources serves rookery.sources.
 	Sources sources.Storage
-	// AdminGroups are the hub's groups whose members administer Magpie
+	// AdminGroups are the hub's groups whose members administer the platform
 	// (server.json's access.admins), beside the built-in admins group and
 	// the issuer's admin group.
 	AdminGroups []string
@@ -284,7 +284,7 @@ func (b base) denied(resource string, l api.Level) error {
 		map[string]any{"resource": resource, "need": b.levelOut(l)})
 }
 
-// audit records a call of Magpie's own at manage level.
+// audit records a call of the platform's own at manage level.
 func (b base) audit(ctx context.Context, c caller, action, subject string, details api.Values, err error) {
 	e := api.AuditEntry{Actor: c.Principal, Action: action, Subject: subject, Details: details, Outcome: codes.Failure(err)}
 	if e.Details == nil {

@@ -88,7 +88,7 @@ func (s *BackupStore) Schema(ctx context.Context) (int, error) {
 // Close closes the database.
 func (s *BackupStore) Close() { _ = s.db.Close() }
 
-// noTable reports SQLite's answer for a table Magpie has not made yet.
+// noTable reports SQLite's answer for a table the platform has not made yet.
 func noTable(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no such table")
 }

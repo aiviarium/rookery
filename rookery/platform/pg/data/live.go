@@ -17,7 +17,7 @@ import (
 // until they commit, so every change up to it has committed.
 func (d *Data) head(ctx context.Context) (head, trimmed uint64, err error) {
 	var h, t int64
-	err = dbtx.On(ctx, d.o.Pool).QueryRow(ctx, "SELECT seq, trimmed_through FROM magpie.change_counter").Scan(&h, &t)
+	err = dbtx.On(ctx, d.o.Pool).QueryRow(ctx, "SELECT seq, trimmed_through FROM rookery.change_counter").Scan(&h, &t)
 	return uint64(h), uint64(t), err
 }
 
@@ -143,7 +143,7 @@ func (d *Data) Live(ctx context.Context, a api.Actor, q data.Query, send func(da
 			}
 			continue
 		}
-		rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, `SELECT seq, id FROM magpie.changes WHERE app = $1 AND collection = $2 AND seq > $3
+		rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, `SELECT seq, id FROM rookery.changes WHERE app = $1 AND collection = $2 AND seq > $3
 			ORDER BY seq LIMIT $4`, c.App, c.Def.Name, int64(last), data.MaxLiveChanges+1)
 		if err != nil {
 			return err
@@ -274,7 +274,7 @@ func (d *Data) Changes(ctx context.Context, a api.Actor, refs []data.Ref, after 
 			return errTrimmed(last, trimmed)
 		}
 		rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, `SELECT c.seq, c.app, c.collection, c.op, c.id, c.space_id, c.at, c.by
-			FROM magpie.changes c JOIN unnest($1::text[], $2::text[]) AS w(app, collection)
+			FROM rookery.changes c JOIN unnest($1::text[], $2::text[]) AS w(app, collection)
 			ON c.app = w.app AND c.collection = w.collection
 			WHERE c.seq > $3 ORDER BY c.seq LIMIT $4`, apps, names, int64(last), data.FeedBatch)
 		if err != nil {

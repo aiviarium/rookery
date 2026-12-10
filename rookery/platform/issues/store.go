@@ -26,7 +26,7 @@ var (
 	activityRef  = Ref("activity")
 )
 
-// actor is Magpie's own work. It is trusted, which the collections'
+// actor is the platform's own work. It is trusted, which the collections'
 // admin access needs; the facet checks the caller's level on the space.
 var actor = api.System
 

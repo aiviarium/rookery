@@ -13,7 +13,7 @@ import (
 // PeopleURI is the resource every person's user:// entity sits under:
 // everyone on the server may view it, so people show up in search and
 // resolve as mentions.
-const PeopleURI = "magpie://people"
+const PeopleURI = "rookery://people"
 
 // UserURI is a person's entity: by their record's id, so a mention keeps
 // working when they change their name or handle.

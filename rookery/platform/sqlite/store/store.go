@@ -99,7 +99,7 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	}
 	lock, err := lockFile(o.Path + ".lock")
 	if err != nil {
-		return nil, fmt.Errorf("store: another magpie serve uses %s: %w", o.Path, err)
+		return nil, fmt.Errorf("store: another rookery serve uses %s: %w", o.Path, err)
 	}
 	cctx, cancel := context.WithTimeout(ctx, o.ConnectTimeout)
 	defer cancel()
@@ -121,12 +121,12 @@ func open(ctx context.Context, o Options, log *slog.Logger, lock *os.File) (*Sto
 		}
 		_ = f.Close()
 	}
-	w, err := sql.Open("sqlite-magpie", dsn(o.Path, false, o.Synchronous))
+	w, err := sql.Open("sqlite-rookery", dsn(o.Path, false, o.Synchronous))
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
 	w.SetMaxOpenConns(1)
-	r, err := sql.Open("sqlite-magpie", dsn(o.Path, true, o.Synchronous))
+	r, err := sql.Open("sqlite-rookery", dsn(o.Path, true, o.Synchronous))
 	if err != nil {
 		_ = w.Close()
 		return nil, fmt.Errorf("store: %w", err)

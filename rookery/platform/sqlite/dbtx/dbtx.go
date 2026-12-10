@@ -105,7 +105,7 @@ var savepoints struct {
 func savepoint(ctx context.Context, db *sql.DB, tx *sql.Tx, f func(ctx context.Context, tx *sql.Tx) error) error {
 	savepoints.Lock()
 	savepoints.n++
-	name := fmt.Sprintf("magpie_%d", savepoints.n)
+	name := fmt.Sprintf("rookery_%d", savepoints.n)
 	savepoints.Unlock()
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT "+name); err != nil {
 		return err

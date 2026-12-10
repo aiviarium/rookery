@@ -120,6 +120,6 @@ over SSH.
 </rule>
 
 <rule id="no_earlier_store" refs="system.server">
-<must>refuse to start on a data directory that holds `serve/rookery.db`, the store of a release before the one backend, refuse to restore a backup that holds it, and count a server that runs such a release as an upgrade blocker that `force` doesn't lift, each saying to install the server afresh and enrol its hosts again</must>
-<rationale>no release kept the one backend before, so there is nothing to carry over</rationale>
+<must>refuse to start on a data directory that holds `serve/rookery.db`, the store of a release before the one backend, and refuse to restore a backup that holds it, each saying to install the server afresh and enrol its hosts again</must>
+<rationale>no release kept the one backend before, so there is nothing to carry over, and no release of this line runs the earlier store, so an upgrade needs no check of its own</rationale>
 </rule>

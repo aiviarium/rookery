@@ -1,4 +1,4 @@
-// Package pg is Magpie's Postgres backend: the facilities (pg/store) and
+// Package pg is the platform's Postgres backend: the facilities (pg/store) and
 // each part's storage (pg/<part>). Nothing outside pg/ reaches Postgres.
 package pg
 

@@ -14,9 +14,9 @@ import (
 )
 
 // TableName is the facet Go serves the replica on its pipe session.
-const TableName = "magpie.doctable"
+const TableName = "magpie.doctable" // as the replica's bundle names it, until it goes
 
-// TableFacet is magpie.doctable, for the replica's pipe session
+// TableFacet is rookery.doctable, for the replica's pipe session
 // only (never the hub): it gives the replica a document's state and keeps
 // what it stores. Documents are named by their 32 hex digits.
 //

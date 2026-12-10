@@ -28,7 +28,7 @@ type DB struct {
 // (storage.backend.one_process).
 func New(t testing.TB) *DB {
 	t.Helper()
-	return &DB{Path: filepath.Join(t.TempDir(), "magpie.db"), Key: Key(t)}
+	return &DB{Path: filepath.Join(t.TempDir(), "rookery.db"), Key: Key(t)}
 }
 
 // Key makes a new sealing key for a test.

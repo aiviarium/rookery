@@ -27,13 +27,13 @@ func TestBackupStoreHasData(t *testing.T) {
 	if has, err := s.HasData(ctx); err != nil || has {
 		t.Fatalf("an empty install: %v %v", has, err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO magpie.app_schemas (app, collections) VALUES ('an-app', '[{"name":"things"}]'::jsonb)`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO rookery.app_schemas (app, collections) VALUES ('an-app', '[{"name":"things"}]'::jsonb)`); err != nil {
 		t.Fatal(err)
 	}
 	if has, err := s.HasData(ctx); err != nil || has {
 		t.Fatalf("a declaration counted as data: %v %v", has, err)
 	}
-	if _, err := pool.Exec(ctx, "INSERT INTO magpie.entities (scheme, id, namespace) VALUES ('thing', 'one', 'an-app')"); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO rookery.entities (scheme, id, namespace) VALUES ('thing', 'one', 'an-app')"); err != nil {
 		t.Fatal(err)
 	}
 	if has, err := s.HasData(ctx); err != nil || !has {

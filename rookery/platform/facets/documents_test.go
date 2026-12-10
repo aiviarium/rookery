@@ -31,7 +31,7 @@ func TestDocumentsImplementsInterface(t *testing.T) {
 			return
 		}
 	}
-	t.Fatal("no magpie.documents")
+	t.Fatal("no rookery.documents")
 }
 
 // nopDocumentsData installs the declarations and nothing else: the

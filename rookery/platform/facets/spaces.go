@@ -12,7 +12,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/data"
 )
 
-// magpie.spaces: the spaces rows and documents live in (platform/data).
+// rookery.spaces: the spaces rows and documents live in (platform/data).
 // A person's personal space is made on their first look at their spaces;
 // sign-in can make it sooner with data.EnsurePersonal. Others' personal
 // spaces are never listed, and are not found unless the caller is an

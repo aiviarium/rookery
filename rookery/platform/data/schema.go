@@ -43,7 +43,7 @@ type Retention struct {
 }
 
 // EntityDef makes rows entities: a URI <scheme>://<row id>, a title and
-// the rest, which magpie.entities indexes.
+// the rest, which rookery.entities indexes.
 type EntityDef struct {
 	Scheme   string          `json:"scheme"`
 	Title    string          `json:"title"`
@@ -144,9 +144,9 @@ func ValidApp(id string) error {
 	return nil
 }
 
-// Magpie is the namespace of Magpie's own data, which magpie.data
+// Own is the namespace of the platform's own data, which rookery.data
 // never writes.
-const Magpie = "magpie"
+const Own = "rookery"
 
 // Schema is the Postgres schema of an app's collections.
 func Schema(app string) string { return "p_" + strings.ReplaceAll(app, "-", "_") }
@@ -319,7 +319,7 @@ func CheckCollections(defs []CollectionDef) error {
 				case f.To == "":
 					return fmt.Errorf("field %s refers to %s, which has no entity: give to, its scheme: %w", f.Name, t.Name, api.ErrInvalid)
 				case reservedSchemes[f.To]:
-					return fmt.Errorf("field %s is to %s, a scheme of Magpie's own: %w", f.Name, f.To, api.ErrInvalid)
+					return fmt.Errorf("field %s is to %s, a scheme of the platform's own: %w", f.Name, f.To, api.ErrInvalid)
 				}
 				for k := range defs {
 					if defs[k].Entity != nil && defs[k].Entity.Scheme == f.To {
@@ -338,7 +338,7 @@ func CheckCollections(defs []CollectionDef) error {
 // reservedSchemes are the kernel's own URI schemes, which no collection
 // may take.
 var reservedSchemes = map[string]bool{"space": true, "user": true, "group": true, "host": true, "app": true,
-	"row": true, "job": true, "doc": true, "blob": true, "magpie": true, "node": true}
+	"row": true, "job": true, "doc": true, "blob": true, "rookery": true, "node": true}
 
 func (d *CollectionDef) validate() error {
 	bad := func(format string, a ...any) error {

@@ -108,10 +108,10 @@ func applyStep(ctx context.Context, tx pgx.Tx, app string, defs []data.Collectio
 				return nil, err
 			}
 		}
-		if _, err := tx.Exec(ctx, "UPDATE magpie.history SET collection = $3 WHERE app = $1 AND collection = $2", app, s.From, s.To); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE rookery.history SET collection = $3 WHERE app = $1 AND collection = $2", app, s.From, s.To); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE magpie.sequences SET collection = $3 WHERE app = $1 AND collection = $2", app, s.From, s.To); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE rookery.sequences SET collection = $3 WHERE app = $1 AND collection = $2", app, s.From, s.To); err != nil {
 			return nil, err
 		}
 		def.Name = s.To
@@ -124,8 +124,8 @@ func applyStep(ctx context.Context, tx pgx.Tx, app string, defs []data.Collectio
 				return nil, err
 			}
 		}
-		for _, q := range []string{"DELETE FROM magpie.history WHERE app = $1 AND collection = $2",
-			"DELETE FROM magpie.sequences WHERE app = $1 AND collection = $2"} {
+		for _, q := range []string{"DELETE FROM rookery.history WHERE app = $1 AND collection = $2",
+			"DELETE FROM rookery.sequences WHERE app = $1 AND collection = $2"} {
 			if _, err := tx.Exec(ctx, q, app, coll); err != nil {
 				return nil, err
 			}

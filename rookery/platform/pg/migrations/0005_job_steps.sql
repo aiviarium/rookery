@@ -1,7 +1,7 @@
 -- A job's steps, by attempt, and the step each log line belongs to.
 
-CREATE TABLE magpie.job_steps (
-    job_id uuid NOT NULL REFERENCES magpie.jobs (id) ON DELETE CASCADE,
+CREATE TABLE rookery.job_steps (
+    job_id uuid NOT NULL REFERENCES rookery.jobs (id) ON DELETE CASCADE,
     step_id text NOT NULL,
     ordinal integer NOT NULL,
     name text NOT NULL,
@@ -12,4 +12,4 @@ CREATE TABLE magpie.job_steps (
     PRIMARY KEY (job_id, step_id)
 );
 
-ALTER TABLE magpie.job_log ADD COLUMN step text;
+ALTER TABLE rookery.job_log ADD COLUMN step text;

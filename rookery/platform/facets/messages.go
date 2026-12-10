@@ -17,7 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/messages"
 )
 
-// magpie.messages: a channel's access is its space's. View reads and
+// rookery.messages: a channel's access is its space's. View reads and
 // watches it; use makes channels, posts and reacts; manage changes and
 // deletes channels and deletes others' messages. A direct or group
 // conversation is its members' alone, administrators included: members

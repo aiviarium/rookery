@@ -59,8 +59,8 @@ func (t *wtx) who(ctx context.Context, ns string) (who, error) {
 
 // target is the collection a write is to, with who writes it.
 func (t *wtx) target(ctx context.Context, ref data.Ref) (*Collection, who, error) {
-	if ref.Namespace == data.Magpie && !t.actor.Trusted() {
-		return nil, who{}, fmt.Errorf("the collections of magpie are not written through data: %w", api.ErrDenied)
+	if ref.Namespace == data.Own && !t.actor.Trusted() {
+		return nil, who{}, fmt.Errorf("the collections of rookery are not written through data: %w", api.ErrDenied)
 	}
 	c, err := t.d.Collection(ctx, ref.Namespace, ref.Name)
 	if err != nil {
@@ -381,7 +381,7 @@ func (t *wtx) publish(ctx context.Context, p data.Publish) (data.Result, error) 
 
 func (t *wtx) by() string { return t.actor.Principal }
 
-// node reports whether a node, or Magpie itself, writes: people's batches
+// node reports whether a node, or the platform itself, writes: people's batches
 // neither publish nor enqueue.
 func (t *wtx) node() bool { return t.actor.Trusted() || strings.HasPrefix(t.actor.Principal, "node:") }
 

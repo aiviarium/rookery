@@ -23,10 +23,10 @@ func RowURI(app, collection string, id [16]byte) string {
 // who is an actor as the data layer sees it, for one collection.
 type who struct {
 	api.Actor
-	// all: every row of the collection at every level (Magpie, the local
+	// all: every row of the collection at every level (the platform, the local
 	// socket, an administrator, the app's own node on its namespace).
 	all bool
-	// admin: a member of admins, or Magpie itself.
+	// admin: a member of admins, or the platform itself.
 	admin bool
 	// own: the app's own node, node:<namespace>.
 	own bool

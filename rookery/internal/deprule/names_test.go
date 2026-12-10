@@ -32,11 +32,11 @@ var shipped = []string{"rookery/", "api/", "recipes/", "docker/", "spec/rookery/
 // unrenamed are the paths that still say the old name, each with its
 // reason. The list only shrinks.
 var unrenamed = map[string]string{
-	"rookery/platform/":                            "the platform's node, program, deployment names and client packages, which are renamed or removed with the parts they belong to",
-	"rookery/interfaces/platform.go":               "the platform's interfaces, which name the node and facets that implement them until the rookery program does",
-	"rookery/interfaces/vectors/index.json":        "generated from platform.go, with the implementers it names",
-	"rookery/interfaces/vectors/rookery.platform.": "generated from the rookery.platform trees, with their descriptions",
-	"rookery/interfaces/heron/rookery.platform.":   "the interfaces of the platform's server, sign-in and local socket, which describe its program until they are unified with Rookery's",
+	"rookery/platform/packages/": "the client packages, which go with the web build",
+	"rookery/platform/replica/":  "the live documents' replica, which goes with the web build",
+	// The facet names the replica's bundle calls, until it goes.
+	"rookery/platform/documents/table.go":   "the replica's bundle calls the table facet by this name",
+	"rookery/platform/documents/replica.go": "the replica's bundle publishes its facet by this name",
 }
 
 // skipped are the paths the check does not read, each with its reason.

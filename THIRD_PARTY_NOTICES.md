@@ -1,6 +1,6 @@
 # Third-party notices
 
-Rookery and Magpie include code and behaviour ported from the projects below, and bundle some of them. Each is used under its licence, whose notice is kept here.
+Rookery includes code and behaviour ported from the projects below, and bundle some of them. Each is used under its licence, whose notice is kept here.
 
 ## Orca
 

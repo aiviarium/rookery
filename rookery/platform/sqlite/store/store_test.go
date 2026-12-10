@@ -43,7 +43,7 @@ func (o *opening) open(t *testing.T) *store.Store {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	s, err := store.Open(ctx, store.Options{Path: filepath.Join(o.dir, "magpie.db"), Key: o.key, Synchronous: "off",
+	s, err := store.Open(ctx, store.Options{Path: filepath.Join(o.dir, "rookery.db"), Key: o.key, Synchronous: "off",
 		Jobs: jobs.Options{Lease: 600 * time.Millisecond, Backoff: 20 * time.Millisecond}})
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 func TestOneProcess(t *testing.T) {
 	t.Run("storage.backend.single_process_lock", func(t *testing.T) {
 		ctx := context.Background()
-		path := filepath.Join(t.TempDir(), "magpie.db")
+		path := filepath.Join(t.TempDir(), "rookery.db")
 		first, err := store.Open(ctx, store.Options{Path: path, Key: newKey(t)})
 		if err != nil {
 			t.Fatal(err)
@@ -95,7 +95,7 @@ func TestOneProcess(t *testing.T) {
 	})
 	t.Run("storage.backend.one_process", func(t *testing.T) {
 		ctx := context.Background()
-		path := filepath.Join(t.TempDir(), "magpie.db")
+		path := filepath.Join(t.TempDir(), "rookery.db")
 		first, err := store.Open(ctx, store.Options{Path: path, Key: newKey(t)})
 		if err != nil {
 			t.Fatal(err)

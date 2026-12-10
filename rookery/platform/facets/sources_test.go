@@ -61,14 +61,14 @@ func TestSourcesImplementsInterface(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("no magpie.sources")
+	t.Fatal("no rookery.sources")
 }
 
 // mq is a merge queue app's node. It is a test's
 // alone, made of statuses, actions and events.
 const mq = "node:mq"
 
-// sourceEnv serves magpie.sources on a store, with the repository depot/game
+// sourceEnv serves rookery.sources on a store, with the repository depot/game
 // registered as a facet of a provider, depot.vcs, that the sources never call. ada is the
 // administrator; mo holds use on the project. mq, an app's node,
 // holds nothing until ada grants it.
@@ -362,7 +362,7 @@ func TestSources(t *testing.T) {
 	_ = watch.Cancel(status.Cancelled)
 	_, err = e.call(mq, "rookery.sources", "Timeline.appendEvent", so.MustStruct("AppendEvent", map[string]any{"target": onChange,
 		"kind": "rookery.change.merged", "summary": "Pretending"}))
-	wantCode(t, "an app's event of Magpie's kind", err, status.InvalidArgument)
+	wantCode(t, "an app's event of the platform's kind", err, status.InvalidArgument)
 
 	// A mirror: the same external change request is updated, not made twice.
 	mirror := func(title string) map[string]any {
@@ -509,7 +509,7 @@ func TestSpaceSources(t *testing.T) {
 	_, err = e.call(kit, "rookery.sources", "Spaces.sources", sp)
 	wantCode(t, "kit reading a project they can't see", err, status.NotFound)
 
-	// A folder is at a facet Magpie never calls: whoever views the space
+	// A folder is at a facet the platform never calls: whoever views the space
 	// sees it, and the hub checks access when a client calls the facet.
 	folder := map[string]any{"kind": kind("folder"), "facet": "studio.files", "path": "/srv/clients/harbour"}
 	f, err := add(mo, folder)

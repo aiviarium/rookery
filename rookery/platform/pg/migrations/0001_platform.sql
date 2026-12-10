@@ -1,71 +1,71 @@
--- Magpie's schema, in one file: what the platform's migrations had built
--- by the time it became Magpie, with apps in place of plugins and folder
+-- The platform's schema, in one file: what the platform's migrations had built
+-- by the time it became the platform, with apps in place of plugins and folder
 -- sources on a facet. Later changes are new numbered files.
 
-CREATE FUNCTION magpie.notify_changes() RETURNS trigger
+CREATE FUNCTION rookery.notify_changes() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM pg_notify('magpie_changes', TG_TABLE_NAME);
+    PERFORM pg_notify('rookery_changes', TG_TABLE_NAME);
     RETURN NULL;
 END $$;
 
-CREATE FUNCTION magpie.signal_access() RETURNS trigger
+CREATE FUNCTION rookery.signal_access() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM pg_notify('magpie_signals', 'access');
+    PERFORM pg_notify('rookery_signals', 'access');
     RETURN NULL;
 END $$;
 
-CREATE FUNCTION magpie.signal_audit() RETURNS trigger
+CREATE FUNCTION rookery.signal_audit() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM pg_notify('magpie_signals', 'audit');
+    PERFORM pg_notify('rookery_signals', 'audit');
     RETURN NULL;
 END $$;
 
-CREATE FUNCTION magpie.signal_change() RETURNS trigger
+CREATE FUNCTION rookery.signal_change() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM pg_notify('magpie_signals', 'data:' || NEW.app || '/' || NEW.collection);
+    PERFORM pg_notify('rookery_signals', 'data:' || NEW.app || '/' || NEW.collection);
     RETURN NULL;
 END $$;
 
-CREATE FUNCTION magpie.signal_inbox() RETURNS trigger
+CREATE FUNCTION rookery.signal_inbox() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM pg_notify('magpie_signals', 'notify:' || NEW.recipient);
+    PERFORM pg_notify('rookery_signals', 'notify:' || NEW.recipient);
     RETURN NULL;
 END $$;
 
-CREATE FUNCTION magpie.signal_job() RETURNS trigger
+CREATE FUNCTION rookery.signal_job() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM pg_notify('magpie_signals', 'job:' || replace(NEW.id::text, '-', ''));
+    PERFORM pg_notify('rookery_signals', 'job:' || replace(NEW.id::text, '-', ''));
     IF NEW.state = 'queued' THEN
-        PERFORM pg_notify('magpie_signals', 'jobs');
+        PERFORM pg_notify('rookery_signals', 'jobs');
     END IF;
     RETURN NULL;
 END $$;
 
-CREATE FUNCTION magpie.signal_topic() RETURNS trigger
+CREATE FUNCTION rookery.signal_topic() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        PERFORM pg_notify('magpie_signals', 'topic:' || OLD.topic);
+        PERFORM pg_notify('rookery_signals', 'topic:' || OLD.topic);
     ELSE
-        PERFORM pg_notify('magpie_signals', 'topic:' || NEW.topic);
+        PERFORM pg_notify('rookery_signals', 'topic:' || NEW.topic);
     END IF;
     RETURN NULL;
 END $$;
 
-CREATE TABLE magpie.audit (
+CREATE TABLE rookery.audit (
     seq bigint NOT NULL,
     at timestamp with time zone DEFAULT now() NOT NULL,
     actor text NOT NULL,
@@ -76,16 +76,16 @@ CREATE TABLE magpie.audit (
     outcome jsonb
 );
 
-CREATE SEQUENCE magpie.audit_seq_seq
+CREATE SEQUENCE rookery.audit_seq_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
 
-ALTER SEQUENCE magpie.audit_seq_seq OWNED BY magpie.audit.seq;
+ALTER SEQUENCE rookery.audit_seq_seq OWNED BY rookery.audit.seq;
 
-CREATE TABLE magpie.blobs (
+CREATE TABLE rookery.blobs (
     id uuid NOT NULL,
     sha256 bytea NOT NULL,
     size bigint NOT NULL,
@@ -96,7 +96,7 @@ CREATE TABLE magpie.blobs (
     CONSTRAINT blobs_size_check CHECK ((size >= 0))
 );
 
-CREATE TABLE magpie.change_comments (
+CREATE TABLE rookery.change_comments (
     id uuid NOT NULL,
     change uuid NOT NULL,
     author text NOT NULL,
@@ -108,14 +108,14 @@ CREATE TABLE magpie.change_comments (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.change_counter (
+CREATE TABLE rookery.change_counter (
     singleton boolean DEFAULT true NOT NULL,
     seq bigint DEFAULT 0 NOT NULL,
     trimmed_through bigint DEFAULT 0 NOT NULL,
     CONSTRAINT change_counter_singleton_check CHECK (singleton)
 );
 
-CREATE TABLE magpie.change_requests (
+CREATE TABLE rookery.change_requests (
     id uuid NOT NULL,
     repository uuid NOT NULL,
     number bigint NOT NULL,
@@ -138,7 +138,7 @@ CREATE TABLE magpie.change_requests (
     CONSTRAINT change_requests_category_check CHECK ((category = ANY (ARRAY['open'::text, 'merged'::text, 'closed'::text])))
 );
 
-CREATE TABLE magpie.change_reviewers (
+CREATE TABLE rookery.change_reviewers (
     change uuid NOT NULL,
     principal text NOT NULL,
     requested boolean DEFAULT false NOT NULL,
@@ -147,7 +147,7 @@ CREATE TABLE magpie.change_reviewers (
     CONSTRAINT change_reviewers_verdict_check CHECK ((verdict = ANY (ARRAY['approved'::text, 'changesRequested'::text, 'commented'::text])))
 );
 
-CREATE TABLE magpie.changes (
+CREATE TABLE rookery.changes (
     seq bigint NOT NULL,
     app text NOT NULL,
     collection text NOT NULL,
@@ -161,13 +161,13 @@ CREATE TABLE magpie.changes (
     CONSTRAINT changes_op_check CHECK ((op = ANY (ARRAY['insert'::text, 'update'::text, 'delete'::text, 'restore'::text, 'purge'::text])))
 );
 
-CREATE TABLE magpie.conversation_members (
+CREATE TABLE rookery.conversation_members (
     conversation uuid NOT NULL,
     principal text NOT NULL,
     joined_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.conversations (
+CREATE TABLE rookery.conversations (
     id uuid NOT NULL,
     kind text NOT NULL,
     space_id uuid,
@@ -184,7 +184,7 @@ CREATE TABLE magpie.conversations (
     CONSTRAINT conversations_kind_check CHECK ((kind = ANY (ARRAY['channel'::text, 'direct'::text, 'group'::text])))
 );
 
-CREATE TABLE magpie.dead_letters (
+CREATE TABLE rookery.dead_letters (
     topic text NOT NULL,
     subscription text NOT NULL,
     seq bigint NOT NULL,
@@ -194,7 +194,7 @@ CREATE TABLE magpie.dead_letters (
     at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.document_updates (
+CREATE TABLE rookery.document_updates (
     document_id uuid NOT NULL,
     seq bigint NOT NULL,
     data bytea NOT NULL,
@@ -202,7 +202,7 @@ CREATE TABLE magpie.document_updates (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.document_versions (
+CREATE TABLE rookery.document_versions (
     id uuid NOT NULL,
     document_id uuid NOT NULL,
     kind text NOT NULL,
@@ -213,7 +213,7 @@ CREATE TABLE magpie.document_versions (
     CONSTRAINT document_versions_kind_check CHECK ((kind = ANY (ARRAY['auto'::text, 'named'::text, 'restore'::text])))
 );
 
-CREATE TABLE magpie.documents (
+CREATE TABLE rookery.documents (
     id uuid NOT NULL,
     parent text NOT NULL,
     space_id uuid,
@@ -232,7 +232,7 @@ CREATE TABLE magpie.documents (
     CONSTRAINT documents_parent_check CHECK ((parent <> ''::text))
 );
 
-CREATE TABLE magpie.entities (
+CREATE TABLE rookery.entities (
     scheme text NOT NULL,
     id text NOT NULL,
     uri text GENERATED ALWAYS AS (((scheme || '://'::text) || id)) STORED,
@@ -250,14 +250,14 @@ CREATE TABLE magpie.entities (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.entity_aliases (
+CREATE TABLE rookery.entity_aliases (
     uri text NOT NULL,
     target text NOT NULL,
     namespace text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.grants (
+CREATE TABLE rookery.grants (
     resource text NOT NULL,
     principal text NOT NULL,
     level smallint NOT NULL,
@@ -266,12 +266,12 @@ CREATE TABLE magpie.grants (
     CONSTRAINT grants_level_check CHECK (((level >= 1) AND (level <= 3)))
 );
 
-CREATE TABLE magpie.group_members (
+CREATE TABLE rookery.group_members (
     group_id uuid NOT NULL,
     user_id uuid NOT NULL
 );
 
-CREATE TABLE magpie.groups (
+CREATE TABLE rookery.groups (
     id uuid NOT NULL,
     name text NOT NULL,
     description text DEFAULT ''::text NOT NULL,
@@ -279,7 +279,7 @@ CREATE TABLE magpie.groups (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.history (
+CREATE TABLE rookery.history (
     id bigint NOT NULL,
     app text NOT NULL,
     collection text NOT NULL,
@@ -291,8 +291,8 @@ CREATE TABLE magpie.history (
     at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-ALTER TABLE magpie.history ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME magpie.history_id_seq
+ALTER TABLE rookery.history ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME rookery.history_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -300,7 +300,7 @@ ALTER TABLE magpie.history ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
-CREATE TABLE magpie.idempotency (
+CREATE TABLE rookery.idempotency (
     scope text NOT NULL,
     key text NOT NULL,
     request_hash text NOT NULL,
@@ -309,7 +309,7 @@ CREATE TABLE magpie.idempotency (
     expires_at timestamp with time zone NOT NULL
 );
 
-CREATE TABLE magpie.issue_activity (
+CREATE TABLE rookery.issue_activity (
     seq bigint NOT NULL,
     issue uuid NOT NULL,
     space_id uuid NOT NULL,
@@ -320,21 +320,21 @@ CREATE TABLE magpie.issue_activity (
     new jsonb
 );
 
-CREATE SEQUENCE magpie.issue_activity_seq_seq
+CREATE SEQUENCE rookery.issue_activity_seq_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
 
-ALTER SEQUENCE magpie.issue_activity_seq_seq OWNED BY magpie.issue_activity.seq;
+ALTER SEQUENCE rookery.issue_activity_seq_seq OWNED BY rookery.issue_activity.seq;
 
-CREATE TABLE magpie.issue_assignees (
+CREATE TABLE rookery.issue_assignees (
     issue uuid NOT NULL,
     principal text NOT NULL
 );
 
-CREATE TABLE magpie.issue_comments (
+CREATE TABLE rookery.issue_comments (
     id uuid NOT NULL,
     issue uuid NOT NULL,
     parent uuid,
@@ -345,12 +345,12 @@ CREATE TABLE magpie.issue_comments (
     CONSTRAINT issue_comments_body_check CHECK ((body <> ''::text))
 );
 
-CREATE TABLE magpie.issue_counters (
+CREATE TABLE rookery.issue_counters (
     space_id uuid NOT NULL,
     last bigint DEFAULT 0 NOT NULL
 );
 
-CREATE TABLE magpie.issue_cycles (
+CREATE TABLE rookery.issue_cycles (
     id uuid NOT NULL,
     space_id uuid NOT NULL,
     number integer NOT NULL,
@@ -360,12 +360,12 @@ CREATE TABLE magpie.issue_cycles (
     CONSTRAINT issue_cycles_check CHECK ((ends > starts))
 );
 
-CREATE TABLE magpie.issue_label_links (
+CREATE TABLE rookery.issue_label_links (
     issue uuid NOT NULL,
     label uuid NOT NULL
 );
 
-CREATE TABLE magpie.issue_labels (
+CREATE TABLE rookery.issue_labels (
     id uuid NOT NULL,
     space_id uuid NOT NULL,
     name text NOT NULL,
@@ -375,7 +375,7 @@ CREATE TABLE magpie.issue_labels (
     CONSTRAINT issue_labels_name_check CHECK ((name <> ''::text))
 );
 
-CREATE TABLE magpie.issue_relations (
+CREATE TABLE rookery.issue_relations (
     issue uuid NOT NULL,
     other uuid NOT NULL,
     kind text NOT NULL,
@@ -386,12 +386,12 @@ CREATE TABLE magpie.issue_relations (
     CONSTRAINT issue_relations_kind_check CHECK ((kind = ANY (ARRAY['blocks'::text, 'related'::text, 'duplicates'::text])))
 );
 
-CREATE TABLE magpie.issue_subscribers (
+CREATE TABLE rookery.issue_subscribers (
     issue uuid NOT NULL,
     principal text NOT NULL
 );
 
-CREATE TABLE magpie.issue_views (
+CREATE TABLE rookery.issue_views (
     id uuid NOT NULL,
     space_id uuid NOT NULL,
     owner text NOT NULL,
@@ -404,7 +404,7 @@ CREATE TABLE magpie.issue_views (
     CONSTRAINT issue_views_name_check CHECK ((name <> ''::text))
 );
 
-CREATE TABLE magpie.issues (
+CREATE TABLE rookery.issues (
     id uuid NOT NULL,
     space_id uuid NOT NULL,
     number bigint NOT NULL,
@@ -430,7 +430,7 @@ CREATE TABLE magpie.issues (
     CONSTRAINT issues_title_check CHECK ((title <> ''::text))
 );
 
-CREATE TABLE magpie.job_log (
+CREATE TABLE rookery.job_log (
     job_id uuid NOT NULL,
     seq bigint NOT NULL,
     at timestamp with time zone DEFAULT now() NOT NULL,
@@ -441,7 +441,7 @@ CREATE TABLE magpie.job_log (
     CONSTRAINT job_log_level_check CHECK ((level = ANY (ARRAY['debug'::text, 'info'::text, 'warn'::text, 'error'::text])))
 );
 
-CREATE TABLE magpie.jobs (
+CREATE TABLE rookery.jobs (
     id uuid NOT NULL,
     kind text NOT NULL,
     subject text,
@@ -468,21 +468,21 @@ CREATE TABLE magpie.jobs (
     CONSTRAINT jobs_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text, 'cancelled'::text])))
 );
 
-CREATE TABLE magpie.leases (
+CREATE TABLE rookery.leases (
     name text NOT NULL,
     holder text,
     fence bigint NOT NULL,
     expires_at timestamp with time zone
 );
 
-CREATE SEQUENCE magpie.message_change_seq
+CREATE SEQUENCE rookery.message_change_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
 
-CREATE TABLE magpie.message_changes (
+CREATE TABLE rookery.message_changes (
     conversation uuid NOT NULL,
     seq bigint NOT NULL,
     kind text NOT NULL,
@@ -492,20 +492,20 @@ CREATE TABLE magpie.message_changes (
     CONSTRAINT message_changes_kind_check CHECK ((kind = ANY (ARRAY['message'::text, 'removed'::text, 'conversation'::text, 'read'::text])))
 );
 
-CREATE TABLE magpie.message_reactions (
+CREATE TABLE rookery.message_reactions (
     message uuid NOT NULL,
     emoji text NOT NULL,
     principal text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.message_reads (
+CREATE TABLE rookery.message_reads (
     conversation uuid NOT NULL,
     principal text NOT NULL,
     read_seq bigint DEFAULT 0 NOT NULL
 );
 
-CREATE TABLE magpie.messages (
+CREATE TABLE rookery.messages (
     id uuid NOT NULL,
     conversation uuid NOT NULL,
     seq bigint NOT NULL,
@@ -522,14 +522,14 @@ CREATE TABLE magpie.messages (
     version bigint NOT NULL
 );
 
-CREATE TABLE magpie.notification_prefs (
+CREATE TABLE rookery.notification_prefs (
     recipient text NOT NULL,
     kind text NOT NULL,
     muted boolean NOT NULL,
     native boolean NOT NULL
 );
 
-CREATE TABLE magpie.notifications (
+CREATE TABLE rookery.notifications (
     id uuid NOT NULL,
     recipient text NOT NULL,
     kind text NOT NULL,
@@ -545,17 +545,17 @@ CREATE TABLE magpie.notifications (
     answered_at timestamp with time zone
 );
 
-CREATE TABLE magpie.owners (
+CREATE TABLE rookery.owners (
     resource text NOT NULL,
     principal text NOT NULL
 );
 
-CREATE TABLE magpie.parents (
+CREATE TABLE rookery.parents (
     resource text NOT NULL,
     parent text NOT NULL
 );
 
-CREATE TABLE magpie.app_schemas (
+CREATE TABLE rookery.app_schemas (
     app text NOT NULL,
     version bigint DEFAULT 0 NOT NULL,
     collections jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -563,14 +563,14 @@ CREATE TABLE magpie.app_schemas (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.refs (
+CREATE TABLE rookery.refs (
     src text NOT NULL,
     field text DEFAULT ''::text NOT NULL,
     dst text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.repositories (
+CREATE TABLE rookery.repositories (
     id uuid NOT NULL,
     name text NOT NULL,
     space_id uuid,
@@ -582,7 +582,7 @@ CREATE TABLE magpie.repositories (
     last_change bigint DEFAULT 0 NOT NULL
 );
 
-CREATE TABLE magpie.secrets (
+CREATE TABLE rookery.secrets (
     namespace text NOT NULL,
     owner text NOT NULL,
     name text NOT NULL,
@@ -593,7 +593,7 @@ CREATE TABLE magpie.secrets (
     CONSTRAINT secrets_namespace_check CHECK ((namespace <> ''::text))
 );
 
-CREATE TABLE magpie.sequences (
+CREATE TABLE rookery.sequences (
     app text NOT NULL,
     collection text NOT NULL,
     field text NOT NULL,
@@ -601,13 +601,13 @@ CREATE TABLE magpie.sequences (
     value bigint NOT NULL
 );
 
-CREATE TABLE magpie.setting_decls (
+CREATE TABLE rookery.setting_decls (
     namespace text NOT NULL,
     key text NOT NULL,
     decl jsonb NOT NULL
 );
 
-CREATE TABLE magpie.setting_values (
+CREATE TABLE rookery.setting_values (
     namespace text NOT NULL,
     key text NOT NULL,
     scope text NOT NULL,
@@ -623,7 +623,7 @@ CREATE TABLE magpie.setting_values (
     CONSTRAINT setting_values_subject_check CHECK (((scope = ANY (ARRAY['default'::text, 'global'::text])) = (subject = ''::text)))
 );
 
-CREATE TABLE magpie.source_actions (
+CREATE TABLE rookery.source_actions (
     namespace text NOT NULL,
     id text NOT NULL,
     label text NOT NULL,
@@ -638,7 +638,7 @@ CREATE TABLE magpie.source_actions (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.source_events (
+CREATE TABLE rookery.source_events (
     seq bigint NOT NULL,
     repository uuid NOT NULL,
     kind text NOT NULL,
@@ -653,7 +653,7 @@ CREATE TABLE magpie.source_events (
     at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.source_invocations (
+CREATE TABLE rookery.source_invocations (
     id uuid NOT NULL,
     namespace text NOT NULL,
     action text NOT NULL,
@@ -670,7 +670,7 @@ CREATE TABLE magpie.source_invocations (
     CONSTRAINT source_invocations_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'succeeded'::text, 'failed'::text])))
 );
 
-CREATE TABLE magpie.source_statuses (
+CREATE TABLE rookery.source_statuses (
     repository uuid NOT NULL,
     target_key text NOT NULL,
     kind text NOT NULL,
@@ -687,14 +687,14 @@ CREATE TABLE magpie.source_statuses (
     at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE magpie.space_kinds (
+CREATE TABLE rookery.space_kinds (
     app text NOT NULL,
     kind text NOT NULL,
     label text NOT NULL,
     description text
 );
 
-CREATE TABLE magpie.space_sources (
+CREATE TABLE rookery.space_sources (
     id uuid NOT NULL,
     space_id uuid NOT NULL,
     kind text NOT NULL,
@@ -713,7 +713,7 @@ CREATE TABLE magpie.space_sources (
     CONSTRAINT space_sources_label_check CHECK ((label <> ''::text))
 );
 
-CREATE TABLE magpie.spaces (
+CREATE TABLE rookery.spaces (
     id uuid NOT NULL,
     slug text NOT NULL,
     name text NOT NULL,
@@ -731,7 +731,7 @@ CREATE TABLE magpie.spaces (
     CONSTRAINT spaces_slug_check CHECK ((slug <> ''::text))
 );
 
-CREATE TABLE magpie.storage (
+CREATE TABLE rookery.storage (
     namespace text NOT NULL,
     scope text NOT NULL,
     owner text NOT NULL,
@@ -742,7 +742,7 @@ CREATE TABLE magpie.storage (
     CONSTRAINT storage_scope_check CHECK ((scope = ANY (ARRAY['global'::text, 'space'::text, 'user'::text])))
 );
 
-CREATE TABLE magpie.topic_messages (
+CREATE TABLE rookery.topic_messages (
     seq bigint NOT NULL,
     topic text NOT NULL,
     payload jsonb NOT NULL,
@@ -750,16 +750,16 @@ CREATE TABLE magpie.topic_messages (
     published_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE SEQUENCE magpie.topic_messages_seq_seq
+CREATE SEQUENCE rookery.topic_messages_seq_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
 
-ALTER SEQUENCE magpie.topic_messages_seq_seq OWNED BY magpie.topic_messages.seq;
+ALTER SEQUENCE rookery.topic_messages_seq_seq OWNED BY rookery.topic_messages.seq;
 
-CREATE TABLE magpie.topic_subscriptions (
+CREATE TABLE rookery.topic_subscriptions (
     topic text NOT NULL,
     subscription text NOT NULL,
     acked bigint NOT NULL,
@@ -767,7 +767,7 @@ CREATE TABLE magpie.topic_subscriptions (
     not_before timestamp with time zone
 );
 
-CREATE TABLE magpie.users (
+CREATE TABLE rookery.users (
     id uuid NOT NULL,
     principal text NOT NULL,
     name text NOT NULL,
@@ -782,495 +782,495 @@ CREATE TABLE magpie.users (
     CONSTRAINT users_principal_check CHECK ((principal ~~ 'user:_%'::text))
 );
 
-ALTER TABLE ONLY magpie.audit ALTER COLUMN seq SET DEFAULT nextval('magpie.audit_seq_seq'::regclass);
+ALTER TABLE ONLY rookery.audit ALTER COLUMN seq SET DEFAULT nextval('rookery.audit_seq_seq'::regclass);
 
-ALTER TABLE ONLY magpie.issue_activity ALTER COLUMN seq SET DEFAULT nextval('magpie.issue_activity_seq_seq'::regclass);
+ALTER TABLE ONLY rookery.issue_activity ALTER COLUMN seq SET DEFAULT nextval('rookery.issue_activity_seq_seq'::regclass);
 
-ALTER TABLE ONLY magpie.topic_messages ALTER COLUMN seq SET DEFAULT nextval('magpie.topic_messages_seq_seq'::regclass);
+ALTER TABLE ONLY rookery.topic_messages ALTER COLUMN seq SET DEFAULT nextval('rookery.topic_messages_seq_seq'::regclass);
 
-ALTER TABLE ONLY magpie.audit
+ALTER TABLE ONLY rookery.audit
     ADD CONSTRAINT audit_pkey PRIMARY KEY (seq);
 
-ALTER TABLE ONLY magpie.blobs
+ALTER TABLE ONLY rookery.blobs
     ADD CONSTRAINT blobs_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.change_comments
+ALTER TABLE ONLY rookery.change_comments
     ADD CONSTRAINT change_comments_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.change_counter
+ALTER TABLE ONLY rookery.change_counter
     ADD CONSTRAINT change_counter_pkey PRIMARY KEY (singleton);
 
-ALTER TABLE ONLY magpie.change_requests
+ALTER TABLE ONLY rookery.change_requests
     ADD CONSTRAINT change_requests_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.change_requests
+ALTER TABLE ONLY rookery.change_requests
     ADD CONSTRAINT change_requests_repository_external_system_external_id_key UNIQUE (repository, external_system, external_id);
 
-ALTER TABLE ONLY magpie.change_requests
+ALTER TABLE ONLY rookery.change_requests
     ADD CONSTRAINT change_requests_repository_number_key UNIQUE (repository, number);
 
-ALTER TABLE ONLY magpie.change_reviewers
+ALTER TABLE ONLY rookery.change_reviewers
     ADD CONSTRAINT change_reviewers_pkey PRIMARY KEY (change, principal);
 
-ALTER TABLE ONLY magpie.changes
+ALTER TABLE ONLY rookery.changes
     ADD CONSTRAINT changes_pkey PRIMARY KEY (seq);
 
-ALTER TABLE ONLY magpie.conversation_members
+ALTER TABLE ONLY rookery.conversation_members
     ADD CONSTRAINT conversation_members_pkey PRIMARY KEY (conversation, principal);
 
-ALTER TABLE ONLY magpie.conversations
+ALTER TABLE ONLY rookery.conversations
     ADD CONSTRAINT conversations_pair_key UNIQUE (pair);
 
-ALTER TABLE ONLY magpie.conversations
+ALTER TABLE ONLY rookery.conversations
     ADD CONSTRAINT conversations_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.dead_letters
+ALTER TABLE ONLY rookery.dead_letters
     ADD CONSTRAINT dead_letters_pkey PRIMARY KEY (topic, subscription, seq);
 
-ALTER TABLE ONLY magpie.document_updates
+ALTER TABLE ONLY rookery.document_updates
     ADD CONSTRAINT document_updates_pkey PRIMARY KEY (document_id, seq);
 
-ALTER TABLE ONLY magpie.document_versions
+ALTER TABLE ONLY rookery.document_versions
     ADD CONSTRAINT document_versions_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.documents
+ALTER TABLE ONLY rookery.documents
     ADD CONSTRAINT documents_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.entities
+ALTER TABLE ONLY rookery.entities
     ADD CONSTRAINT entities_pkey PRIMARY KEY (scheme, id);
 
-ALTER TABLE ONLY magpie.entity_aliases
+ALTER TABLE ONLY rookery.entity_aliases
     ADD CONSTRAINT entity_aliases_pkey PRIMARY KEY (uri);
 
-ALTER TABLE ONLY magpie.grants
+ALTER TABLE ONLY rookery.grants
     ADD CONSTRAINT grants_pkey PRIMARY KEY (resource, principal);
 
-ALTER TABLE ONLY magpie.group_members
+ALTER TABLE ONLY rookery.group_members
     ADD CONSTRAINT group_members_pkey PRIMARY KEY (group_id, user_id);
 
-ALTER TABLE ONLY magpie.groups
+ALTER TABLE ONLY rookery.groups
     ADD CONSTRAINT groups_name_key UNIQUE (name);
 
-ALTER TABLE ONLY magpie.groups
+ALTER TABLE ONLY rookery.groups
     ADD CONSTRAINT groups_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.history
+ALTER TABLE ONLY rookery.history
     ADD CONSTRAINT history_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.idempotency
+ALTER TABLE ONLY rookery.idempotency
     ADD CONSTRAINT idempotency_pkey PRIMARY KEY (scope, key);
 
-ALTER TABLE ONLY magpie.issue_activity
+ALTER TABLE ONLY rookery.issue_activity
     ADD CONSTRAINT issue_activity_pkey PRIMARY KEY (seq);
 
-ALTER TABLE ONLY magpie.issue_assignees
+ALTER TABLE ONLY rookery.issue_assignees
     ADD CONSTRAINT issue_assignees_pkey PRIMARY KEY (issue, principal);
 
-ALTER TABLE ONLY magpie.issue_comments
+ALTER TABLE ONLY rookery.issue_comments
     ADD CONSTRAINT issue_comments_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.issue_counters
+ALTER TABLE ONLY rookery.issue_counters
     ADD CONSTRAINT issue_counters_pkey PRIMARY KEY (space_id);
 
-ALTER TABLE ONLY magpie.issue_cycles
+ALTER TABLE ONLY rookery.issue_cycles
     ADD CONSTRAINT issue_cycles_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.issue_cycles
+ALTER TABLE ONLY rookery.issue_cycles
     ADD CONSTRAINT issue_cycles_space_id_number_key UNIQUE (space_id, number);
 
-ALTER TABLE ONLY magpie.issue_label_links
+ALTER TABLE ONLY rookery.issue_label_links
     ADD CONSTRAINT issue_label_links_pkey PRIMARY KEY (issue, label);
 
-ALTER TABLE ONLY magpie.issue_labels
+ALTER TABLE ONLY rookery.issue_labels
     ADD CONSTRAINT issue_labels_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.issue_relations
+ALTER TABLE ONLY rookery.issue_relations
     ADD CONSTRAINT issue_relations_pkey PRIMARY KEY (issue, other, kind);
 
-ALTER TABLE ONLY magpie.issue_subscribers
+ALTER TABLE ONLY rookery.issue_subscribers
     ADD CONSTRAINT issue_subscribers_pkey PRIMARY KEY (issue, principal);
 
-ALTER TABLE ONLY magpie.issue_views
+ALTER TABLE ONLY rookery.issue_views
     ADD CONSTRAINT issue_views_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.issues
+ALTER TABLE ONLY rookery.issues
     ADD CONSTRAINT issues_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.issues
+ALTER TABLE ONLY rookery.issues
     ADD CONSTRAINT issues_space_id_number_key UNIQUE (space_id, number);
 
-ALTER TABLE ONLY magpie.job_log
+ALTER TABLE ONLY rookery.job_log
     ADD CONSTRAINT job_log_pkey PRIMARY KEY (job_id, seq);
 
-ALTER TABLE ONLY magpie.jobs
+ALTER TABLE ONLY rookery.jobs
     ADD CONSTRAINT jobs_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.leases
+ALTER TABLE ONLY rookery.leases
     ADD CONSTRAINT leases_pkey PRIMARY KEY (name);
 
-ALTER TABLE ONLY magpie.message_changes
+ALTER TABLE ONLY rookery.message_changes
     ADD CONSTRAINT message_changes_pkey PRIMARY KEY (conversation, seq);
 
-ALTER TABLE ONLY magpie.message_reactions
+ALTER TABLE ONLY rookery.message_reactions
     ADD CONSTRAINT message_reactions_pkey PRIMARY KEY (message, emoji, principal);
 
-ALTER TABLE ONLY magpie.message_reads
+ALTER TABLE ONLY rookery.message_reads
     ADD CONSTRAINT message_reads_pkey PRIMARY KEY (conversation, principal);
 
-ALTER TABLE ONLY magpie.messages
+ALTER TABLE ONLY rookery.messages
     ADD CONSTRAINT messages_conversation_seq_key UNIQUE (conversation, seq);
 
-ALTER TABLE ONLY magpie.messages
+ALTER TABLE ONLY rookery.messages
     ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.notification_prefs
+ALTER TABLE ONLY rookery.notification_prefs
     ADD CONSTRAINT notification_prefs_pkey PRIMARY KEY (recipient, kind);
 
-ALTER TABLE ONLY magpie.notifications
+ALTER TABLE ONLY rookery.notifications
     ADD CONSTRAINT notifications_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.owners
+ALTER TABLE ONLY rookery.owners
     ADD CONSTRAINT owners_pkey PRIMARY KEY (resource);
 
-ALTER TABLE ONLY magpie.parents
+ALTER TABLE ONLY rookery.parents
     ADD CONSTRAINT parents_pkey PRIMARY KEY (resource);
 
-ALTER TABLE ONLY magpie.app_schemas
+ALTER TABLE ONLY rookery.app_schemas
     ADD CONSTRAINT app_schemas_pkey PRIMARY KEY (app);
 
-ALTER TABLE ONLY magpie.refs
+ALTER TABLE ONLY rookery.refs
     ADD CONSTRAINT refs_pkey PRIMARY KEY (src, field, dst);
 
-ALTER TABLE ONLY magpie.repositories
+ALTER TABLE ONLY rookery.repositories
     ADD CONSTRAINT repositories_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.repositories
+ALTER TABLE ONLY rookery.repositories
     ADD CONSTRAINT repositories_provider_locator_key UNIQUE (provider, locator);
 
-ALTER TABLE ONLY magpie.secrets
+ALTER TABLE ONLY rookery.secrets
     ADD CONSTRAINT secrets_pkey PRIMARY KEY (namespace, owner, name);
 
-ALTER TABLE ONLY magpie.sequences
+ALTER TABLE ONLY rookery.sequences
     ADD CONSTRAINT sequences_pkey PRIMARY KEY (app, collection, field, scope_key);
 
-ALTER TABLE ONLY magpie.setting_decls
+ALTER TABLE ONLY rookery.setting_decls
     ADD CONSTRAINT setting_decls_pkey PRIMARY KEY (namespace, key);
 
-ALTER TABLE ONLY magpie.source_actions
+ALTER TABLE ONLY rookery.source_actions
     ADD CONSTRAINT source_actions_pkey PRIMARY KEY (namespace, id);
 
-ALTER TABLE ONLY magpie.source_events
+ALTER TABLE ONLY rookery.source_events
     ADD CONSTRAINT source_events_pkey PRIMARY KEY (seq);
 
-ALTER TABLE ONLY magpie.source_invocations
+ALTER TABLE ONLY rookery.source_invocations
     ADD CONSTRAINT source_invocations_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.source_statuses
+ALTER TABLE ONLY rookery.source_statuses
     ADD CONSTRAINT source_statuses_pkey PRIMARY KEY (repository, target_key, namespace, name);
 
-ALTER TABLE ONLY magpie.space_kinds
+ALTER TABLE ONLY rookery.space_kinds
     ADD CONSTRAINT space_kinds_pkey PRIMARY KEY (app, kind);
 
-ALTER TABLE ONLY magpie.space_sources
+ALTER TABLE ONLY rookery.space_sources
     ADD CONSTRAINT space_sources_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.spaces
+ALTER TABLE ONLY rookery.spaces
     ADD CONSTRAINT spaces_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.spaces
+ALTER TABLE ONLY rookery.spaces
     ADD CONSTRAINT spaces_slug_key UNIQUE (slug);
 
-ALTER TABLE ONLY magpie.storage
+ALTER TABLE ONLY rookery.storage
     ADD CONSTRAINT storage_pkey PRIMARY KEY (namespace, scope, owner, key);
 
-ALTER TABLE ONLY magpie.topic_messages
+ALTER TABLE ONLY rookery.topic_messages
     ADD CONSTRAINT topic_messages_pkey PRIMARY KEY (seq);
 
-ALTER TABLE ONLY magpie.topic_subscriptions
+ALTER TABLE ONLY rookery.topic_subscriptions
     ADD CONSTRAINT topic_subscriptions_pkey PRIMARY KEY (topic, subscription);
 
-ALTER TABLE ONLY magpie.users
+ALTER TABLE ONLY rookery.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY magpie.users
+ALTER TABLE ONLY rookery.users
     ADD CONSTRAINT users_principal_key UNIQUE (principal);
 
-CREATE INDEX audit_action ON magpie.audit USING btree (action, seq DESC);
+CREATE INDEX audit_action ON rookery.audit USING btree (action, seq DESC);
 
-CREATE INDEX audit_subject ON magpie.audit USING btree (subject, seq DESC) WHERE (subject IS NOT NULL);
+CREATE INDEX audit_subject ON rookery.audit USING btree (subject, seq DESC) WHERE (subject IS NOT NULL);
 
-CREATE INDEX blobs_sha256 ON magpie.blobs USING btree (sha256);
+CREATE INDEX blobs_sha256 ON rookery.blobs USING btree (sha256);
 
-CREATE INDEX change_comments_change ON magpie.change_comments USING btree (change, created_at);
+CREATE INDEX change_comments_change ON rookery.change_comments USING btree (change, created_at);
 
-CREATE INDEX change_requests_by_update ON magpie.change_requests USING btree (repository, updated_at DESC, id);
+CREATE INDEX change_requests_by_update ON rookery.change_requests USING btree (repository, updated_at DESC, id);
 
-CREATE INDEX change_reviewers_principal ON magpie.change_reviewers USING btree (principal);
+CREATE INDEX change_reviewers_principal ON rookery.change_reviewers USING btree (principal);
 
-CREATE INDEX changes_at ON magpie.changes USING btree (at);
+CREATE INDEX changes_at ON rookery.changes USING btree (at);
 
-CREATE INDEX changes_collection ON magpie.changes USING btree (app, collection, seq);
+CREATE INDEX changes_collection ON rookery.changes USING btree (app, collection, seq);
 
-CREATE INDEX conversation_members_principal ON magpie.conversation_members USING btree (principal);
+CREATE INDEX conversation_members_principal ON rookery.conversation_members USING btree (principal);
 
-CREATE UNIQUE INDEX conversations_channel_name ON magpie.conversations USING btree (space_id, lower(name)) WHERE (kind = 'channel'::text);
+CREATE UNIQUE INDEX conversations_channel_name ON rookery.conversations USING btree (space_id, lower(name)) WHERE (kind = 'channel'::text);
 
-CREATE INDEX document_versions_by_document ON magpie.document_versions USING btree (document_id, created_at DESC);
+CREATE INDEX document_versions_by_document ON rookery.document_versions USING btree (document_id, created_at DESC);
 
-CREATE INDEX documents_by_parent ON magpie.documents USING btree (parent, rank);
+CREATE INDEX documents_by_parent ON rookery.documents USING btree (parent, rank);
 
-CREATE INDEX entities_parent ON magpie.entities USING btree (parent);
+CREATE INDEX entities_parent ON rookery.entities USING btree (parent);
 
-CREATE INDEX entities_search ON magpie.entities USING gin (search);
+CREATE INDEX entities_search ON rookery.entities USING gin (search);
 
-CREATE INDEX entities_space ON magpie.entities USING btree (space_id);
+CREATE INDEX entities_space ON rookery.entities USING btree (space_id);
 
-CREATE INDEX entities_updated ON magpie.entities USING btree (updated_at DESC);
+CREATE INDEX entities_updated ON rookery.entities USING btree (updated_at DESC);
 
-CREATE UNIQUE INDEX entities_uri ON magpie.entities USING btree (uri);
+CREATE UNIQUE INDEX entities_uri ON rookery.entities USING btree (uri);
 
-CREATE INDEX entity_aliases_target ON magpie.entity_aliases USING btree (target);
+CREATE INDEX entity_aliases_target ON rookery.entity_aliases USING btree (target);
 
-CREATE INDEX grants_principal ON magpie.grants USING btree (principal);
+CREATE INDEX grants_principal ON rookery.grants USING btree (principal);
 
-CREATE INDEX group_members_user ON magpie.group_members USING btree (user_id);
+CREATE INDEX group_members_user ON rookery.group_members USING btree (user_id);
 
-CREATE INDEX history_row ON magpie.history USING btree (app, collection, row_id, id DESC);
+CREATE INDEX history_row ON rookery.history USING btree (app, collection, row_id, id DESC);
 
-CREATE INDEX idempotency_expires ON magpie.idempotency USING btree (expires_at);
+CREATE INDEX idempotency_expires ON rookery.idempotency USING btree (expires_at);
 
-CREATE INDEX issue_activity_issue ON magpie.issue_activity USING btree (issue, seq);
+CREATE INDEX issue_activity_issue ON rookery.issue_activity USING btree (issue, seq);
 
-CREATE INDEX issue_assignees_principal ON magpie.issue_assignees USING btree (principal);
+CREATE INDEX issue_assignees_principal ON rookery.issue_assignees USING btree (principal);
 
-CREATE INDEX issue_comments_issue ON magpie.issue_comments USING btree (issue, created_at);
+CREATE INDEX issue_comments_issue ON rookery.issue_comments USING btree (issue, created_at);
 
-CREATE INDEX issue_label_links_label ON magpie.issue_label_links USING btree (label);
+CREATE INDEX issue_label_links_label ON rookery.issue_label_links USING btree (label);
 
-CREATE UNIQUE INDEX issue_labels_name ON magpie.issue_labels USING btree (space_id, lower(name));
+CREATE UNIQUE INDEX issue_labels_name ON rookery.issue_labels USING btree (space_id, lower(name));
 
-CREATE INDEX issue_relations_other ON magpie.issue_relations USING btree (other);
+CREATE INDEX issue_relations_other ON rookery.issue_relations USING btree (other);
 
-CREATE INDEX issue_views_space ON magpie.issue_views USING btree (space_id);
+CREATE INDEX issue_views_space ON rookery.issue_views USING btree (space_id);
 
-CREATE INDEX issues_cycle ON magpie.issues USING btree (cycle) WHERE (cycle IS NOT NULL);
+CREATE INDEX issues_cycle ON rookery.issues USING btree (cycle) WHERE (cycle IS NOT NULL);
 
-CREATE INDEX issues_parent ON magpie.issues USING btree (parent) WHERE (parent IS NOT NULL);
+CREATE INDEX issues_parent ON rookery.issues USING btree (parent) WHERE (parent IS NOT NULL);
 
-CREATE INDEX issues_rank ON magpie.issues USING btree (space_id, rank, id);
+CREATE INDEX issues_rank ON rookery.issues USING btree (space_id, rank, id);
 
-CREATE UNIQUE INDEX jobs_idempotency ON magpie.jobs USING btree (kind, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+CREATE UNIQUE INDEX jobs_idempotency ON rookery.jobs USING btree (kind, idempotency_key) WHERE (idempotency_key IS NOT NULL);
 
-CREATE INDEX jobs_parent ON magpie.jobs USING btree (parent) WHERE (parent IS NOT NULL);
+CREATE INDEX jobs_parent ON rookery.jobs USING btree (parent) WHERE (parent IS NOT NULL);
 
-CREATE INDEX jobs_ready ON magpie.jobs USING btree (run_after, id) WHERE (state = 'queued'::text);
+CREATE INDEX jobs_ready ON rookery.jobs USING btree (run_after, id) WHERE (state = 'queued'::text);
 
-CREATE INDEX jobs_running ON magpie.jobs USING btree (claimed_until) WHERE (state = 'running'::text);
+CREATE INDEX jobs_running ON rookery.jobs USING btree (claimed_until) WHERE (state = 'running'::text);
 
-CREATE INDEX jobs_subject ON magpie.jobs USING btree (subject, id DESC) WHERE (subject IS NOT NULL);
+CREATE INDEX jobs_subject ON rookery.jobs USING btree (subject, id DESC) WHERE (subject IS NOT NULL);
 
-CREATE INDEX message_changes_at ON magpie.message_changes USING btree (at);
+CREATE INDEX message_changes_at ON rookery.message_changes USING btree (at);
 
-CREATE INDEX message_changes_seq ON magpie.message_changes USING btree (seq);
+CREATE INDEX message_changes_seq ON rookery.message_changes USING btree (seq);
 
-CREATE INDEX messages_attachments ON magpie.messages USING gin (attachments jsonb_path_ops);
+CREATE INDEX messages_attachments ON rookery.messages USING gin (attachments jsonb_path_ops);
 
-CREATE INDEX messages_created ON magpie.messages USING btree (created_at);
+CREATE INDEX messages_created ON rookery.messages USING btree (created_at);
 
-CREATE INDEX messages_thread ON magpie.messages USING btree (thread, seq) WHERE (thread IS NOT NULL);
+CREATE INDEX messages_thread ON rookery.messages USING btree (thread, seq) WHERE (thread IS NOT NULL);
 
-CREATE INDEX notifications_recipient ON magpie.notifications USING btree (recipient, id DESC);
+CREATE INDEX notifications_recipient ON rookery.notifications USING btree (recipient, id DESC);
 
-CREATE INDEX refs_dst ON magpie.refs USING btree (dst);
+CREATE INDEX refs_dst ON rookery.refs USING btree (dst);
 
-CREATE INDEX repositories_space ON magpie.repositories USING btree (space_id);
+CREATE INDEX repositories_space ON rookery.repositories USING btree (space_id);
 
-CREATE UNIQUE INDEX setting_values_key ON magpie.setting_values USING btree (namespace, key, scope, subject);
+CREATE UNIQUE INDEX setting_values_key ON rookery.setting_values USING btree (namespace, key, scope, subject);
 
-CREATE INDEX source_events_change ON magpie.source_events USING btree (change, seq) WHERE (change IS NOT NULL);
+CREATE INDEX source_events_change ON rookery.source_events USING btree (change, seq) WHERE (change IS NOT NULL);
 
-CREATE INDEX source_events_repository ON magpie.source_events USING btree (repository, seq);
+CREATE INDEX source_events_repository ON rookery.source_events USING btree (repository, seq);
 
-CREATE INDEX source_invocations_pending ON magpie.source_invocations USING btree (namespace, at) WHERE (state = 'pending'::text);
+CREATE INDEX source_invocations_pending ON rookery.source_invocations USING btree (namespace, at) WHERE (state = 'pending'::text);
 
-CREATE UNIQUE INDEX space_sources_document ON magpie.space_sources USING btree (space_id, uri) WHERE (uri IS NOT NULL);
+CREATE UNIQUE INDEX space_sources_document ON rookery.space_sources USING btree (space_id, uri) WHERE (uri IS NOT NULL);
 
-CREATE UNIQUE INDEX space_sources_folder ON magpie.space_sources USING btree (space_id, facet, path) WHERE (facet IS NOT NULL);
+CREATE UNIQUE INDEX space_sources_folder ON rookery.space_sources USING btree (space_id, facet, path) WHERE (facet IS NOT NULL);
 
-CREATE INDEX space_sources_order ON magpie.space_sources USING btree (space_id, "position");
+CREATE INDEX space_sources_order ON rookery.space_sources USING btree (space_id, "position");
 
-CREATE UNIQUE INDEX space_sources_repository ON magpie.space_sources USING btree (space_id, repository_id) WHERE (repository_id IS NOT NULL);
+CREATE UNIQUE INDEX space_sources_repository ON rookery.space_sources USING btree (space_id, repository_id) WHERE (repository_id IS NOT NULL);
 
-CREATE UNIQUE INDEX spaces_key ON magpie.spaces USING btree (key) WHERE (key IS NOT NULL);
+CREATE UNIQUE INDEX spaces_key ON rookery.spaces USING btree (key) WHERE (key IS NOT NULL);
 
-CREATE INDEX spaces_parent ON magpie.spaces USING btree (parent) WHERE (parent IS NOT NULL);
+CREATE INDEX spaces_parent ON rookery.spaces USING btree (parent) WHERE (parent IS NOT NULL);
 
-CREATE UNIQUE INDEX spaces_personal ON magpie.spaces USING btree (owner) WHERE personal;
+CREATE UNIQUE INDEX spaces_personal ON rookery.spaces USING btree (owner) WHERE personal;
 
-CREATE INDEX topic_messages_topic ON magpie.topic_messages USING btree (topic, seq);
+CREATE INDEX topic_messages_topic ON rookery.topic_messages USING btree (topic, seq);
 
-CREATE INDEX users_avatar ON magpie.users USING btree (avatar) WHERE (avatar IS NOT NULL);
+CREATE INDEX users_avatar ON rookery.users USING btree (avatar) WHERE (avatar IS NOT NULL);
 
-CREATE INDEX users_email ON magpie.users USING btree (lower(email));
+CREATE INDEX users_email ON rookery.users USING btree (lower(email));
 
-CREATE UNIQUE INDEX users_handle ON magpie.users USING btree (handle) WHERE (handle IS NOT NULL);
+CREATE UNIQUE INDEX users_handle ON rookery.users USING btree (handle) WHERE (handle IS NOT NULL);
 
-CREATE TRIGGER audit_signal AFTER INSERT ON magpie.audit FOR EACH STATEMENT EXECUTE FUNCTION magpie.signal_audit();
+CREATE TRIGGER audit_signal AFTER INSERT ON rookery.audit FOR EACH STATEMENT EXECUTE FUNCTION rookery.signal_audit();
 
-CREATE TRIGGER changes_signal AFTER INSERT ON magpie.changes FOR EACH ROW EXECUTE FUNCTION magpie.signal_change();
+CREATE TRIGGER changes_signal AFTER INSERT ON rookery.changes FOR EACH ROW EXECUTE FUNCTION rookery.signal_change();
 
-CREATE TRIGGER dead_letters_signal AFTER INSERT OR DELETE OR UPDATE ON magpie.dead_letters FOR EACH ROW EXECUTE FUNCTION magpie.signal_topic();
+CREATE TRIGGER dead_letters_signal AFTER INSERT OR DELETE OR UPDATE ON rookery.dead_letters FOR EACH ROW EXECUTE FUNCTION rookery.signal_topic();
 
-CREATE TRIGGER grants_changed AFTER INSERT OR DELETE OR UPDATE ON magpie.grants FOR EACH STATEMENT EXECUTE FUNCTION magpie.notify_changes();
+CREATE TRIGGER grants_changed AFTER INSERT OR DELETE OR UPDATE ON rookery.grants FOR EACH STATEMENT EXECUTE FUNCTION rookery.notify_changes();
 
-CREATE TRIGGER grants_signal AFTER INSERT OR DELETE OR UPDATE ON magpie.grants FOR EACH STATEMENT EXECUTE FUNCTION magpie.signal_access();
+CREATE TRIGGER grants_signal AFTER INSERT OR DELETE OR UPDATE ON rookery.grants FOR EACH STATEMENT EXECUTE FUNCTION rookery.signal_access();
 
-CREATE TRIGGER group_members_signal AFTER INSERT OR DELETE OR UPDATE ON magpie.group_members FOR EACH STATEMENT EXECUTE FUNCTION magpie.signal_access();
+CREATE TRIGGER group_members_signal AFTER INSERT OR DELETE OR UPDATE ON rookery.group_members FOR EACH STATEMENT EXECUTE FUNCTION rookery.signal_access();
 
-CREATE TRIGGER jobs_signal AFTER INSERT OR UPDATE ON magpie.jobs FOR EACH ROW EXECUTE FUNCTION magpie.signal_job();
+CREATE TRIGGER jobs_signal AFTER INSERT OR UPDATE ON rookery.jobs FOR EACH ROW EXECUTE FUNCTION rookery.signal_job();
 
-CREATE TRIGGER notifications_signal AFTER INSERT ON magpie.notifications FOR EACH ROW EXECUTE FUNCTION magpie.signal_inbox();
+CREATE TRIGGER notifications_signal AFTER INSERT ON rookery.notifications FOR EACH ROW EXECUTE FUNCTION rookery.signal_inbox();
 
-CREATE TRIGGER owners_changed AFTER INSERT OR DELETE OR UPDATE ON magpie.owners FOR EACH STATEMENT EXECUTE FUNCTION magpie.notify_changes();
+CREATE TRIGGER owners_changed AFTER INSERT OR DELETE OR UPDATE ON rookery.owners FOR EACH STATEMENT EXECUTE FUNCTION rookery.notify_changes();
 
-CREATE TRIGGER owners_signal AFTER INSERT OR DELETE OR UPDATE ON magpie.owners FOR EACH STATEMENT EXECUTE FUNCTION magpie.signal_access();
+CREATE TRIGGER owners_signal AFTER INSERT OR DELETE OR UPDATE ON rookery.owners FOR EACH STATEMENT EXECUTE FUNCTION rookery.signal_access();
 
-CREATE TRIGGER parents_changed AFTER INSERT OR DELETE OR UPDATE ON magpie.parents FOR EACH STATEMENT EXECUTE FUNCTION magpie.notify_changes();
+CREATE TRIGGER parents_changed AFTER INSERT OR DELETE OR UPDATE ON rookery.parents FOR EACH STATEMENT EXECUTE FUNCTION rookery.notify_changes();
 
-CREATE TRIGGER parents_signal AFTER INSERT OR DELETE OR UPDATE ON magpie.parents FOR EACH STATEMENT EXECUTE FUNCTION magpie.signal_access();
+CREATE TRIGGER parents_signal AFTER INSERT OR DELETE OR UPDATE ON rookery.parents FOR EACH STATEMENT EXECUTE FUNCTION rookery.signal_access();
 
-CREATE TRIGGER topic_messages_signal AFTER INSERT ON magpie.topic_messages FOR EACH ROW EXECUTE FUNCTION magpie.signal_topic();
+CREATE TRIGGER topic_messages_signal AFTER INSERT ON rookery.topic_messages FOR EACH ROW EXECUTE FUNCTION rookery.signal_topic();
 
-CREATE TRIGGER topic_subscriptions_signal AFTER UPDATE ON magpie.topic_subscriptions FOR EACH ROW EXECUTE FUNCTION magpie.signal_topic();
+CREATE TRIGGER topic_subscriptions_signal AFTER UPDATE ON rookery.topic_subscriptions FOR EACH ROW EXECUTE FUNCTION rookery.signal_topic();
 
-ALTER TABLE ONLY magpie.change_comments
-    ADD CONSTRAINT change_comments_change_fkey FOREIGN KEY (change) REFERENCES magpie.change_requests(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.change_comments
+    ADD CONSTRAINT change_comments_change_fkey FOREIGN KEY (change) REFERENCES rookery.change_requests(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.change_requests
-    ADD CONSTRAINT change_requests_repository_fkey FOREIGN KEY (repository) REFERENCES magpie.repositories(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.change_requests
+    ADD CONSTRAINT change_requests_repository_fkey FOREIGN KEY (repository) REFERENCES rookery.repositories(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.change_reviewers
-    ADD CONSTRAINT change_reviewers_change_fkey FOREIGN KEY (change) REFERENCES magpie.change_requests(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.change_reviewers
+    ADD CONSTRAINT change_reviewers_change_fkey FOREIGN KEY (change) REFERENCES rookery.change_requests(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.conversation_members
-    ADD CONSTRAINT conversation_members_conversation_fkey FOREIGN KEY (conversation) REFERENCES magpie.conversations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.conversation_members
+    ADD CONSTRAINT conversation_members_conversation_fkey FOREIGN KEY (conversation) REFERENCES rookery.conversations(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.dead_letters
-    ADD CONSTRAINT dead_letters_seq_fkey FOREIGN KEY (seq) REFERENCES magpie.topic_messages(seq) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.dead_letters
+    ADD CONSTRAINT dead_letters_seq_fkey FOREIGN KEY (seq) REFERENCES rookery.topic_messages(seq) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.document_updates
-    ADD CONSTRAINT document_updates_document_id_fkey FOREIGN KEY (document_id) REFERENCES magpie.documents(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.document_updates
+    ADD CONSTRAINT document_updates_document_id_fkey FOREIGN KEY (document_id) REFERENCES rookery.documents(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.document_versions
-    ADD CONSTRAINT document_versions_document_id_fkey FOREIGN KEY (document_id) REFERENCES magpie.documents(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.document_versions
+    ADD CONSTRAINT document_versions_document_id_fkey FOREIGN KEY (document_id) REFERENCES rookery.documents(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.group_members
-    ADD CONSTRAINT group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES magpie.groups(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.group_members
+    ADD CONSTRAINT group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES rookery.groups(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.group_members
-    ADD CONSTRAINT group_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES magpie.users(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.group_members
+    ADD CONSTRAINT group_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES rookery.users(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_assignees
-    ADD CONSTRAINT issue_assignees_issue_fkey FOREIGN KEY (issue) REFERENCES magpie.issues(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_assignees
+    ADD CONSTRAINT issue_assignees_issue_fkey FOREIGN KEY (issue) REFERENCES rookery.issues(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_comments
-    ADD CONSTRAINT issue_comments_issue_fkey FOREIGN KEY (issue) REFERENCES magpie.issues(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_comments
+    ADD CONSTRAINT issue_comments_issue_fkey FOREIGN KEY (issue) REFERENCES rookery.issues(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_comments
-    ADD CONSTRAINT issue_comments_parent_fkey FOREIGN KEY (parent) REFERENCES magpie.issue_comments(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_comments
+    ADD CONSTRAINT issue_comments_parent_fkey FOREIGN KEY (parent) REFERENCES rookery.issue_comments(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_counters
-    ADD CONSTRAINT issue_counters_space_id_fkey FOREIGN KEY (space_id) REFERENCES magpie.spaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_counters
+    ADD CONSTRAINT issue_counters_space_id_fkey FOREIGN KEY (space_id) REFERENCES rookery.spaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_cycles
-    ADD CONSTRAINT issue_cycles_space_id_fkey FOREIGN KEY (space_id) REFERENCES magpie.spaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_cycles
+    ADD CONSTRAINT issue_cycles_space_id_fkey FOREIGN KEY (space_id) REFERENCES rookery.spaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_label_links
-    ADD CONSTRAINT issue_label_links_issue_fkey FOREIGN KEY (issue) REFERENCES magpie.issues(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_label_links
+    ADD CONSTRAINT issue_label_links_issue_fkey FOREIGN KEY (issue) REFERENCES rookery.issues(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_label_links
-    ADD CONSTRAINT issue_label_links_label_fkey FOREIGN KEY (label) REFERENCES magpie.issue_labels(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_label_links
+    ADD CONSTRAINT issue_label_links_label_fkey FOREIGN KEY (label) REFERENCES rookery.issue_labels(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_labels
-    ADD CONSTRAINT issue_labels_space_id_fkey FOREIGN KEY (space_id) REFERENCES magpie.spaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_labels
+    ADD CONSTRAINT issue_labels_space_id_fkey FOREIGN KEY (space_id) REFERENCES rookery.spaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_relations
-    ADD CONSTRAINT issue_relations_issue_fkey FOREIGN KEY (issue) REFERENCES magpie.issues(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_relations
+    ADD CONSTRAINT issue_relations_issue_fkey FOREIGN KEY (issue) REFERENCES rookery.issues(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_relations
-    ADD CONSTRAINT issue_relations_other_fkey FOREIGN KEY (other) REFERENCES magpie.issues(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_relations
+    ADD CONSTRAINT issue_relations_other_fkey FOREIGN KEY (other) REFERENCES rookery.issues(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_subscribers
-    ADD CONSTRAINT issue_subscribers_issue_fkey FOREIGN KEY (issue) REFERENCES magpie.issues(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_subscribers
+    ADD CONSTRAINT issue_subscribers_issue_fkey FOREIGN KEY (issue) REFERENCES rookery.issues(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issue_views
-    ADD CONSTRAINT issue_views_space_id_fkey FOREIGN KEY (space_id) REFERENCES magpie.spaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issue_views
+    ADD CONSTRAINT issue_views_space_id_fkey FOREIGN KEY (space_id) REFERENCES rookery.spaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.issues
-    ADD CONSTRAINT issues_cycle_fkey FOREIGN KEY (cycle) REFERENCES magpie.issue_cycles(id) ON DELETE SET NULL;
+ALTER TABLE ONLY rookery.issues
+    ADD CONSTRAINT issues_cycle_fkey FOREIGN KEY (cycle) REFERENCES rookery.issue_cycles(id) ON DELETE SET NULL;
 
-ALTER TABLE ONLY magpie.issues
-    ADD CONSTRAINT issues_parent_fkey FOREIGN KEY (parent) REFERENCES magpie.issues(id) ON DELETE SET NULL;
+ALTER TABLE ONLY rookery.issues
+    ADD CONSTRAINT issues_parent_fkey FOREIGN KEY (parent) REFERENCES rookery.issues(id) ON DELETE SET NULL;
 
-ALTER TABLE ONLY magpie.issues
-    ADD CONSTRAINT issues_space_id_fkey FOREIGN KEY (space_id) REFERENCES magpie.spaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.issues
+    ADD CONSTRAINT issues_space_id_fkey FOREIGN KEY (space_id) REFERENCES rookery.spaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.job_log
-    ADD CONSTRAINT job_log_job_id_fkey FOREIGN KEY (job_id) REFERENCES magpie.jobs(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.job_log
+    ADD CONSTRAINT job_log_job_id_fkey FOREIGN KEY (job_id) REFERENCES rookery.jobs(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.message_reactions
-    ADD CONSTRAINT message_reactions_message_fkey FOREIGN KEY (message) REFERENCES magpie.messages(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.message_reactions
+    ADD CONSTRAINT message_reactions_message_fkey FOREIGN KEY (message) REFERENCES rookery.messages(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.message_reads
-    ADD CONSTRAINT message_reads_conversation_fkey FOREIGN KEY (conversation) REFERENCES magpie.conversations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.message_reads
+    ADD CONSTRAINT message_reads_conversation_fkey FOREIGN KEY (conversation) REFERENCES rookery.conversations(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.messages
-    ADD CONSTRAINT messages_conversation_fkey FOREIGN KEY (conversation) REFERENCES magpie.conversations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.messages
+    ADD CONSTRAINT messages_conversation_fkey FOREIGN KEY (conversation) REFERENCES rookery.conversations(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.messages
-    ADD CONSTRAINT messages_thread_fkey FOREIGN KEY (thread) REFERENCES magpie.messages(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.messages
+    ADD CONSTRAINT messages_thread_fkey FOREIGN KEY (thread) REFERENCES rookery.messages(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.notification_prefs
-    ADD CONSTRAINT notification_prefs_recipient_fkey FOREIGN KEY (recipient) REFERENCES magpie.users(principal) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.notification_prefs
+    ADD CONSTRAINT notification_prefs_recipient_fkey FOREIGN KEY (recipient) REFERENCES rookery.users(principal) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.notifications
-    ADD CONSTRAINT notifications_recipient_fkey FOREIGN KEY (recipient) REFERENCES magpie.users(principal) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.notifications
+    ADD CONSTRAINT notifications_recipient_fkey FOREIGN KEY (recipient) REFERENCES rookery.users(principal) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.source_events
-    ADD CONSTRAINT source_events_change_fkey FOREIGN KEY (change) REFERENCES magpie.change_requests(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.source_events
+    ADD CONSTRAINT source_events_change_fkey FOREIGN KEY (change) REFERENCES rookery.change_requests(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.source_events
-    ADD CONSTRAINT source_events_repository_fkey FOREIGN KEY (repository) REFERENCES magpie.repositories(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.source_events
+    ADD CONSTRAINT source_events_repository_fkey FOREIGN KEY (repository) REFERENCES rookery.repositories(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.source_invocations
-    ADD CONSTRAINT source_invocations_change_fkey FOREIGN KEY (change) REFERENCES magpie.change_requests(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.source_invocations
+    ADD CONSTRAINT source_invocations_change_fkey FOREIGN KEY (change) REFERENCES rookery.change_requests(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.source_invocations
-    ADD CONSTRAINT source_invocations_repository_fkey FOREIGN KEY (repository) REFERENCES magpie.repositories(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.source_invocations
+    ADD CONSTRAINT source_invocations_repository_fkey FOREIGN KEY (repository) REFERENCES rookery.repositories(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.source_statuses
-    ADD CONSTRAINT source_statuses_change_fkey FOREIGN KEY (change) REFERENCES magpie.change_requests(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.source_statuses
+    ADD CONSTRAINT source_statuses_change_fkey FOREIGN KEY (change) REFERENCES rookery.change_requests(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.source_statuses
-    ADD CONSTRAINT source_statuses_repository_fkey FOREIGN KEY (repository) REFERENCES magpie.repositories(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.source_statuses
+    ADD CONSTRAINT source_statuses_repository_fkey FOREIGN KEY (repository) REFERENCES rookery.repositories(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.space_sources
-    ADD CONSTRAINT space_sources_repository_id_fkey FOREIGN KEY (repository_id) REFERENCES magpie.repositories(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.space_sources
+    ADD CONSTRAINT space_sources_repository_id_fkey FOREIGN KEY (repository_id) REFERENCES rookery.repositories(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.space_sources
-    ADD CONSTRAINT space_sources_space_id_fkey FOREIGN KEY (space_id) REFERENCES magpie.spaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY rookery.space_sources
+    ADD CONSTRAINT space_sources_space_id_fkey FOREIGN KEY (space_id) REFERENCES rookery.spaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY magpie.spaces
-    ADD CONSTRAINT spaces_parent_fkey FOREIGN KEY (parent) REFERENCES magpie.spaces(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY rookery.spaces
+    ADD CONSTRAINT spaces_parent_fkey FOREIGN KEY (parent) REFERENCES rookery.spaces(id) ON DELETE RESTRICT;
 
-ALTER TABLE ONLY magpie.users
-    ADD CONSTRAINT users_avatar_fkey FOREIGN KEY (avatar) REFERENCES magpie.blobs(id) ON DELETE SET NULL;
+ALTER TABLE ONLY rookery.users
+    ADD CONSTRAINT users_avatar_fkey FOREIGN KEY (avatar) REFERENCES rookery.blobs(id) ON DELETE SET NULL;
 
-INSERT INTO magpie.change_counter DEFAULT VALUES;
+INSERT INTO rookery.change_counter DEFAULT VALUES;
 
-INSERT INTO magpie.groups (id, name, description, builtin)
+INSERT INTO rookery.groups (id, name, description, builtin)
 VALUES (gen_random_uuid(), 'admins', 'People who manage the installation.', true);
 
-INSERT INTO magpie.space_kinds (app, kind, label, description) VALUES
-    ('magpie', 'team', 'Team', 'People who work together, and the projects they share.'),
-    ('magpie', 'project', 'Project', 'A piece of work with its own members, settings and data.');
+INSERT INTO rookery.space_kinds (app, kind, label, description) VALUES
+    ('rookery', 'team', 'Team', 'People who work together, and the projects they share.'),
+    ('rookery', 'project', 'Project', 'A piece of work with its own members, settings and data.');

@@ -1,4 +1,4 @@
-// Package blobs is blobs.Storage on Postgres: the table magpie.blobs, with
+// Package blobs is blobs.Storage on Postgres: the table rookery.blobs, with
 // an advisory lock per hash for the exclusion of the files.
 package blobs
 
@@ -33,7 +33,7 @@ func (s Storage) Insert(ctx context.Context, b *blobs.Blob, place func() error) 
 		if err := lock(ctx, tx, b.SHA256); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO magpie.blobs (id, sha256, size, content_type, name, created_by)
+		if err := tx.QueryRow(ctx, `INSERT INTO rookery.blobs (id, sha256, size, content_type, name, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at`, b.ID, b.SHA256, int64(b.Size), b.ContentType, b.Name, b.CreatedBy).Scan(&b.CreatedAt); err != nil {
 			return err
 		}
@@ -45,7 +45,7 @@ func (s Storage) Insert(ctx context.Context, b *blobs.Blob, place func() error) 
 func (s Storage) Get(ctx context.Context, id [16]byte) (blobs.Blob, error) {
 	out := blobs.Blob{ID: id}
 	var size int64
-	err := dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT sha256, size, content_type, name, created_by, created_at FROM magpie.blobs WHERE id = $1", id).
+	err := dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT sha256, size, content_type, name, created_by, created_at FROM rookery.blobs WHERE id = $1", id).
 		Scan(&out.SHA256, &size, &out.ContentType, &out.Name, &out.CreatedBy, &out.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, fmt.Errorf("%w: no blob %s", api.ErrNotFound, ids.Hex(id))
@@ -59,7 +59,7 @@ func (s Storage) Delete(ctx context.Context, id [16]byte, last func(sum []byte))
 	found := false
 	err := dbtx.Begin(ctx, s.Pool, func(ctx context.Context, tx pgx.Tx) error {
 		var sum []byte
-		if err := tx.QueryRow(ctx, "SELECT sha256 FROM magpie.blobs WHERE id = $1", id).Scan(&sum); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT sha256 FROM rookery.blobs WHERE id = $1", id).Scan(&sum); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -68,13 +68,13 @@ func (s Storage) Delete(ctx context.Context, id [16]byte, last func(sum []byte))
 		if err := lock(ctx, tx, sum); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, "DELETE FROM magpie.blobs WHERE id = $1", id)
+		tag, err := tx.Exec(ctx, "DELETE FROM rookery.blobs WHERE id = $1", id)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		found = true
 		var others bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM magpie.blobs WHERE sha256 = $1)", sum).Scan(&others); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM rookery.blobs WHERE sha256 = $1)", sum).Scan(&others); err != nil {
 			return err
 		}
 		if !others {
@@ -87,7 +87,7 @@ func (s Storage) Delete(ctx context.Context, id [16]byte, last func(sum []byte))
 
 // WithSHA256 implements blobs.Storage.
 func (s Storage) WithSHA256(ctx context.Context, sum []byte) ([][16]byte, error) {
-	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT id FROM magpie.blobs WHERE sha256 = $1 ORDER BY created_at, id", sum)
+	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT id FROM rookery.blobs WHERE sha256 = $1 ORDER BY created_at, id", sum)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (s Storage) WithSHA256(ctx context.Context, sum []byte) ([][16]byte, error)
 // List implements blobs.Storage: every blob's record, oldest first.
 func (s Storage) List(ctx context.Context) ([]blobs.Blob, error) {
 	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, `SELECT id, sha256, size, content_type, name, created_by, created_at
-		FROM magpie.blobs ORDER BY created_at, id`)
+		FROM rookery.blobs ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}

@@ -1,9 +1,9 @@
-// Package sources keeps what Magpie knows about code, whichever provider
-// holds it (magpie.sources): repositories registered as a magpie.vcs@1
+// Package sources keeps what the platform knows about code, whichever provider
+// holds it (rookery.sources): repositories registered as a rookery.vcs@1
 // facet and the provider's locator, and the general parts apps build
 // on: change requests, statuses, actions with their runs, and a timeline.
 //
-// Magpie never calls a provider here: callers read and change a
+// The platform never calls a provider here: callers read and change a
 // repository at its provider's facet. A workflow, such as a merge queue,
 // is an app that posts statuses, offers actions, answers their runs and
 // adds events; nothing here knows of one.
@@ -56,7 +56,7 @@ type Storage interface {
 	Comments(ctx context.Context, change [16]byte) ([]Comment, error)
 }
 
-// Deps are what a Storage needs of the rest of Magpie.
+// Deps are what a Storage needs of the rest of the platform.
 type Deps struct {
 	Platform api.Facilities
 	// Entities indexes repositories and change requests; nil leaves them

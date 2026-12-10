@@ -73,7 +73,7 @@ func TestMessagesImplementsInterface(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("no magpie.messages")
+	t.Fatal("no rookery.messages")
 }
 
 // kit and lu are people with no grants.
@@ -82,7 +82,7 @@ const (
 	lu  = "user:lu"
 )
 
-// messageEnv serves magpie.messages and magpie.blobs on a store. ada is
+// messageEnv serves rookery.messages and rookery.blobs on a store. ada is
 // the administrator; mo holds use on the project ROOK.
 type messageEnv struct {
 	*env
@@ -577,7 +577,7 @@ func TestMessagesDirect(t *testing.T) {
 	if n, err := e.ms.Prune(e.ctx, time.Now().Add(72*time.Hour)); err != nil || n != 0 {
 		t.Fatalf("prune with no retention: %d, %v", n, err)
 	}
-	if err := e.set.Set(e.ctx, "magpie", messages.RetentionKey, settings.At{Scope: settings.ScopeGlobal}, int64(1), false, ada); err != nil {
+	if err := e.set.Set(e.ctx, "rookery", messages.RetentionKey, settings.At{Scope: settings.ScopeGlobal}, int64(1), false, ada); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := e.ms.Prune(e.ctx, time.Now().Add(72*time.Hour)); err != nil || n != 2 {
@@ -623,7 +623,7 @@ func TestMessagesWatch(t *testing.T) {
 		t.Fatalf("after a reaction: %s %v", kind, v)
 	}
 	// Retention removes for good.
-	if err := e.set.Set(e.ctx, "magpie", messages.RetentionKey, settings.At{Scope: settings.ScopeSpace, Space: e.project}, int64(1), false, ada); err != nil {
+	if err := e.set.Set(e.ctx, "rookery", messages.RetentionKey, settings.At{Scope: settings.ScopeSpace, Space: e.project}, int64(1), false, ada); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := e.ms.Prune(e.ctx, time.Now().Add(48*time.Hour)); err != nil || n != 2 {

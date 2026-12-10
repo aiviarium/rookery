@@ -1,11 +1,11 @@
-// Package documents is the Go half of Magpie's documents: the app's
+// Package documents is the Go half of the platform's documents: the app's
 // collections (a document's record and whole Yjs state, its saved
 // versions, and the transitional updates of rows moved from its old
 // tables), the permissions, and the link to the live replica.
 //
-// The live replica is Hocuspocus on Bun (spec: magpie.platform.documents),
+// The live replica is Hocuspocus on Bun (spec: rookery.platform.documents),
 // in packages/replica, which package replica runs. It loads a document
-// through magpie.doctable, which Go serves it on the replica's pipe
+// through rookery.doctable, which Go serves it on the replica's pipe
 // session (TableFacet), and stores whole states back through it. Go asks
 // the replica, through the facet it publishes (ReplicaName), for what
 // needs Yjs: sync streams, reading and editing content, conversions and
@@ -75,7 +75,7 @@ type Options struct {
 	Log      *slog.Logger
 }
 
-// Documents are the documents on Magpie's collections.
+// Documents are the documents on the platform's collections.
 type Documents struct {
 	data data.Storage
 	fac  api.Facilities
@@ -395,7 +395,7 @@ func (d *Documents) SetIndex(ctx context.Context, id [16]byte, ix Index) error {
 
 // MentionKind is the kind of the notification a person gets when a
 // document starts to mention them.
-const MentionKind = "magpie.mention"
+const MentionKind = "rookery.mention"
 
 // mentioned tells each person a document newly mentions (user://<id>),
 // who may read it and did not write the mention themselves.

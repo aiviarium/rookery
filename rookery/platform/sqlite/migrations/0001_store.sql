@@ -1,4 +1,4 @@
--- Magpie on SQLite: the platform's own records (package sqlite/store). Values
+-- The platform on SQLite: the platform's own records (package sqlite/store). Values
 -- are JSON in TEXT, ids are 16-byte BLOBs and times are INTEGER Unix
 -- microseconds (storage.backend.values_keep_types,
 -- storage.backend.times_to_the_microsecond).
@@ -13,7 +13,7 @@ CREATE TABLE audit (
     details  TEXT NOT NULL DEFAULT '{}',
     outcome  TEXT
 );
-CREATE INDEX magpie_audit_action ON audit (action, seq DESC);
+CREATE INDEX rookery_audit_action ON audit (action, seq DESC);
 
 CREATE TABLE blobs (
     id           BLOB PRIMARY KEY,
@@ -24,7 +24,7 @@ CREATE TABLE blobs (
     created_by   TEXT NOT NULL,
     created_at   INTEGER NOT NULL
 );
-CREATE INDEX magpie_blobs_sha256 ON blobs (sha256);
+CREATE INDEX rookery_blobs_sha256 ON blobs (sha256);
 
 CREATE TABLE groups (
     id          BLOB PRIMARY KEY,
@@ -126,9 +126,9 @@ CREATE TABLE jobs (
     started_at        INTEGER,
     finished_at       INTEGER
 );
-CREATE UNIQUE INDEX magpie_jobs_idempotent ON jobs (kind, idempotency_key) WHERE idempotency_key IS NOT NULL;
-CREATE INDEX magpie_jobs_ready ON jobs (state, run_after);
-CREATE INDEX magpie_jobs_claimed ON jobs (state, claimed_until);
+CREATE UNIQUE INDEX rookery_jobs_idempotent ON jobs (kind, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX rookery_jobs_ready ON jobs (state, run_after);
+CREATE INDEX rookery_jobs_claimed ON jobs (state, claimed_until);
 
 CREATE TABLE job_log (
     job_id  BLOB NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
@@ -148,7 +148,7 @@ CREATE TABLE topic_messages (
     published_by TEXT NOT NULL,
     published_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000000 AS INTEGER))
 );
-CREATE INDEX magpie_topic_messages_topic ON topic_messages (topic, seq);
+CREATE INDEX rookery_topic_messages_topic ON topic_messages (topic, seq);
 
 CREATE TABLE topic_subscriptions (
     topic        TEXT NOT NULL,
@@ -185,7 +185,7 @@ CREATE TABLE notifications (
     answer      TEXT,
     answered_at INTEGER
 );
-CREATE INDEX magpie_notifications_recipient ON notifications (recipient, id DESC);
+CREATE INDEX rookery_notifications_recipient ON notifications (recipient, id DESC);
 
 CREATE TABLE notification_prefs (
     recipient TEXT NOT NULL REFERENCES users (principal) ON DELETE CASCADE,

@@ -4,7 +4,7 @@
 //
 // ROOKERY_TEST_POSTGRES names a database on that server whose role may
 // create databases, such as
-// postgres://magpie:magpie-test@127.0.0.1:55433/postgres (`make pg-up`
+// postgres://rookery:rookery-test@127.0.0.1:55433/postgres (`make pg-up`
 // starts one). Without it the tests that need Postgres are skipped; in CI
 // (CI set) they fail instead.
 package pgtest
@@ -199,7 +199,7 @@ func Fresh(ctx context.Context, server string) (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("cannot reach Postgres at %s (is make pg-up running?): %w", u.Redacted(), err)
 	}
-	name := "magpie_devhub_" + randHex(6)
+	name := "rookery_devhub_" + randHex(6)
 	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		conn.Close(ctx)
 		return "", nil, err

@@ -17,11 +17,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/internal/codes"
 )
 
-// magpie.data: the collections apps declare (package data), read and
+// rookery.data: the collections apps declare (package data), read and
 // written as the call's actor. Rows of a space follow the caller's level
 // on space://<hex>, rows of a person are that person's, global rows follow
 // the grants on app://<id> and on each row. An app's node holds every row
-// of its own collections; Magpie's own are not written here.
+// of its own collections; the platform's own are not written here.
 type dataFacet struct{ base }
 
 func buildData(d Deps) (*node.Facet, error) {

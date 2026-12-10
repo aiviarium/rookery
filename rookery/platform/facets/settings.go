@@ -16,7 +16,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/settings"
 )
 
-// magpie.settings: settings resolve for the caller through the layers
+// rookery.settings: settings resolve for the caller through the layers
 // of the place they read at (settings.Chain). Writes:
 //
 //   - default: the namespace's owner (node:<namespace>) or
@@ -262,7 +262,7 @@ func (f *settingsFacet) auditAt(ctx context.Context, c caller, action, ns, key s
 	}
 }
 
-// ChangedEvent is published on magpie.events when a value is set or
+// ChangedEvent is published on rookery.events when a value is set or
 // taken away. It names the setting and the layer, not the value: what a
 // setting resolves to depends on who asks, so a listener reads it again.
 const ChangedEvent = "rookery.settings.changed"

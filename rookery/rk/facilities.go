@@ -95,7 +95,7 @@ const (
 // RookeryNamespace holds Rookery's own secrets and stored values. The
 // rookery.secrets facet refuses it to every caller: Rookery's code reaches
 // its secrets through Secrets alone.
-const RookeryNamespace = "rookery"
+const RookeryNamespace = api.Namespace
 
 // ---- the identity provider
 

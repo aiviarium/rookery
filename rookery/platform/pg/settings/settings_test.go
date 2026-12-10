@@ -18,7 +18,7 @@ func TestConformance(t *testing.T) {
 			return settingstest.Backend{Storage: pgsettings.Storage{Pool: pool},
 				NewSpace: func(ctx context.Context, id [16]byte, parent *[16]byte) error {
 					slug := "s-" + hex.EncodeToString(id[:8])
-					_, err := pool.Exec(ctx, `INSERT INTO magpie.spaces (id, slug, name, kind, owner, parent) VALUES ($1, $2, $2, 'board', 'user:ada', $3)`,
+					_, err := pool.Exec(ctx, `INSERT INTO rookery.spaces (id, slug, name, kind, owner, parent) VALUES ($1, $2, $2, 'board', 'user:ada', $3)`,
 						id, slug, parent)
 					return err
 				}}

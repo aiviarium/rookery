@@ -93,7 +93,7 @@ func register(t *testing.T, b Backend) {
 	x, err := e.Register(c, "", entities.Record{URI: "note://one", Title: "First", Subtitle: "A note", SearchText: "the body of the note",
 		Owner: "user:ada"})
 	must(t, err)
-	if x.URI != "note://one" || x.Scheme != "note" || x.ID != "one" || x.Namespace != "magpie" || x.Title != "First" || x.UpdatedAt.IsZero() {
+	if x.URI != "note://one" || x.Scheme != "note" || x.ID != "one" || x.Namespace != "rookery" || x.Title != "First" || x.UpdatedAt.IsZero() {
 		t.Fatalf("registered %+v", x)
 	}
 	if got, err := e.Get(c, v, "note://one"); err != nil || got.Title != "First" || got.Subtitle != "A note" {

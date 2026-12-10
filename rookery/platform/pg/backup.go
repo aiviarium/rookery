@@ -56,8 +56,8 @@ func (s *BackupStore) Restore(sum []byte, r io.Reader) error { return s.blobs.Re
 // declaration is not data.
 func (s *BackupStore) HasData(ctx context.Context) (bool, error) {
 	var has bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM magpie.entities)
-		OR EXISTS (SELECT 1 FROM magpie.blobs)`).Scan(&has)
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rookery.entities)
+		OR EXISTS (SELECT 1 FROM rookery.blobs)`).Scan(&has)
 	if noSchema(err) {
 		return false, nil
 	}
@@ -67,7 +67,7 @@ func (s *BackupStore) HasData(ctx context.Context) (bool, error) {
 // Schema is the newest migration the database has; 0 before any.
 func (s *BackupStore) Schema(ctx context.Context) (int, error) {
 	var v int
-	err := s.pool.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM magpie.schema_migrations").Scan(&v)
+	err := s.pool.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM rookery.schema_migrations").Scan(&v)
 	if noSchema(err) {
 		return 0, nil
 	}
@@ -84,7 +84,7 @@ func NewestSchema() int {
 	return ms[len(ms)-1].Version
 }
 
-// noSchema reports Postgres's undefined_table, for a database Magpie has
+// noSchema reports Postgres's undefined_table, for a database the platform has
 // not made its schema in yet.
 func noSchema(err error) bool {
 	var pgErr *pgconn.PgError

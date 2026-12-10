@@ -1,11 +1,11 @@
 // Package messages keeps the conversations people write in
-// (magpie.messages): channels of spaces, and direct and group
+// (rookery.messages): channels of spaces, and direct and group
 // conversations, with threads, reactions, read state, a log of changes
 // that watches follow, and retention.
 //
-// It is an app on Magpie's collections: conversations, members, messages,
+// It is an app on the platform's collections: conversations, members, messages,
 // reactions and reads, and a changes log. The collections are admin, so
-// only this app's facet reaches them; the app acts as Magpie's own trusted
+// only this app's facet reaches them; the app acts as the platform's own trusted
 // work and keeps its own rule for who may see what: a channel is its
 // space's, a direct or group conversation its members' alone.
 //
@@ -120,7 +120,7 @@ type Options struct {
 	Log        *slog.Logger
 }
 
-// Messages are the conversations on Magpie's collections.
+// Messages are the conversations on the platform's collections.
 type Messages struct {
 	o     Options
 	log   *slog.Logger

@@ -78,8 +78,8 @@ func checkKey(k string) error {
 }
 
 // KeyOf makes a key of a name: the initials of a name of several words,
-// or the start of a single word, such as MWC for Magpie Web Console and
-// MAGP for Magpie.
+// or the start of a single word, such as MWC for the platform Web Console and
+// MAGP for the platform.
 func KeyOf(name string) string {
 	var words [][]byte
 	for _, w := range strings.FieldsFunc(strings.ToUpper(name), func(r rune) bool {
@@ -349,7 +349,7 @@ func (d *Data) parentFor(ctx context.Context, a api.Actor, id [16]byte) error {
 	return nil
 }
 
-// CreateSpace makes a space of a kind Magpie or an app contributes,
+// CreateSpace makes a space of a kind the platform or an app contributes,
 // owned by the actor, at the top or in another space.
 func (d *Data) CreateSpace(ctx context.Context, a api.Actor, n data.NewSpace) (data.Space, error) {
 	w, err := d.resolve(ctx, a, "")

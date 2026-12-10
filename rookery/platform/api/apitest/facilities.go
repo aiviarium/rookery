@@ -676,7 +676,7 @@ func secrets(t *testing.T, f api.Facilities) {
 	must(t, s.Set(c, g, []byte("global-1"), "node:notes"))
 	must(t, s.Set(c, ada, []byte("ada-1"), "user:ada"))
 	must(t, s.Set(c, g, []byte("global-2"), "node:notes"))
-	must(t, s.Set(c, api.SecretKey{Namespace: "magpie", Name: "token"}, []byte("other"), api.System.Principal))
+	must(t, s.Set(c, api.SecretKey{Namespace: "rookery", Name: "token"}, []byte("other"), api.System.Principal))
 	for k, want := range map[api.SecretKey]string{g: "global-2", ada: "ada-1"} {
 		if v, err := s.Get(c, k); err != nil || string(v) != want {
 			t.Fatalf("%+v: %q %v", k, v, err)
@@ -687,7 +687,7 @@ func secrets(t *testing.T, f api.Facilities) {
 	if len(list) != 1 || !list[0].Key.Global() || list[0].UpdatedBy != "node:notes" || list[0].UpdatedAt.IsZero() {
 		t.Fatalf("list: %+v", list)
 	}
-	if all, _ := s.List(c, api.SecretQuery{}); len(all) != 3 || all[0].Key.Namespace != "magpie" || all[1].Key != g || all[2].Key != ada {
+	if all, _ := s.List(c, api.SecretQuery{}); len(all) != 3 || all[0].Key != g || all[1].Key != ada || all[2].Key.Namespace != "rookery" {
 		t.Fatalf("list all: %+v", all)
 	}
 	must(t, s.Rename(c, ada, "token2", "user:ada"))

@@ -12,7 +12,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 )
 
-// magpie.directory: sparrow.directory from the people and groups. ada is
+// rookery.directory: sparrow.directory from the people and groups. ada is
 // the administrator, mo a person with a picture.
 func TestDirectory(t *testing.T) {
 	e, _ := newFacEnv(t)

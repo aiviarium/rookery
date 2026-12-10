@@ -1,4 +1,4 @@
-// Package settings keeps the settings apps and Magpie declare. A
+// Package settings keeps the settings apps and the platform declare. A
 // value is set at a layer: the namespace's changed default, the
 // installation (global), a space, a person (user), or a person in one
 // space (member). A read resolves through a chain of layers from the
@@ -77,21 +77,21 @@ var unlisted = []Scope{ScopeGlobal, ScopeSpace, ScopeUser, ScopeMember}
 // Types a setting may have, as manifests name them.
 var Types = []string{"string", "number", "integer", "boolean", "enum", "text", "secret", "json"}
 
-// Magpie are Magpie's own settings, of namespace magpie.
-var Magpie = []Declaration{
-	{Namespace: "magpie", Key: NameKey, Title: "Name", Type: "string", Scopes: []Scope{ScopeGlobal}, Category: "Server",
+// The platform are the platform's own settings, of namespace rookery.
+var Platform = []Declaration{
+	{Namespace: "rookery", Key: NameKey, Title: "Name", Type: "string", Scopes: []Scope{ScopeGlobal}, Category: "Server",
 		Description: "What Sparrow calls this hub in place of \"Sparrow\"."},
-	{Namespace: "magpie", Key: "magpie.timezone", Title: "Time zone", Type: "string", Category: "Region",
+	{Namespace: "rookery", Key: "rookery.timezone", Title: "Time zone", Type: "string", Category: "Region",
 		Description: "An IANA time zone, such as Europe/Berlin, for times shown and things scheduled. Empty: the device's."},
-	{Namespace: "magpie", Key: "magpie.locale", Title: "Language and region", Type: "string", Category: "Region",
+	{Namespace: "rookery", Key: "rookery.locale", Title: "Language and region", Type: "string", Category: "Region",
 		Description: "A language tag, such as en-GB or de-DE, for dates and numbers. Empty: the device's."},
-	{Namespace: "magpie", Key: "magpie.weekStart", Title: "First day of the week", Type: "enum", Category: "Region",
+	{Namespace: "rookery", Key: "rookery.weekStart", Title: "First day of the week", Type: "enum", Category: "Region",
 		Enum: []string{"monday", "sunday", "saturday"}, Default: "monday"},
 }
 
-// ClientPrefix starts the keys, in namespace magpie, under which clients
+// ClientPrefix starts the keys, in namespace rookery, under which clients
 // keep their own values, such as how a person arranged an app: opaque
-// JSON under keys a client picks, such as client.<app>.<key>. Magpie
+// JSON under keys a client picks, such as client.<app>.<key>. The platform
 // declares none of them and doesn't read the values. They are set at
 // user, space and member scope, resolve as any setting does, and aren't
 // listed with the declared settings.
@@ -119,17 +119,17 @@ func ClientDeclaration(key string) (Declaration, error) {
 			return Declaration{}, fmt.Errorf("%w: %q: the names of a client's key are letters, digits, - and _", api.ErrInvalid, key)
 		}
 	}
-	return Declaration{Namespace: "magpie", Key: key, Title: key, Type: "json", Scopes: []Scope{ScopeUser, ScopeSpace, ScopeMember},
+	return Declaration{Namespace: "rookery", Key: key, Title: key, Type: "json", Scopes: []Scope{ScopeUser, ScopeSpace, ScopeMember},
 		Description: "A client's own value.", client: true}, nil
 }
 
 // clientKey reports whether a key is a client's.
 func clientKey(namespace, key string) bool {
-	return namespace == "magpie" && strings.HasPrefix(key, ClientPrefix)
+	return namespace == "rookery" && strings.HasPrefix(key, ClientPrefix)
 }
 
 // NameKey is the setting that names the hub in Sparrow's UI.
-const NameKey = "magpie.name"
+const NameKey = "rookery.name"
 
 // Declaration is what a setting is.
 type Declaration struct {
@@ -307,10 +307,10 @@ type Storage interface {
 type Options struct {
 	Storage Storage
 	Key     *seal.Key
-	// Builtin are Magpie's own declarations, of namespace magpie.
+	// Builtin are the platform's own declarations, of namespace rookery.
 	Builtin []Declaration
 	// Deployment and Fixed are the server config's values by key, such as
-	// "magpie.timezone", as JSON: its defaults, which every other layer
+	// "rookery.timezone", as JSON: its defaults, which every other layer
 	// covers, and the values it fixes, which cover every other layer. A
 	// value that does not fit its declaration is left out, with a warning.
 	Deployment, Fixed map[string]json.RawMessage
@@ -499,7 +499,7 @@ func decodeDecl(raw []byte) (Declaration, error) {
 }
 
 // ParseDeclarations reads a list of declarations written as JSON, as an
-// app declares them (magpie.apps). Declare checks them.
+// app declares them (rookery.apps). Declare checks them.
 func ParseDeclarations(b []byte) ([]Declaration, error) {
 	var raws []json.RawMessage
 	if err := json.Unmarshal(b, &raws); err != nil {
@@ -791,7 +791,7 @@ type Namespace struct {
 	Count     int
 }
 
-// Namespaces lists the namespaces that declare settings, Magpie's first.
+// Namespaces lists the namespaces that declare settings, the platform's first.
 func (s *Settings) Namespaces(ctx context.Context) ([]Namespace, error) {
 	counts := map[string]int{}
 	s.mu.Lock()
@@ -811,8 +811,8 @@ func (s *Settings) Namespaces(ctx context.Context) ([]Namespace, error) {
 		out = append(out, Namespace{ns, n})
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if (out[i].Namespace == "magpie") != (out[j].Namespace == "magpie") {
-			return out[i].Namespace == "magpie"
+		if (out[i].Namespace == "rookery") != (out[j].Namespace == "rookery") {
+			return out[i].Namespace == "rookery"
 		}
 		return out[i].Namespace < out[j].Namespace
 	})

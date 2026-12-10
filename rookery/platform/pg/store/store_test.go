@@ -70,12 +70,12 @@ func TestMigrateIsIdempotent(t *testing.T) {
 		}
 		ms, _ := migrations.Migrations()
 		var have int
-		if err := pool.QueryRow(ctx, "SELECT count(*) FROM magpie.schema_migrations").Scan(&have); err != nil || have != len(ms) {
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM rookery.schema_migrations").Scan(&have); err != nil || have != len(ms) {
 			t.Fatalf("%d migrations recorded, want %d (%v)", have, len(ms), err)
 		}
 	})
 	t.Run("storage.backend.newer_schema_refused", func(t *testing.T) {
-		if _, err := pool.Exec(ctx, "INSERT INTO magpie.schema_migrations (version, name) VALUES (9999, 'future')"); err != nil {
+		if _, err := pool.Exec(ctx, "INSERT INTO rookery.schema_migrations (version, name) VALUES (9999, 'future')"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.Migrate(ctx, pool); err == nil {
@@ -96,12 +96,12 @@ func TestSecretsAreSealedAtRest(t *testing.T) {
 	url, key := pgtest.URL(t), newKey(t)
 	s := open(t, url, key)
 	ctx := context.Background()
-	link := api.SecretKey{Namespace: "magpie", Name: "link"}
-	if err := s.Secrets().Set(ctx, link, []byte("plain-secret-value"), "node:magpie"); err != nil {
+	link := api.SecretKey{Namespace: "rookery", Name: "link"}
+	if err := s.Secrets().Set(ctx, link, []byte("plain-secret-value"), "node:rookery"); err != nil {
 		t.Fatal(err)
 	}
 	var a []byte
-	if err := s.Pool().QueryRow(ctx, "SELECT sealed FROM magpie.secrets").Scan(&a); err != nil {
+	if err := s.Pool().QueryRow(ctx, "SELECT sealed FROM rookery.secrets").Scan(&a); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(a, []byte("plain")) {
@@ -113,8 +113,8 @@ func TestSecretsAreSealedAtRest(t *testing.T) {
 		t.Fatal("a secret opens under another key")
 	}
 	// A sealed value moved to another row does not open there.
-	for _, k := range []api.SecretKey{{Namespace: "magpie", Name: "copy"}, {Namespace: "magpie", Name: "link", Owner: "user:ada"}, {Namespace: "notes", Name: "link"}} {
-		if _, err := s.Pool().Exec(ctx, "INSERT INTO magpie.secrets (namespace, owner, name, sealed, updated_by) VALUES ($1, $2, $3, $4, '')",
+	for _, k := range []api.SecretKey{{Namespace: "rookery", Name: "copy"}, {Namespace: "rookery", Name: "link", Owner: "user:ada"}, {Namespace: "notes", Name: "link"}} {
+		if _, err := s.Pool().Exec(ctx, "INSERT INTO rookery.secrets (namespace, owner, name, sealed, updated_by) VALUES ($1, $2, $3, $4, '')",
 			k.Namespace, k.Owner, k.Name, a); err != nil {
 			t.Fatal(err)
 		}
@@ -123,10 +123,10 @@ func TestSecretsAreSealedAtRest(t *testing.T) {
 		}
 	}
 	// A rename seals the value again under its new name.
-	if err := s.Secrets().Rename(ctx, link, "link2", "node:magpie"); err != nil {
+	if err := s.Secrets().Rename(ctx, link, "link2", "node:rookery"); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := s.Secrets().Get(ctx, api.SecretKey{Namespace: "magpie", Name: "link2"}); err != nil || string(v) != "plain-secret-value" {
+	if v, err := s.Secrets().Get(ctx, api.SecretKey{Namespace: "rookery", Name: "link2"}); err != nil || string(v) != "plain-secret-value" {
 		t.Fatalf("after a rename: %q %v", v, err)
 	}
 }
@@ -141,7 +141,7 @@ func TestAvatars(t *testing.T) {
 		t.Fatal(err)
 	}
 	blob := [16]byte{0x01, 0x90, 7}
-	if _, err := s.Pool().Exec(ctx, "INSERT INTO magpie.blobs (id, sha256, size, content_type, name, created_by) VALUES ($1, '\\x00', 1, 'image/png', 'me.png', 'user:ada')", blob); err != nil {
+	if _, err := s.Pool().Exec(ctx, "INSERT INTO rookery.blobs (id, sha256, size, content_type, name, created_by) VALUES ($1, '\\x00', 1, 'image/png', 'me.png', 'user:ada')", blob); err != nil {
 		t.Fatal(err)
 	}
 	u, err = s.Users().SetProfile(ctx, u.ID, api.ProfileChange{Avatar: &blob})
@@ -151,7 +151,7 @@ func TestAvatars(t *testing.T) {
 	if ok, err := s.Users().IsAvatar(ctx, blob); err != nil || !ok {
 		t.Fatalf("is a picture: %v %v", ok, err)
 	}
-	if _, err := s.Pool().Exec(ctx, "DELETE FROM magpie.blobs WHERE id = $1", blob); err != nil {
+	if _, err := s.Pool().Exec(ctx, "DELETE FROM rookery.blobs WHERE id = $1", blob); err != nil {
 		t.Fatal(err)
 	}
 	if u, err = s.Users().Get(ctx, u.ID); err != nil || u.Avatar != nil {
@@ -169,11 +169,11 @@ func TestNoHostState(t *testing.T) {
 		"plugins", "plugin_interfaces", "web_keys"} {
 		var n int
 		if err := s.Pool().QueryRow(context.Background(),
-			"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'magpie' AND table_name = $1", name).Scan(&n); err != nil {
+			"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'rookery' AND table_name = $1", name).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		if n != 0 {
-			t.Errorf("magpie.%s is still there", name)
+			t.Errorf("rookery.%s is still there", name)
 		}
 	}
 }

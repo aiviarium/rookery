@@ -305,17 +305,17 @@ func clientValues(t *testing.T, b Backend) {
 	key, err := seal.ParseKey(seal.Generate())
 	must(t, err)
 	s, err := settings.New(settings.Options{Storage: b.Storage, Key: key,
-		Builtin: []settings.Declaration{{Namespace: "magpie", Key: "magpie.motd", Title: "Message", Type: "text", Default: "hello"}}})
+		Builtin: []settings.Declaration{{Namespace: "rookery", Key: "rookery.motd", Title: "Message", Type: "text", Default: "hello"}}})
 	must(t, err)
 	at := settings.At{Scope: settings.ScopeUser, Principal: "user:ada"}
 	v := map[string]any{"panels": []any{"issues", "documents"}}
-	must(t, s.Set(c, "magpie", settings.ClientPrefix+"notes.navigation", at, v, false, "user:ada"))
-	r, err := s.Get(c, "magpie", settings.ClientPrefix+"notes.navigation", settings.Target{Principal: "user:ada"})
+	must(t, s.Set(c, "rookery", settings.ClientPrefix+"notes.navigation", at, v, false, "user:ada"))
+	r, err := s.Get(c, "rookery", settings.ClientPrefix+"notes.navigation", settings.Target{Principal: "user:ada"})
 	must(t, err)
 	if r.Value == nil || r.From != settings.ScopeUser {
 		t.Fatalf("the client value: %+v", r)
 	}
-	list, err := s.List(c, "magpie", settings.Target{Principal: "user:ada"})
+	list, err := s.List(c, "rookery", settings.Target{Principal: "user:ada"})
 	must(t, err)
 	for _, x := range list {
 		if strings.HasPrefix(x.Declaration.Key, settings.ClientPrefix) {
@@ -323,7 +323,7 @@ func clientValues(t *testing.T, b Backend) {
 		}
 	}
 	big := strings.Repeat("x", settings.ClientMaxBytes)
-	if err := s.Set(c, "magpie", settings.ClientPrefix+"notes.big", at, big, false, "user:ada"); err == nil {
+	if err := s.Set(c, "rookery", settings.ClientPrefix+"notes.big", at, big, false, "user:ada"); err == nil {
 		t.Fatal("a client value over the limit was kept")
 	}
 }

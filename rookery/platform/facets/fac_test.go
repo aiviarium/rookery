@@ -246,7 +246,7 @@ func TestClientValuesFacet(t *testing.T) {
 	space := [16]byte{7}
 	sp := value.UUID(space)
 	where := func(in map[string]any, scope string, space any) map[string]any {
-		in["namespace"], in["key"] = "magpie", key
+		in["namespace"], in["key"] = "rookery", key
 		if scope != "" {
 			in["scope"] = st.Enum("Scope." + scope)
 		}

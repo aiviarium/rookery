@@ -17,7 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/settings"
 )
 
-// magpie.apps: a node declares and removes its own namespace
+// rookery.apps: a node declares and removes its own namespace
 // (node:<id> is app <id> with each "." written "-"), an administrator any.
 // Everyone may list them.
 type appsFacet struct{ base }

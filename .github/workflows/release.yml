@@ -1,9 +1,9 @@
 name: Release
 # A pushed tag vX.Y.Z publishes the release files to a GitHub Release, where
-# install.sh, install.ps1 and magpie-install.sh fetch them: the rookery and
-# magpie programs for every system, built on this one Linux runner (Go
+# install.sh and install.ps1 fetch them: the rookery program for every
+# system, built on this one Linux runner (Go
 # cross-compiles with no C), webdev-linux-amd64 for clients' CI, the manifests
-# release.json and magpie-release.json, the command reference cli.json, the
+# release.json, the command reference cli.json, the
 # JS packages and SHA256SUMS over them all. A suffix such as -rc.1 makes a
 # pre-release, which the installers' "latest" passes over. The server and
 # machine images go to ghcr.io too, once the repository variable SPARROW_TAG

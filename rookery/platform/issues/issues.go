@@ -1,11 +1,11 @@
 // Package issues keeps the issues of spaces with a key, such as projects
-// and teams (magpie.issues): numbered by the key (ROOK-12), in workflow
+// and teams (rookery.issues): numbered by the key (ROOK-12), in workflow
 // states from the space's settings, ordered by hand for boards, with
 // comments, relations, labels, cycles, saved views and their activity.
 //
-// It is an app on Magpie's collections: issues, labels, cycles, comments,
+// It is an app on the platform's collections: issues, labels, cycles, comments,
 // relations, views and activity, declared admin so only this app's facet
-// reaches them. The app acts as Magpie's own trusted work.
+// reaches them. The app acts as the platform's own trusted work.
 //
 // The caller (the facet) has checked the actor's level on the space; this
 // package keeps the records and their side effects in step: each issue's
@@ -85,7 +85,7 @@ type Options struct {
 	Log  *slog.Logger
 }
 
-// Issues are the issues on Magpie's collections.
+// Issues are the issues on the platform's collections.
 type Issues struct {
 	o   Options
 	log *slog.Logger
@@ -290,9 +290,9 @@ type State struct {
 	Color    string
 }
 
-// StatesKey is the setting, in namespace magpie, that holds a space's
+// StatesKey is the setting, in namespace rookery, that holds a space's
 // workflow: a list of {id, name, category, color}.
-const StatesKey = "magpie.issues.states"
+const StatesKey = "rookery.issues.states"
 
 // DefaultStates is the workflow of a space that sets none.
 var DefaultStates = []State{
@@ -306,7 +306,7 @@ var DefaultStates = []State{
 
 // Setting declares StatesKey: a JSON list of states, at global and space
 // scope, so a team's workflow reaches its projects.
-var Setting = settings.Declaration{Namespace: "magpie", Key: StatesKey, Title: "Workflow states", Type: "json",
+var Setting = settings.Declaration{Namespace: "rookery", Key: StatesKey, Title: "Workflow states", Type: "json",
 	Category: "Issues", Scopes: []settings.Scope{settings.ScopeGlobal, settings.ScopeSpace}, Default: StatesValue(DefaultStates),
 	Description: "The states of a space's issues, in order: each {id, name, category, color}, with category one of backlog, unstarted, started, completed or canceled. New issues take the first."}
 
@@ -365,7 +365,7 @@ func (s *Issues) States(ctx context.Context, space [16]byte) ([]State, error) {
 	if s.o.Settings == nil {
 		return DefaultStates, nil
 	}
-	r, err := s.o.Settings.Get(ctx, "magpie", StatesKey, settings.Target{Space: &space})
+	r, err := s.o.Settings.Get(ctx, "rookery", StatesKey, settings.Target{Space: &space})
 	if err != nil {
 		return nil, err
 	}

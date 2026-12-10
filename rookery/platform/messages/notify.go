@@ -12,9 +12,9 @@ import (
 
 // The kinds of notification messages send, which people can mute.
 const (
-	TellMention = "magpie.messages.mention"
-	TellDirect  = "magpie.messages.direct"
-	TellReply   = "magpie.messages.reply"
+	TellMention = "rookery.messages.mention"
+	TellDirect  = "rookery.messages.direct"
+	TellReply   = "rookery.messages.reply"
 )
 
 // tell sends a notification about a message to each of to who may still

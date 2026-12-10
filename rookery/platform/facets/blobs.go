@@ -19,7 +19,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/messages"
 )
 
-// magpie.blobs: whoever put a blob reads and deletes it, and so do
+// rookery.blobs: whoever put a blob reads and deletes it, and so do
 // administrators, who don't read the files of direct and group
 // conversations they aren't in. Whoever may read a message reads the
 // files attached to it.

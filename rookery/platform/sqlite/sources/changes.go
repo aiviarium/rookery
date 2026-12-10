@@ -90,7 +90,7 @@ func (s *Sources) Change(ctx context.Context, id [16]byte) (sources.Change, erro
 
 func ns(namespace string) string {
 	if namespace == "" {
-		return "magpie"
+		return "rookery"
 	}
 	return namespace
 }
@@ -475,7 +475,7 @@ func (s *Sources) comment(ctx context.Context, n sources.NewComment, verdict str
 		}
 		cid := n.Change
 		_, err = s.record(ctx, sources.Event{Target: sources.Target{Repository: c.Repository, Kind: sources.TargetChange, Change: &cid}, Kind: kind,
-			Namespace: "magpie", Actor: n.By, Summary: summary, Data: api.Values{"comment": ids.Hex(id)}})
+			Namespace: "rookery", Actor: n.By, Summary: summary, Data: api.Values{"comment": ids.Hex(id)}})
 		return err
 	})
 	if err != nil {

@@ -1,9 +1,9 @@
--- Magpie's own sign-in (package signin): the accounts its issuer signs in,
+-- The platform's own sign-in (package signin): the accounts its issuer signs in,
 -- their credentials and invites, the issuer's browser sessions, OAuth
 -- state and signing keys. Secrets are kept only as SHA-256 hashes; keys
 -- are sealed.
-CREATE TABLE magpie.accounts (
-    id uuid PRIMARY KEY REFERENCES magpie.users(id) ON DELETE CASCADE,
+CREATE TABLE rookery.accounts (
+    id uuid PRIMARY KEY REFERENCES rookery.users(id) ON DELETE CASCADE,
     login text UNIQUE,
     role text NOT NULL CHECK (role IN ('admin', 'member')),
     active boolean NOT NULL DEFAULT false,
@@ -13,56 +13,56 @@ CREATE TABLE magpie.accounts (
     locked_until timestamp with time zone
 );
 
-CREATE TABLE magpie.passwords (
-    account uuid PRIMARY KEY REFERENCES magpie.accounts(id) ON DELETE CASCADE,
+CREATE TABLE rookery.passwords (
+    account uuid PRIMARY KEY REFERENCES rookery.accounts(id) ON DELETE CASCADE,
     hash text NOT NULL,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
     last_used timestamp with time zone
 );
 
-CREATE TABLE magpie.passkeys (
+CREATE TABLE rookery.passkeys (
     id bytea PRIMARY KEY,
-    account uuid NOT NULL REFERENCES magpie.accounts(id) ON DELETE CASCADE,
+    account uuid NOT NULL REFERENCES rookery.accounts(id) ON DELETE CASCADE,
     name text NOT NULL,
     credential jsonb NOT NULL,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
     last_used timestamp with time zone
 );
-CREATE INDEX passkeys_account ON magpie.passkeys (account);
+CREATE INDEX passkeys_account ON rookery.passkeys (account);
 
-CREATE TABLE magpie.invites (
+CREATE TABLE rookery.invites (
     hash bytea PRIMARY KEY,
-    account uuid NOT NULL REFERENCES magpie.accounts(id) ON DELETE CASCADE,
+    account uuid NOT NULL REFERENCES rookery.accounts(id) ON DELETE CASCADE,
     kind text NOT NULL CHECK (kind IN ('invite', 'reset', 'credential')),
     created_by text NOT NULL,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
     expires_at timestamp with time zone NOT NULL
 );
-CREATE INDEX invites_account ON magpie.invites (account);
+CREATE INDEX invites_account ON rookery.invites (account);
 
-CREATE TABLE magpie.signin_sessions (
+CREATE TABLE rookery.signin_sessions (
     hash bytea PRIMARY KEY,
-    account uuid NOT NULL REFERENCES magpie.accounts(id) ON DELETE CASCADE,
+    account uuid NOT NULL REFERENCES rookery.accounts(id) ON DELETE CASCADE,
     created_at timestamp with time zone NOT NULL,
     seen_at timestamp with time zone NOT NULL,
     expires_at timestamp with time zone NOT NULL
 );
-CREATE INDEX signin_sessions_account ON magpie.signin_sessions (account);
+CREATE INDEX signin_sessions_account ON rookery.signin_sessions (account);
 
-CREATE TABLE magpie.auth_requests (
+CREATE TABLE rookery.auth_requests (
     id uuid PRIMARY KEY,
     request jsonb NOT NULL,
-    account uuid REFERENCES magpie.accounts(id) ON DELETE CASCADE,
+    account uuid REFERENCES rookery.accounts(id) ON DELETE CASCADE,
     auth_time timestamp with time zone,
     amr text[] NOT NULL DEFAULT '{}',
     code_hash bytea UNIQUE,
     expires_at timestamp with time zone NOT NULL
 );
 
-CREATE TABLE magpie.refresh_tokens (
+CREATE TABLE rookery.refresh_tokens (
     hash bytea PRIMARY KEY,
     family uuid NOT NULL,
-    account uuid NOT NULL REFERENCES magpie.accounts(id) ON DELETE CASCADE,
+    account uuid NOT NULL REFERENCES rookery.accounts(id) ON DELETE CASCADE,
     client_id text NOT NULL,
     scopes text[] NOT NULL,
     amr text[] NOT NULL DEFAULT '{}',
@@ -71,22 +71,22 @@ CREATE TABLE magpie.refresh_tokens (
     expires_at timestamp with time zone NOT NULL,
     replaced_at timestamp with time zone
 );
-CREATE INDEX refresh_tokens_family ON magpie.refresh_tokens (family);
-CREATE INDEX refresh_tokens_account ON magpie.refresh_tokens (account);
+CREATE INDEX refresh_tokens_family ON rookery.refresh_tokens (family);
+CREATE INDEX refresh_tokens_account ON rookery.refresh_tokens (account);
 
-CREATE TABLE magpie.device_codes (
+CREATE TABLE rookery.device_codes (
     hash bytea PRIMARY KEY,
     user_code text NOT NULL UNIQUE,
     client_id text NOT NULL,
     scopes text[] NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     polled_at timestamp with time zone,
-    account uuid REFERENCES magpie.accounts(id) ON DELETE CASCADE,
+    account uuid REFERENCES rookery.accounts(id) ON DELETE CASCADE,
     auth_time timestamp with time zone,
     denied boolean NOT NULL DEFAULT false
 );
 
-CREATE TABLE magpie.signing_keys (
+CREATE TABLE rookery.signing_keys (
     id text PRIMARY KEY,
     sealed bytea NOT NULL,
     created_at timestamp with time zone NOT NULL

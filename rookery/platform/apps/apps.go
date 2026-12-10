@@ -1,4 +1,4 @@
-// Package apps keeps what apps declare about themselves (magpie.apps): an
+// Package apps keeps what apps declare about themselves (rookery.apps): an
 // app's collections and kinds of space (package data) and its settings
 // (package settings) in one declaration, with its version and who made
 // it. A declaration is whole: running it again changes nothing, and what
@@ -158,8 +158,8 @@ func (a *Apps) check(ns string) error {
 	if err := data.ValidApp(ns); err != nil {
 		return err
 	}
-	if ns == data.Magpie || a.o.Settings.Builtin(ns) {
-		return fmt.Errorf("%w: %s is Magpie's own namespace", api.ErrInvalid, ns)
+	if ns == data.Own || a.o.Settings.Builtin(ns) {
+		return fmt.Errorf("%w: %s is the platform's own namespace", api.ErrInvalid, ns)
 	}
 	return nil
 }

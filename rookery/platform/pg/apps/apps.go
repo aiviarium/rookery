@@ -1,4 +1,4 @@
-// Package apps is apps.Storage on Postgres: the table magpie.apps.
+// Package apps is apps.Storage on Postgres: the table rookery.apps.
 package apps
 
 import (
@@ -21,7 +21,7 @@ var _ apps.Storage = Storage{}
 
 // Put implements apps.Storage.
 func (s Storage) Put(ctx context.Context, r apps.Record) error {
-	_, err := dbtx.On(ctx, s.Pool).Exec(ctx, `INSERT INTO magpie.apps (namespace, version, declared_by) VALUES ($1, $2, $3)
+	_, err := dbtx.On(ctx, s.Pool).Exec(ctx, `INSERT INTO rookery.apps (namespace, version, declared_by) VALUES ($1, $2, $3)
 		ON CONFLICT (namespace) DO UPDATE SET version = EXCLUDED.version, declared_by = EXCLUDED.declared_by, declared_at = now()`,
 		r.Namespace, r.Version, r.DeclaredBy)
 	return err
@@ -36,7 +36,7 @@ func scan(r pgx.Row) (apps.Record, error) {
 
 // Get implements apps.Storage.
 func (s Storage) Get(ctx context.Context, ns string) (apps.Record, error) {
-	r, err := scan(dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT "+columns+" FROM magpie.apps WHERE namespace = $1", ns))
+	r, err := scan(dbtx.On(ctx, s.Pool).QueryRow(ctx, "SELECT "+columns+" FROM rookery.apps WHERE namespace = $1", ns))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, fmt.Errorf("%w: no app %s", api.ErrNotFound, ns)
 	}
@@ -45,7 +45,7 @@ func (s Storage) Get(ctx context.Context, ns string) (apps.Record, error) {
 
 // List implements apps.Storage.
 func (s Storage) List(ctx context.Context) ([]apps.Record, error) {
-	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT "+columns+" FROM magpie.apps ORDER BY namespace")
+	rows, err := dbtx.On(ctx, s.Pool).Query(ctx, "SELECT "+columns+" FROM rookery.apps ORDER BY namespace")
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +54,6 @@ func (s Storage) List(ctx context.Context) ([]apps.Record, error) {
 
 // Delete implements apps.Storage.
 func (s Storage) Delete(ctx context.Context, ns string) (bool, error) {
-	tag, err := dbtx.On(ctx, s.Pool).Exec(ctx, "DELETE FROM magpie.apps WHERE namespace = $1", ns)
+	tag, err := dbtx.On(ctx, s.Pool).Exec(ctx, "DELETE FROM rookery.apps WHERE namespace = $1", ns)
 	return tag.RowsAffected() > 0, err
 }

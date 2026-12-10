@@ -1,6 +1,6 @@
 # Working on Rookery
 
-Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Heron, add features. Its platform, formerly Magpie, in `rookery/platform/`, holds the primitives and the first-party apps, with its own program and guide for now: read `rookery/platform/AGENTS.md` before you change it.
+Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Heron, add features. Its platform, in `rookery/platform/`, holds the primitives and the first-party apps, whose facets `rookery serve` publishes too: read `rookery/platform/AGENTS.md` before you change it.
 
 ## Layout
 
@@ -10,8 +10,8 @@ Rookery provisions and manages development machines: one Go program, `rookery`, 
 | `rookery/plugin/`, `rookery/plugins/` | The plugin kinds (a Heron package) and the built-in plugins, embedded, each defined by its `plugin.heron` |
 | `rookery/interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
 | `api/` | `@aiviarium/rookery-api`: the TypeScript types of every interface, generated |
-| `rookery/platform/` | The platform: the primitives, the first-party apps, its program, its interfaces and its replica |
-| `spec/` | The spec, in Heron: `rookery/`, one package for the whole system, Magpie's sections merged in. `index.heron` imports it |
+| `rookery/platform/` | The platform: the primitives, the first-party apps, their facets and the replica |
+| `spec/` | The spec, in Heron: `rookery/`, one package for the whole system. `index.heron` imports it |
 | `docs/rookery/` | The pages for people, in Heron |
 | `scripts/`, `recipes/`, `docker/` | The checks and release tools, the host recipes, the server image |
 

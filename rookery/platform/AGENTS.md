@@ -1,6 +1,6 @@
 # Working on the platform
 
-The platform, formerly Magpie, is Rookery's layer of application primitives (collections, entities, jobs, schedules, hooks, connections, blobs, events, settings and sealing) and the first-party apps built on them (documents, issues and messages). Its packages are part of the rookery module; until they are merged into Rookery's program it keeps its own program, `magpie`, and installer. The repository's [AGENTS.md](../../AGENTS.md) has the Sparrow checkout, the lanes and the conventions.
+The platform is Rookery's layer of application primitives (collections, entities, jobs, schedules, hooks, connections, blobs, events, settings and sealing) and the first-party apps built on them (documents, issues and messages). Its packages are part of the rookery module, and `rookery serve` publishes its facets on node rookery beside the machine facets. The repository's [AGENTS.md](../../AGENTS.md) has the Sparrow checkout, the lanes and the conventions.
 
 What it does is specified in `spec/rookery/`, in the storage, projects and people sections. Name the spec rules a change implements as `rookery.<section>.<rule>`.
 
@@ -13,11 +13,8 @@ Packages of the rookery module, under `github.com/aiviarium/rookery/rookery/plat
 | `api/`, `api/apitest/` | The facilities contract and its conformance helpers |
 | `apps/`, `data/`, `entities/`, `settings/`, `blobs/`, `jobs/`, `events/`, `seal/`, `filter/`, `parts/` | The primitives |
 | `documents/`, `issues/`, `messages/`, `sources/` | The first-party apps |
-| `cmd/magpie/`, `cli/` | The `magpie` program and its commands |
-| `upgrade/`, `upgrade/apply/` | The channel to the upgrade unit that runs as root, and the upgrader, on Sparrow's `upgrade` module |
-| `config/`, `serve/`, `slicectl/` | `server.json`; `magpie serve`, which runs Sparrow's `signin` module; the document controller |
 | `pg/`, `sqlite/` | The Postgres and SQLite backends, the only code that reaches a database |
-| `facets/`, `conform/` | The Sparrow facets that serve it all, and the helper that binds them to their interfaces in `../interfaces/` (`platform.go`) |
+| `facets/` | The Sparrow facets that serve it all, bound to their interfaces in `../interfaces/` (`platform.go`) by `../interfaces/conform` |
 | `packages/api/`, `packages/docs/` | The TypeScript packages for clients: the generated API and the documents' helpers |
 | `packages/replica/`, `replica/` | The live documents' Yjs replica, and the Go side that runs its bundle on Bun |
 | `internal/` | Helpers: ids, names, ranks, signals, and `hubtest` |

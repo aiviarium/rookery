@@ -16,7 +16,7 @@ units and the host daemon.
 Rookery is at an early stage, so try a profile on a machine from a nest before
 real hardware.
 
-Rookery's platform, formerly Magpie, holds the application primitives
+Rookery's platform holds the application primitives
 (collections, entities, jobs, schedules, hooks, connections, blobs, events,
 settings and sealing) behind storage interfaces, on Postgres or SQLite, and
 the first-party apps built on them: documents, issues and messages. It is in

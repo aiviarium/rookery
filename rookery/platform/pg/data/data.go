@@ -13,7 +13,7 @@
 //   - Rows of a global collection by the actor's level on the app
 //     (app://<id>) or on the row itself (row://<app>/<collection>/<hex>),
 //     whose owner its creator is.
-//   - Magpie itself and the local socket hold every level. An app's
+//   - the platform itself and the local socket hold every level. An app's
 //     host half serving no one holds every level on its own collections;
 //     acting for a person, it holds what the person holds. A collection
 //     with access.admin is for administrators and the app alone.
@@ -100,7 +100,7 @@ func New(o Options) (*Data, error) {
 
 // reload reads every declared collection.
 func (d *Data) reload(ctx context.Context) error {
-	rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, "SELECT app, collections FROM magpie.app_schemas WHERE installed")
+	rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, "SELECT app, collections FROM rookery.app_schemas WHERE installed")
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func lockApp(ctx context.Context, tx pgx.Tx, app string) error {
 	if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '10s'"); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('magpie.app:' || $1, 0))", app)
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('rookery.app:' || $1, 0))", app)
 	return err
 }
 
@@ -204,15 +204,15 @@ func (d *Data) Install(ctx context.Context, app string, decl data.Declarations) 
 	if err := data.ValidApp(app); err != nil {
 		return err
 	}
-	if app == data.Magpie {
-		return fmt.Errorf("magpie is data.Magpie's own namespace: %w", api.ErrInvalid)
+	if app == data.Own {
+		return fmt.Errorf("rookery is data.Own's own namespace: %w", api.ErrInvalid)
 	}
 	defs := decl.Collections
 	if err := data.CheckCollections(defs); err != nil {
 		return err
 	}
 	var known int
-	if err := dbtx.On(ctx, d.o.Pool).QueryRow(ctx, "SELECT count(*) FROM magpie.app_schemas WHERE app = $1", app).Scan(&known); err != nil {
+	if err := dbtx.On(ctx, d.o.Pool).QueryRow(ctx, "SELECT count(*) FROM rookery.app_schemas WHERE app = $1", app).Scan(&known); err != nil {
 		return err
 	}
 	err := dbtx.Begin(ctx, d.o.Pool, func(ctx context.Context, tx pgx.Tx) error {
@@ -222,10 +222,10 @@ func (d *Data) Install(ctx context.Context, app string, decl data.Declarations) 
 		if err := d.apply(ctx, tx, app, defs); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE magpie.app_schemas SET installed = true WHERE app = $1", app); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE rookery.app_schemas SET installed = true WHERE app = $1", app); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM magpie.space_kinds WHERE app = $1", app); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM rookery.space_kinds WHERE app = $1", app); err != nil {
 			return err
 		}
 		for _, k := range decl.SpaceKinds {
@@ -236,7 +236,7 @@ func (d *Data) Install(ctx context.Context, app string, decl data.Declarations) 
 			if k.Description != "" {
 				desc = &k.Description
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO magpie.space_kinds (app, kind, label, description) VALUES ($1, $2, $3, $4)
+			if _, err := tx.Exec(ctx, `INSERT INTO rookery.space_kinds (app, kind, label, description) VALUES ($1, $2, $3, $4)
 				ON CONFLICT DO NOTHING`, app, k.ID, k.Title, desc); err != nil {
 				return err
 			}
@@ -255,7 +255,7 @@ func (d *Data) Install(ctx context.Context, app string, decl data.Declarations) 
 		for i := range defs {
 			if defs[i].ScopeOf() == data.ScopeGlobal {
 				if _, err := d.o.Platform.Access().Grant(ctx, api.ResourceGrant{Resource: data.AppURI(app), Principal: "*",
-					Level: api.LevelUse, CreatedBy: "system:magpie"}); err != nil {
+					Level: api.LevelUse, CreatedBy: "system:rookery"}); err != nil {
 					return err
 				}
 				break
@@ -269,7 +269,7 @@ func (d *Data) Install(ctx context.Context, app string, decl data.Declarations) 
 // app's lock.
 func (d *Data) apply(ctx context.Context, tx pgx.Tx, app string, defs []data.CollectionDef) error {
 	// Entity schemes are unique across apps.
-	rows, err := tx.Query(ctx, `SELECT app, c->'entity'->>'scheme' FROM magpie.app_schemas, jsonb_array_elements(collections) c
+	rows, err := tx.Query(ctx, `SELECT app, c->'entity'->>'scheme' FROM rookery.app_schemas, jsonb_array_elements(collections) c
 		WHERE app <> $1 AND c->'entity'->>'scheme' IS NOT NULL`, app)
 	if err != nil {
 		return err
@@ -385,7 +385,7 @@ func (d *Data) apply(ctx context.Context, tx pgx.Tx, app string, defs []data.Col
 
 func loadStored(ctx context.Context, q pgx.Tx, app string) ([]data.CollectionDef, error) {
 	var raw []byte
-	err := q.QueryRow(ctx, "SELECT collections FROM magpie.app_schemas WHERE app = $1", app).Scan(&raw)
+	err := q.QueryRow(ctx, "SELECT collections FROM rookery.app_schemas WHERE app = $1", app).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -407,7 +407,7 @@ func saveStored(ctx context.Context, tx pgx.Tx, app string, defs []data.Collecti
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO magpie.app_schemas (app, collections) VALUES ($1, $2::jsonb)
+	_, err = tx.Exec(ctx, `INSERT INTO rookery.app_schemas (app, collections) VALUES ($1, $2::jsonb)
 		ON CONFLICT (app) DO UPDATE SET collections = EXCLUDED.collections, updated_at = now()`, app, string(raw))
 	return err
 }
@@ -447,19 +447,19 @@ func (d *Data) Uninstall(ctx context.Context, app string, purge bool) error {
 		if err := lockApp(ctx, tx, app); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM magpie.space_kinds WHERE app = $1", app); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM rookery.space_kinds WHERE app = $1", app); err != nil {
 			return err
 		}
 		if !purge {
-			_, err := tx.Exec(ctx, "UPDATE magpie.app_schemas SET installed = false WHERE app = $1", app)
+			_, err := tx.Exec(ctx, "UPDATE rookery.app_schemas SET installed = false WHERE app = $1", app)
 			return err
 		}
 		for _, q := range []string{
 			"DROP SCHEMA IF EXISTS " + quote(data.Schema(app)) + " CASCADE",
-			"DELETE FROM magpie.app_schemas WHERE app = $1",
-			"DELETE FROM magpie.sequences WHERE app = $1",
-			"DELETE FROM magpie.history WHERE app = $1",
-			"DELETE FROM magpie.changes WHERE app = $1",
+			"DELETE FROM rookery.app_schemas WHERE app = $1",
+			"DELETE FROM rookery.sequences WHERE app = $1",
+			"DELETE FROM rookery.history WHERE app = $1",
+			"DELETE FROM rookery.changes WHERE app = $1",
 		} {
 			var err error
 			if strings.Contains(q, "$1") {
@@ -500,7 +500,7 @@ func (d *Data) Run(ctx context.Context) error {
 func (d *Data) upkeep(ctx context.Context) error {
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if _, err := dbtx.On(cctx, d.o.Pool).Exec(cctx, "DELETE FROM magpie.idempotency WHERE expires_at < now()"); err != nil {
+	if _, err := dbtx.On(cctx, d.o.Pool).Exec(cctx, "DELETE FROM rookery.idempotency WHERE expires_at < now()"); err != nil {
 		return err
 	}
 	return d.sweep(cctx, time.Now())
@@ -511,13 +511,13 @@ func (d *Data) upkeep(ctx context.Context) error {
 func (d *Data) sweep(ctx context.Context, now time.Time) error {
 	err := dbtx.Begin(ctx, d.o.Pool, func(ctx context.Context, tx pgx.Tx) error {
 		var through *int64
-		if err := tx.QueryRow(ctx, "SELECT max(seq) FROM magpie.changes WHERE at < $1", now.Add(-data.FeedRetention)).Scan(&through); err != nil || through == nil {
+		if err := tx.QueryRow(ctx, "SELECT max(seq) FROM rookery.changes WHERE at < $1", now.Add(-data.FeedRetention)).Scan(&through); err != nil || through == nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM magpie.changes WHERE seq <= $1", *through); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM rookery.changes WHERE seq <= $1", *through); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "UPDATE magpie.change_counter SET trimmed_through = greatest(trimmed_through, $1)", *through)
+		_, err := tx.Exec(ctx, "UPDATE rookery.change_counter SET trimmed_through = greatest(trimmed_through, $1)", *through)
 		return err
 	})
 	if err != nil {

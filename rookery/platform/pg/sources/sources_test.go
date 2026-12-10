@@ -25,7 +25,7 @@ func TestConformance(t *testing.T) {
 				NewSpace: func(ctx context.Context, owner string) ([16]byte, error) {
 					id := ids.New()
 					slug := "s-" + hex.EncodeToString(id[:4])
-					_, err := st.Pool().Exec(ctx, `INSERT INTO magpie.spaces (id, slug, name, kind, owner) VALUES ($1, $2, $2, 'board', $3)`, id, slug, owner)
+					_, err := st.Pool().Exec(ctx, `INSERT INTO rookery.spaces (id, slug, name, kind, owner) VALUES ($1, $2, $2, 'board', $3)`, id, slug, owner)
 					if err != nil {
 						return id, err
 					}

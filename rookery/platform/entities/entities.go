@@ -1,4 +1,4 @@
-// Package entities is the index of things apps and Magpie register so
+// Package entities is the index of things apps and the platform register so
 // others can find, reference and search them: each by a URI of its
 // namespace's scheme (scheme://id), with a title, a place (a space, a
 // parent entity), references to other entities, and text to search.
@@ -178,7 +178,7 @@ func ParseURI(uri string) (scheme, id string, err error) {
 
 // SchemeOf reports whether a namespace may register a scheme: its own
 // name, or its name and a dot and more ("notes" or "notes.note"). The
-// namespace "" (an administrator, Magpie) may register any.
+// namespace "" (an administrator, the platform) may register any.
 func SchemeOf(namespace, scheme string) bool {
 	return namespace == "" || scheme == namespace || strings.HasPrefix(scheme, namespace+".")
 }
@@ -235,7 +235,7 @@ func (e *Entities) Register(ctx context.Context, namespace string, r Record) (En
 	text := truncate(r.SearchText, MaxSearchText)
 	ns := namespace
 	if ns == "" {
-		ns = "magpie"
+		ns = "rookery"
 	}
 	x := Entity{URI: r.URI, Scheme: scheme, ID: id, Namespace: ns, Title: r.Title, Subtitle: r.Subtitle, Icon: r.Icon,
 		Space: r.Space, Parent: r.Parent, Private: r.Private, Owner: r.Owner}
@@ -308,7 +308,7 @@ func (e *Entities) Alias(ctx context.Context, namespace, uri, target string) err
 	}
 	ns := namespace
 	if ns == "" {
-		ns = "magpie"
+		ns = "rookery"
 	}
 	return e.o.Storage.PutAlias(ctx, uri, target, ns)
 }

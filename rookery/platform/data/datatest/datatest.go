@@ -525,9 +525,9 @@ func access(t *testing.T, open func() Backend) {
 	_, err = e.d.Find(ctx, e.tasks, data.Query{Collection: sec})
 	is(t, err, api.ErrDenied, "the app for ann reads an administrators' collection")
 
-	// Magpie's own namespace is not written here.
-	_, err = e.d.Insert(ctx, e.root, data.Insert{Collection: data.Ref{Namespace: data.Magpie, Name: "anything"}, Values: api.Values{}}, "")
-	is(t, err, api.ErrDenied, "writing data.Magpie's collections")
+	// The platform's own namespace is not written here.
+	_, err = e.d.Insert(ctx, e.root, data.Insert{Collection: data.Ref{Namespace: data.Own, Name: "anything"}, Values: api.Values{}}, "")
+	is(t, err, api.ErrDenied, "writing data.Own's collections")
 
 	// A disabled person reaches nothing.
 	u := must[api.User](t)(e.st.Users().GetByPrincipal(ctx, "user:bob"))
@@ -1025,7 +1025,7 @@ func spaces(t *testing.T, open func() Backend) {
 		t.Fatalf("renamed %+v", u)
 	}
 	ks := must[[]data.SpaceKind](t)(e.d.SpaceKinds(ctx))
-	if len(ks) != 3 || ks[2].Kind != "board" || ks[2].App != "tasks" || ks[2].Description != "Work in columns" || ks[0].App != "magpie" {
+	if len(ks) != 3 || ks[2].Kind != "board" || ks[2].App != "tasks" || ks[2].Description != "Work in columns" || ks[0].App != "rookery" {
 		t.Fatalf("kinds %+v", ks)
 	}
 
@@ -1147,8 +1147,8 @@ func schemaChanges(t *testing.T, open func() Backend) {
 	if err := d.Install(ctx, "two", mustDecl(ent)); !errors.Is(err, api.ErrExists) {
 		t.Fatalf("a second app takes a scheme: %v", err)
 	}
-	if err := d.Install(ctx, data.Magpie, mustDecl(v1)); !errors.Is(err, api.ErrInvalid) {
-		t.Fatalf("installing as magpie: %v", err)
+	if err := d.Install(ctx, data.Own, mustDecl(v1)); !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("installing as rookery: %v", err)
 	}
 
 	// Uninstalling keeps the data unless it purges

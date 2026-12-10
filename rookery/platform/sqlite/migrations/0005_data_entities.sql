@@ -92,6 +92,6 @@ CREATE TABLE entity_aliases (
     created_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000000 AS INTEGER))
 );
 INSERT INTO space_kinds (app, kind, label, description) VALUES
-  ('magpie', 'team', 'Team', 'People who work together, and the projects they share.'),
-  ('magpie', 'project', 'Project', 'A piece of work with its own members, settings and data.');
+  ('rookery', 'team', 'Team', 'People who work together, and the projects they share.'),
+  ('rookery', 'project', 'Project', 'A piece of work with its own members, settings and data.');
 CREATE VIRTUAL TABLE entities_fts USING fts5(uri UNINDEXED, title, subtitle, text, tokenize='unicode61');

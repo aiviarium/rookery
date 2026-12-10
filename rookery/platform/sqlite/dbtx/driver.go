@@ -29,7 +29,7 @@ func init() {
 		}
 		return int64(0), nil
 	})
-	sql.Register("sqlite-magpie", convDriver{d})
+	sql.Register("sqlite-rookery", convDriver{d})
 }
 
 type convDriver struct{ inner driver.Driver }
@@ -284,7 +284,7 @@ var (
 // rewrite maps the Postgres-shaped SQL of pg/data to SQLite: no schemas,
 // no casts, in-process now, and no row locks.
 func rewrite(q string) string {
-	q = strings.ReplaceAll(q, "magpie.", "")
+	q = strings.ReplaceAll(q, "rookery.", "")
 	q = castRE.ReplaceAllString(q, "")
 	q = qualRE.ReplaceAllString(q, `"${1}__${2}"`)
 	q = strings.ReplaceAll(q, "COLLATE \"C\"", "")

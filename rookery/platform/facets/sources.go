@@ -18,7 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/sources"
 )
 
-// magpie.sources: a repository's access is its space's, or its
+// rookery.sources: a repository's access is its space's, or its
 // registrar's when it has none. View reads it and its change requests,
 // statuses, actions and timeline; use proposes and reviews changes,
 // comments, posts statuses and events and runs actions; manage registers
@@ -266,7 +266,7 @@ func strPtr(m map[string]any, k string) *string {
 
 // ---- Repositories
 
-// SourcesChangedEvent is published on magpie.events when a repository is
+// SourcesChangedEvent is published on rookery.events when a repository is
 // registered or removed. It names the repository and the change, not what
 // else changed: a listener reads the space's sources again.
 const SourcesChangedEvent = "rookery.sources.changed"

@@ -24,7 +24,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/seal"
 )
 
-// newEntEnv serves magpie.entities over a store.
+// newEntEnv serves rookery.entities over a store.
 func newEntEnv(t *testing.T) (*env, *store.Store) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)

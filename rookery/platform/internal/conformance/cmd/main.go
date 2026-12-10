@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	spec := flag.String("specs", "", "the magpie spec directory, which holds storage/")
+	spec := flag.String("specs", "", "the rookery spec directory, which holds storage/")
 	root := flag.String("root", ".", "the Go tree to search")
 	flag.Parse()
 	if *spec == "" {

@@ -46,7 +46,7 @@ func (f *notifyFacet) out(n api.Notification) value.Struct {
 		"createdAt": n.CreatedAt, "readAt": optTime(n.ReadAt), "answer": opt(n.Answer)})
 }
 
-// send is for nodes, Magpie's own parts and administrators: people
+// send is for nodes, the platform's own parts and administrators: people
 // reach each other through what those offer, not directly.
 func (f *notifyFacet) send(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
 	if !c.admin && !strings.HasPrefix(c.Principal, "node:") {

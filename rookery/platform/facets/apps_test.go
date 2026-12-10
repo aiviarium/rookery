@@ -27,7 +27,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/settings"
 )
 
-// magpie.apps: node:shop declares app shop. ada is the administrator,
+// rookery.apps: node:shop declares app shop. ada is the administrator,
 // mo a person.
 
 const shop = "node:shop"
@@ -63,7 +63,7 @@ func newAppsEnv(t *testing.T) appsEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	se, err := settings.New(settings.Options{Storage: pgsettings.Storage{Pool: st.Pool()}, Key: key, Builtin: settings.Magpie})
+	se, err := settings.New(settings.Options{Storage: pgsettings.Storage{Pool: st.Pool()}, Key: key, Builtin: settings.Platform})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestAppsDeclare(t *testing.T) {
 	e := newAppsEnv(t)
 	at := e.ty("rookery.apps")
 
-	// Its own namespace, by default; not another's, not magpie's.
+	// Its own namespace, by default; not another's, not rookery's.
 	app, err := e.declare(shop, map[string]any{"version": "1.0.0", "collections": []byte(shopOrders), "settings": []byte(shopSettings),
 		"spaceKinds": []any{at.MustStruct("AppSpaceKind", map[string]any{"id": "store", "title": "Store"})}})
 	if err != nil {
@@ -149,8 +149,8 @@ func TestAppsDeclare(t *testing.T) {
 	wantCode(t, "a person declares no namespace", err, status.InvalidArgument)
 	_, err = e.declare(mo, map[string]any{"namespace": "shop", "version": "1"})
 	wantCode(t, "a person declares shop", err, status.PermissionDenied)
-	_, err = e.declare(ada, map[string]any{"namespace": "magpie", "version": "1"})
-	wantCode(t, "magpie's own namespace", err, status.InvalidArgument)
+	_, err = e.declare(ada, map[string]any{"namespace": "rookery", "version": "1"})
+	wantCode(t, "rookery's own namespace", err, status.InvalidArgument)
 	_, err = e.declare(shop, map[string]any{"version": ""})
 	wantCode(t, "no version", err, status.InvalidArgument)
 	_, err = e.declare(shop, map[string]any{"version": "1", "settings": []byte(`[{"key": "other.x", "title": "X", "type": "string"}]`)})

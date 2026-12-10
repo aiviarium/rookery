@@ -93,7 +93,7 @@ func (c *Collection) rowOf(vs []any) (data.Row, error) {
 
 // prepare finds the collection of a query and who reads it.
 func (d *Data) prepare(ctx context.Context, a api.Actor, ref data.Ref) (*Collection, who, error) {
-	if err := data.ValidApp(ref.Namespace); err != nil && ref.Namespace != data.Magpie {
+	if err := data.ValidApp(ref.Namespace); err != nil && ref.Namespace != data.Own {
 		return nil, who{}, err
 	}
 	c, err := d.Collection(ctx, ref.Namespace, ref.Name)

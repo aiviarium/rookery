@@ -28,12 +28,12 @@ type Backing func(t *testing.T) (open func() Backend)
 
 // Run runs every check of sources.Storage.
 func Run(t *testing.T, backing Backing) {
-	t.Run("node.sources.magpie_sources_repositories_methods", func(t *testing.T) { t.Parallel(); repositories(t, backing(t)()) })
-	t.Run("node.sources.magpie_sources_spaces_methods", func(t *testing.T) { t.Parallel(); spaces(t, backing(t)()) })
-	t.Run("node.sources.magpie_sources_statuses_methods", func(t *testing.T) { t.Parallel(); statuses(t, backing(t)()) })
-	t.Run("node.sources.magpie_sources_actions_methods", func(t *testing.T) { t.Parallel(); actions(t, backing(t)()) })
-	t.Run("node.sources.magpie_sources_timeline_methods", func(t *testing.T) { t.Parallel(); events(t, backing(t)()) })
-	t.Run("node.sources.magpie_sources_changes_methods", func(t *testing.T) { t.Parallel(); changes(t, backing(t)()) })
+	t.Run("node.sources.rookery_sources_repositories_methods", func(t *testing.T) { t.Parallel(); repositories(t, backing(t)()) })
+	t.Run("node.sources.rookery_sources_spaces_methods", func(t *testing.T) { t.Parallel(); spaces(t, backing(t)()) })
+	t.Run("node.sources.rookery_sources_statuses_methods", func(t *testing.T) { t.Parallel(); statuses(t, backing(t)()) })
+	t.Run("node.sources.rookery_sources_actions_methods", func(t *testing.T) { t.Parallel(); actions(t, backing(t)()) })
+	t.Run("node.sources.rookery_sources_timeline_methods", func(t *testing.T) { t.Parallel(); events(t, backing(t)()) })
+	t.Run("node.sources.rookery_sources_changes_methods", func(t *testing.T) { t.Parallel(); changes(t, backing(t)()) })
 	t.Run("storage.conformance.restart_checks", func(t *testing.T) { t.Parallel(); restart(t, backing(t)) })
 }
 
@@ -73,7 +73,7 @@ func repo(t *testing.T, s sources.Storage, name, locator string) sources.Reposit
 }
 
 // repositories registers, updates and forgets repositories
-// (storage.node.sources.magpie_sources_repositories_methods).
+// (storage.node.sources.rookery_sources_repositories_methods).
 func repositories(t *testing.T, b Backend) {
 	c := ctx(t)
 	s := b.Storage
@@ -119,7 +119,7 @@ func repositories(t *testing.T, b Backend) {
 }
 
 // spaces keeps a space's sources in order
-// (storage.node.sources.magpie_sources_spaces_methods).
+// (storage.node.sources.rookery_sources_spaces_methods).
 func spaces(t *testing.T, b Backend) {
 	if b.NewSpace == nil {
 		t.Skip("the backend gives no way to make a space")
@@ -168,7 +168,7 @@ func spaces(t *testing.T, b Backend) {
 }
 
 // statuses sets a namespace's status on a target and replaces it
-// (storage.node.sources.magpie_sources_statuses_methods).
+// (storage.node.sources.rookery_sources_statuses_methods).
 func statuses(t *testing.T, b Backend) {
 	c := ctx(t)
 	s := b.Storage
@@ -214,7 +214,7 @@ func statuses(t *testing.T, b Backend) {
 }
 
 // actions declares actions, invokes them and resolves their runs
-// (storage.node.sources.magpie_sources_actions_methods).
+// (storage.node.sources.rookery_sources_actions_methods).
 func actions(t *testing.T, b Backend) {
 	c := ctx(t)
 	s := b.Storage
@@ -288,14 +288,14 @@ func actions(t *testing.T, b Backend) {
 }
 
 // events appends to and reads a timeline
-// (storage.node.sources.magpie_sources_timeline_methods).
+// (storage.node.sources.rookery_sources_timeline_methods).
 func events(t *testing.T, b Backend) {
 	c := ctx(t)
 	s := b.Storage
 	r := repo(t, s, "alpha", "/srv/a")
 	target := sources.Target{Repository: r.ID, Kind: sources.TargetRepository}
 	_, err := s.AppendEvent(c, sources.Event{Target: target, Kind: "rookery.hidden", Namespace: "ci", Summary: "x"})
-	is(t, err, api.ErrInvalid, "an event of Magpie's own kinds")
+	is(t, err, api.ErrInvalid, "an event of the platform's own kinds")
 	_, err = s.AppendEvent(c, sources.Event{Target: target, Kind: "Bad Kind", Namespace: "ci", Summary: "x"})
 	is(t, err, api.ErrInvalid, "a bad kind")
 	var first sources.Event
@@ -360,7 +360,7 @@ func changes2(t *testing.T, s sources.Storage, q sources.ChangeQuery) ([]sources
 }
 
 // changes proposes change requests, updates them, comments on and
-// reviews them (storage.node.sources.magpie_sources_changes_methods).
+// reviews them (storage.node.sources.rookery_sources_changes_methods).
 func changes(t *testing.T, b Backend) {
 	c := ctx(t)
 	s := b.Storage

@@ -9,7 +9,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/settings"
 )
 
-// Clients keep their own values under client.: opaque JSON that Magpie
+// Clients keep their own values under client.: opaque JSON that the platform
 // declares nothing for, at user, space and member scope.
 func TestClientValues(t *testing.T) {
 	s, _, ctx := open(t)
@@ -19,7 +19,7 @@ func TestClientValues(t *testing.T) {
 	adaIn := settings.At{Scope: settings.ScopeMember, Principal: "user:ada", Space: space}
 	shared := settings.At{Scope: settings.ScopeSpace, Space: space}
 	get := func(t settings.Target) settings.Resolved {
-		r, err := s.Get(ctx, "magpie", key, t)
+		r, err := s.Get(ctx, "rookery", key, t)
 		if err != nil {
 			panic(err)
 		}
@@ -33,7 +33,7 @@ func TestClientValues(t *testing.T) {
 		at settings.At
 		v  any
 	}{{ada, pinned}, {shared, []any{"board"}}, {adaIn, "folded"}} {
-		if err := s.Set(ctx, "magpie", key, step.at, step.v, false, "user:ada"); err != nil {
+		if err := s.Set(ctx, "rookery", key, step.at, step.v, false, "user:ada"); err != nil {
 			t.Fatalf("%s: %v", step.at.Scope, err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestClientValues(t *testing.T) {
 	if !found {
 		t.Fatal("no shared layer")
 	}
-	if ok, err := s.Reset(ctx, "magpie", key, adaIn); err != nil || !ok {
+	if ok, err := s.Reset(ctx, "rookery", key, adaIn); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	if r := get(adaThere); r.From != settings.ScopeUser {
@@ -78,15 +78,15 @@ func TestClientValues(t *testing.T) {
 		{"a space in a name", "client.atlas.my home", ada, true},
 		{"too long", "client.atlas." + strings.Repeat("k", 200), ada, true},
 	} {
-		if err := s.Set(ctx, "magpie", bad.key, bad.at, bad.v, false, "user:ada"); !errors.Is(err, api.ErrInvalid) {
+		if err := s.Set(ctx, "rookery", bad.key, bad.at, bad.v, false, "user:ada"); !errors.Is(err, api.ErrInvalid) {
 			t.Errorf("%s: %v", bad.what, err)
 		}
 	}
 	// Nothing declares them, and they aren't listed.
-	if err := s.Declare(ctx, "magpie", []settings.Declaration{{Key: "client.atlas.x", Title: "X", Type: "json"}}); err == nil {
+	if err := s.Declare(ctx, "rookery", []settings.Declaration{{Key: "client.atlas.x", Title: "X", Type: "json"}}); err == nil {
 		t.Error("a client's key was declared")
 	}
-	rs, err := s.List(ctx, "magpie", settings.Target{Principal: "user:ada"})
+	rs, err := s.List(ctx, "rookery", settings.Target{Principal: "user:ada"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,9 +95,9 @@ func TestClientValues(t *testing.T) {
 			t.Fatalf("listed: %s", r.Declaration.Key)
 		}
 	}
-	for _, d := range settings.Magpie {
+	for _, d := range settings.Platform {
 		if strings.HasPrefix(d.Key, settings.ClientPrefix) {
-			t.Fatalf("Magpie declares %s", d.Key)
+			t.Fatalf("the platform declares %s", d.Key)
 		}
 	}
 }

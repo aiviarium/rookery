@@ -27,7 +27,7 @@ import (
 //	state(doc) -> bytes                  the live state
 //	restore(Restore) -> uint             makes a state the content again, as an edit
 //	close(doc) -> unit                   drops the live replica, as when the document is deleted
-const ReplicaName = "magpie.replica.documents"
+const ReplicaName = "magpie.replica.documents" // as the replica's bundle names it, until it goes
 
 // ErrNoReplica means the replica is not there to serve live documents.
 var ErrNoReplica = errors.New("the live documents' replica is not running")

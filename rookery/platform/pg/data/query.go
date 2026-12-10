@@ -94,7 +94,7 @@ func (c *Collection) rowOf(vs []any) (data.Row, error) {
 
 // prepare finds the collection of a query and who reads it.
 func (d *Data) prepare(ctx context.Context, a api.Actor, ref data.Ref) (*Collection, who, error) {
-	if err := data.ValidApp(ref.Namespace); err != nil && ref.Namespace != data.Magpie {
+	if err := data.ValidApp(ref.Namespace); err != nil && ref.Namespace != data.Own {
 		return nil, who{}, err
 	}
 	c, err := d.Collection(ctx, ref.Namespace, ref.Name)
@@ -630,7 +630,7 @@ func (d *Data) History(ctx context.Context, a api.Actor, ref data.Ref, id [16]by
 		}
 		before = n
 	}
-	rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, `SELECT id, rev, at, principal, changes::text FROM magpie.history
+	rows, err := dbtx.On(ctx, d.o.Pool).Query(ctx, `SELECT id, rev, at, principal, changes::text FROM rookery.history
 		WHERE app = $1 AND collection = $2 AND row_id = $3 AND id < $4 ORDER BY id DESC LIMIT $5`,
 		c.App, c.Def.Name, id, before, limit+1)
 	if err != nil {

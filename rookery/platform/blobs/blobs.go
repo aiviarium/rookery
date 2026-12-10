@@ -1,6 +1,6 @@
 // Package blobs keeps files by id and SHA-256. A byte store keeps the
 // bytes, named by their hash (ab/abcd…), so two blobs with the same bytes
-// share one object and a read is a ranged read; a row in magpie.blobs says
+// share one object and a read is a ranged read; a row in rookery.blobs says
 // what each blob is and whose. Postgres would hold the bytes too, but every
 // read and write of a large blob would then go through the database's
 // memory and its WAL.

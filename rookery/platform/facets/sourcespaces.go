@@ -14,10 +14,10 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/sources"
 )
 
-// The Spaces service of magpie.sources: what a space works from. View on
+// The Spaces service of rookery.sources: what a space works from. View on
 // the space reads the list and use changes it. Each source keeps its own
 // access: a repository's, an entity's for a document. A folder is at a
-// facet Magpie never calls: the hub checks the caller's access when the
+// facet the platform never calls: the hub checks the caller's access when the
 // client calls it, so whoever views the space sees the folder. Of a
 // source the caller can't reach, the list shows only its kind and the
 // label a member gave it: no title, path or reference, which would tell

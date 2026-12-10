@@ -8,7 +8,7 @@ import "testing"
 
 func TestKeyOf(t *testing.T) {
 	for name, want := range map[string]string{
-		"Magpie": "MAGP", "Magpie Web Console": "MWC", "A": "AX", "42": "S42", "": "SX",
+		"Kestrel": "KEST", "Kestrel Web Console": "KWC", "A": "AX", "42": "S42", "": "SX",
 		"ox": "OX", "Über Planung": "BP", "one two three four five": "OTTF",
 	} {
 		if got := KeyOf(name); got != want {

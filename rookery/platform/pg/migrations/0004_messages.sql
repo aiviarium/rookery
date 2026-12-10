@@ -4,11 +4,11 @@
 
 DO $$
 BEGIN
-  IF to_regclass('magpie.conversations') IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM magpie.conversations)
-     AND NOT EXISTS (SELECT 1 FROM magpie.messages) THEN
-    DROP TABLE magpie.message_changes, magpie.message_reactions, magpie.message_reads,
-      magpie.messages, magpie.conversation_members, magpie.conversations;
-    DROP SEQUENCE IF EXISTS magpie.message_change_seq;
+  IF to_regclass('rookery.conversations') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM rookery.conversations)
+     AND NOT EXISTS (SELECT 1 FROM rookery.messages) THEN
+    DROP TABLE rookery.message_changes, rookery.message_reactions, rookery.message_reads,
+      rookery.messages, rookery.conversation_members, rookery.conversations;
+    DROP SEQUENCE IF EXISTS rookery.message_change_seq;
   END IF;
 END $$;

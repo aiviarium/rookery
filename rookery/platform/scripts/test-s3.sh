@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Magpie's byte stores on S3, against Garage in a throwaway container on a
+# The platform's byte stores on S3, against Garage in a throwaway container on a
 # free port. Needs Docker; says so and skips without it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if ! { command -v docker >/dev/null && docker info >/dev/null 2>&1; }; then echo "skip: magpie on S3 needs Docker"; exit 0; fi
-name="magpie-test-s3-$$"
+if ! { command -v docker >/dev/null && docker info >/dev/null 2>&1; }; then echo "skip: rookery on S3 needs Docker"; exit 0; fi
+name="rookery-test-s3-$$"
 dir=$(mktemp -d)
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
 cat > "$dir/garage.toml" <<TOML
@@ -29,13 +29,13 @@ g() { docker exec "$name" /garage "$@"; }
 g status >/dev/null
 g layout assign -z dc1 -c 1G "$(g status | awk '$1 ~ /^[0-9a-f]{16}$/ {print $1; exit}')" >/dev/null
 g layout apply --version 1 >/dev/null
-g key create magpie-test >/dev/null
-g bucket create magpie-test >/dev/null
-g bucket allow --read --write --owner magpie-test --key magpie-test >/dev/null
-info=$(g key info --show-secret magpie-test)
+g key create rookery-test >/dev/null
+g bucket create rookery-test >/dev/null
+g bucket allow --read --write --owner rookery-test --key rookery-test >/dev/null
+info=$(g key info --show-secret rookery-test)
 port=$(docker port "$name" 3900/tcp | head -n1 | sed 's/.*://')
-export MAGPIE_TEST_S3_ENDPOINT="localhost:$port" MAGPIE_TEST_S3_REGION=garage MAGPIE_TEST_S3_BUCKET=magpie-test
-MAGPIE_TEST_S3_ACCESS_KEY=$(printf '%s\n' "$info" | sed -n 's/^Key ID:[[:space:]]*//p')
-MAGPIE_TEST_S3_SECRET_KEY=$(printf '%s\n' "$info" | sed -n 's/^Secret key:[[:space:]]*//p')
-export MAGPIE_TEST_S3_ACCESS_KEY MAGPIE_TEST_S3_SECRET_KEY
+export ROOKERY_TEST_S3_ENDPOINT="localhost:$port" ROOKERY_TEST_S3_REGION=garage ROOKERY_TEST_S3_BUCKET=rookery-test
+ROOKERY_TEST_S3_ACCESS_KEY=$(printf '%s\n' "$info" | sed -n 's/^Key ID:[[:space:]]*//p')
+ROOKERY_TEST_S3_SECRET_KEY=$(printf '%s\n' "$info" | sed -n 's/^Secret key:[[:space:]]*//p')
+export ROOKERY_TEST_S3_ACCESS_KEY ROOKERY_TEST_S3_SECRET_KEY
 go test -race ./blobs/bytestore/...

@@ -21,7 +21,7 @@ var (
 	updatesRef   = Ref("updates")
 )
 
-// actor is Magpie's own work. The collections are admin, which a trusted
+// actor is the platform's own work. The collections are admin, which a trusted
 // actor may write; the facet checks who may do what.
 var actor = api.System
 

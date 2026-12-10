@@ -106,7 +106,7 @@ const (
 )
 
 // TellReview is the kind of notification someone asked to review gets.
-const TellReview = "magpie.sources.review"
+const TellReview = "rookery.sources.review"
 
 // Reviewer is someone asked to review a change request, or who did.
 type Reviewer struct {
@@ -116,7 +116,7 @@ type Reviewer struct {
 	At        *time.Time
 }
 
-// External is where a change request lives outside Magpie.
+// External is where a change request lives outside the platform.
 type External struct {
 	System, ID, URL string
 }
@@ -157,7 +157,7 @@ type NewChange struct {
 	// the same place is updated instead of a new one made.
 	External *External
 	By       string
-	// Namespace is whose events these are: "" for Magpie's own.
+	// Namespace is whose events these are: "" for the platform's own.
 	Namespace string
 }
 
@@ -224,7 +224,7 @@ type Target struct {
 type Event struct {
 	Seq    int64
 	Target Target
-	// Kind is what happened, such as magpie.change.opened.
+	// Kind is what happened, such as rookery.change.opened.
 	Kind      string
 	Namespace string
 	Actor     string
@@ -317,7 +317,7 @@ const (
 )
 
 // Source is something a space works from: a repository, a folder at a
-// facet that serves files, or a document, which is any entity. Magpie
+// facet that serves files, or a document, which is any entity. The platform
 // never resolves a folder's facet: a client calls it.
 type Source struct {
 	ID    [16]byte

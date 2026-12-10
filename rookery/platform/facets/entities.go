@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/entities"
 )
 
-// magpie.entities: entities of the schemes a caller declares (its
+// rookery.entities: entities of the schemes a caller declares (its
 // namespace, and namespace.*), visible as Access says: through their
 // parent, or their space unless private, and to their owner, the person
 // who registered them. A node always sees its own namespace's.

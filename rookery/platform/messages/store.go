@@ -26,7 +26,7 @@ var (
 	changesRef       = Ref("changes")
 )
 
-// actor is Magpie's own work. It is trusted, which the collections' admin
+// actor is the platform's own work. It is trusted, which the collections' admin
 // access needs; the app's own Level rule decides who may see what.
 var actor = api.System
 

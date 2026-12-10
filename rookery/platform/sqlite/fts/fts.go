@@ -1,4 +1,4 @@
-// Package fts translates the websearch-shaped text Magpie takes for search
+// Package fts translates the websearch-shaped text the platform takes for search
 // into an FTS5 MATCH query (storage.collections.reads.search).
 package fts
 

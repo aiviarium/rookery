@@ -100,7 +100,7 @@ type Actor struct {
 	// forwards with the call, such as group:admin.
 	Groups []string
 	// Local is set for the local socket: break-glass, root or the
-	// magpie account, holding every level.
+	// rookery account, holding every level.
 	Local bool
 	// Plugin is set when a plugin's host half makes the call through the
 	// extension host: the plugin's id. Principal is then the person the
@@ -116,12 +116,12 @@ type Actor struct {
 // ForPlugin reports whether a plugin's host half acts.
 func (a Actor) ForPlugin() bool { return a.Plugin != "" }
 
-// System is the actor of Magpie's own work, such as its jobs. It holds
+// System is the actor of the platform's own work, such as its jobs. It holds
 // every level.
 var System = Actor{Principal: "node:rookery"}
 
 // Trusted reports whether the actor holds every level whatever the
-// grants say: the local socket and Magpie itself.
+// grants say: the local socket and the platform itself.
 func (a Actor) Trusted() bool {
 	return a.Plugin == "" && (a.Local || a.Principal == System.Principal)
 }
@@ -505,7 +505,7 @@ type NotifyPreference struct {
 // Notify is an inbox per person, by principal.
 type Notify interface {
 	// Send puts a notification in a person's inbox; nil when they muted
-	// its kind. ErrNotFound for a person Magpie does not know.
+	// its kind. ErrNotFound for a person the platform does not know.
 	Send(ctx context.Context, n Notification) (*Notification, error)
 	List(ctx context.Context, person string, q NotifyQuery) (NotificationPage, error)
 	// MarkRead marks some notifications read, or all with no ids, and
@@ -586,16 +586,16 @@ type Storage interface {
 
 // ---- secrets
 
-// MagpieNamespace holds Magpie's own secrets and stored values. The
-// magpie.secrets facet refuses it to every caller: Magpie's code reaches
-// its secrets through Secrets alone.
-const MagpieNamespace = "magpie"
+// Namespace holds Rookery's own secrets and stored values, the
+// platform's among them. rookery.secrets refuses it to every caller but
+// Rookery itself, whose code reaches them through Secrets.
+const Namespace = "rookery"
 
 // MaxSecret is the largest secret.
 const MaxSecret = 64 << 10
 
-// SecretKey names a secret: its namespace (an app's id, or magpie for
-// Magpie's own), its name, and its owner: "" for the namespace's own
+// SecretKey names a secret: its namespace (an app's id, or rookery for
+// The platform's own), its name, and its owner: "" for the namespace's own
 // secret, a person's principal for theirs.
 type SecretKey struct {
 	Namespace string
@@ -621,7 +621,7 @@ type SecretQuery struct {
 	Owners []string
 }
 
-// Secrets are values sealed at rest under a key Magpie holds outside the
+// Secrets are values sealed at rest under a key the platform holds outside the
 // database (AES-256-GCM, naming the key by its id). Values come back only
 // from Get; List names them. Who may reach which is the caller's to decide.
 type Secrets interface {
@@ -764,7 +764,7 @@ type Audit interface {
 
 // ---- users
 
-// User is a person, or a service account, as Magpie knows them.
+// User is a person, or a service account, as the platform knows them.
 type User struct {
 	ID        [16]byte
 	Principal string
@@ -828,7 +828,7 @@ type Group struct {
 // installation.
 const AdminsGroup = "admins"
 
-// IsAdmin is the one rule for who administers Magpie: a person in the
+// IsAdmin is the one rule for who administers the platform: a person in the
 // identity provider's admin group (AdminGroup), or in the built-in admins group, which
 // serves installations without one and the first person seen.
 func IsAdmin(ctx context.Context, users Users, a Actor) (bool, error) {
@@ -892,7 +892,7 @@ type UserPage struct {
 	Next  string
 }
 
-// Users are the people who call Magpie, and its groups.
+// Users are the people who call the platform, and its groups.
 type Users interface {
 	// Seen records a call from a person: it makes their row on the first
 	// one and keeps when they were last seen. While admins has no member,

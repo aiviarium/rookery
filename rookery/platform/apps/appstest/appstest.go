@@ -24,8 +24,8 @@ type Backing func(t *testing.T) (open func() apps.Storage)
 func Run(t *testing.T, backing Backing) {
 	t.Run("apps.declare_as_a_whole", func(t *testing.T) { t.Parallel(); put(t, backing(t)()) })
 	t.Run("apps.declare_as_a_whole (again)", func(t *testing.T) { t.Parallel(); putReplaces(t, backing(t)()) })
-	t.Run("apps.magpie_apps_apps_methods", func(t *testing.T) { t.Parallel(); get(t, backing(t)()) })
-	t.Run("apps.magpie_apps_apps_methods (list)", func(t *testing.T) { t.Parallel(); list(t, backing(t)()) })
+	t.Run("apps.rookery_apps_apps_methods", func(t *testing.T) { t.Parallel(); get(t, backing(t)()) })
+	t.Run("apps.rookery_apps_apps_methods (list)", func(t *testing.T) { t.Parallel(); list(t, backing(t)()) })
 	t.Run("apps.remove_keeps_rows", func(t *testing.T) { t.Parallel(); remove(t, backing(t)()) })
 	t.Run("storage.conformance.restart_checks", func(t *testing.T) { t.Parallel(); restart(t, backing(t)) })
 }

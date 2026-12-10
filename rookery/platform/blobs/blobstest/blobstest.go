@@ -22,12 +22,12 @@ type Backing func(t *testing.T) (open func() blobs.Storage)
 
 // Run runs every check of the blob metadata's Storage.
 func Run(t *testing.T, backing Backing) {
-	t.Run("storage.blobs.magpie_blobs_blobs_methods", func(t *testing.T) { t.Parallel(); insert(t, backing(t)()) })
+	t.Run("storage.blobs.rookery_blobs_blobs_methods", func(t *testing.T) { t.Parallel(); insert(t, backing(t)()) })
 	t.Run("storage.blobs.bytes_before_record", func(t *testing.T) { t.Parallel(); bytesBeforeRecord(t, backing(t)()) })
 	t.Run("storage.blobs.blob_reads_checked", func(t *testing.T) { t.Parallel(); get(t, backing(t)()) })
 	t.Run("storage.blobs.delete_last_bytes", func(t *testing.T) { t.Parallel(); deleteLastBytes(t, backing(t)()) })
 	t.Run("storage.blobs.bytes_shared", func(t *testing.T) { t.Parallel(); withSHA256(t, backing(t)()) })
-	t.Run("storage.blobs.magpie_blobs_blobs_methods (list)", func(t *testing.T) { t.Parallel(); list(t, backing(t)()) })
+	t.Run("storage.blobs.rookery_blobs_blobs_methods (list)", func(t *testing.T) { t.Parallel(); list(t, backing(t)()) })
 	t.Run("storage.conformance.restart_checks", func(t *testing.T) { t.Parallel(); restart(t, backing(t)) })
 }
 

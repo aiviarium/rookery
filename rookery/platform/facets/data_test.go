@@ -38,7 +38,7 @@ const (
 	boardMo = mo
 )
 
-// newDataEnv serves magpie.data and magpie.spaces over a store, with
+// newDataEnv serves rookery.data and rookery.spaces over a store, with
 // the board app installed. ada is the administrator, mo a person.
 func newDataEnv(t *testing.T) (*env, data.Storage) {
 	t.Helper()
@@ -162,7 +162,7 @@ func TestDataFacet(t *testing.T) {
 		t.Fatalf("mo's spaces %v", l)
 	}
 	kinds := e.must(mo, "rookery.spaces", "Spaces.kinds", nil).([]any)
-	// The board app's board, then Magpie's own project and team.
+	// The board app's board, then the platform's own project and team.
 	if len(kinds) != 3 || e.fields("rookery.spaces", "SpaceKind", kinds[0])["kind"] != "board" ||
 		e.fields("rookery.spaces", "SpaceKind", kinds[1])["kind"] != "project" {
 		t.Fatalf("kinds %v", kinds)

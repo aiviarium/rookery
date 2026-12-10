@@ -29,14 +29,14 @@ func TestMove(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO magpie.documents (id, parent, title, rank, created_by, updated_by, snapshot, snapshot_seq)
+		{`INSERT INTO rookery.documents (id, parent, title, rank, created_by, updated_by, snapshot, snapshot_seq)
 		  VALUES ($1, $3, 'A', 'B', 'user:ann', 'user:ann', 'sA', 1),
 		         ($2, $3, 'B', 'C', 'user:ann', 'user:ann', 'sB', 3)`, []any{a, b, parent}},
-		{`INSERT INTO magpie.documents (id, parent, title, rank, created_by, updated_by, snapshot, snapshot_seq)
+		{`INSERT INTO rookery.documents (id, parent, title, rank, created_by, updated_by, snapshot, snapshot_seq)
 		  VALUES ($1, 'space://ffffffffffffffffffffffffffffffff', 'C', 'B', 'user:kit', 'user:kit', NULL, 0)`, []any{c}},
-		{`INSERT INTO magpie.document_updates (document_id, seq, data, actor)
+		{`INSERT INTO rookery.document_updates (document_id, seq, data, actor)
 		  VALUES ($1, 1, 'u1', 'user:ann'), ($1, 2, 'u2', 'user:ann'), ($2, 3, 'u3', 'user:ann')`, []any{a, b}},
-		{`INSERT INTO magpie.document_versions (id, document_id, kind, name, data, created_by)
+		{`INSERT INTO rookery.document_versions (id, document_id, kind, name, data, created_by)
 		  VALUES ($1, $2, 'named', 'v1', 'vs', 'user:ann')`, []any{ids.New(), a}},
 	} {
 		if _, err := st.Pool().Exec(ctx, q.sql, q.args...); err != nil {
@@ -102,7 +102,7 @@ func TestMove(t *testing.T) {
 		t.Fatalf("%d versions, %v", versions, err)
 	}
 	var gone bool
-	if err := st.Pool().QueryRow(ctx, `SELECT to_regclass('magpie.documents') IS NULL`).Scan(&gone); err != nil || !gone {
+	if err := st.Pool().QueryRow(ctx, `SELECT to_regclass('rookery.documents') IS NULL`).Scan(&gone); err != nil || !gone {
 		t.Fatalf("old tables: %v %v", gone, err)
 	}
 }

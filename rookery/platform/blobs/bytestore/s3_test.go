@@ -20,24 +20,24 @@ import (
 func s3Options(t *testing.T) bytestore.S3Options {
 	t.Helper()
 	pathStyle := true
-	if v := os.Getenv("MAGPIE_TEST_S3_PATH_STYLE"); v != "" {
+	if v := os.Getenv("ROOKERY_TEST_S3_PATH_STYLE"); v != "" {
 		pathStyle = v == "1" || v == "true"
 	}
 	o := bytestore.S3Options{
-		Endpoint:  os.Getenv("MAGPIE_TEST_S3_ENDPOINT"),
-		Bucket:    os.Getenv("MAGPIE_TEST_S3_BUCKET"),
-		Region:    os.Getenv("MAGPIE_TEST_S3_REGION"),
-		AccessKey: os.Getenv("MAGPIE_TEST_S3_ACCESS_KEY"),
-		SecretKey: os.Getenv("MAGPIE_TEST_S3_SECRET_KEY"),
+		Endpoint:  os.Getenv("ROOKERY_TEST_S3_ENDPOINT"),
+		Bucket:    os.Getenv("ROOKERY_TEST_S3_BUCKET"),
+		Region:    os.Getenv("ROOKERY_TEST_S3_REGION"),
+		AccessKey: os.Getenv("ROOKERY_TEST_S3_ACCESS_KEY"),
+		SecretKey: os.Getenv("ROOKERY_TEST_S3_SECRET_KEY"),
 		// The test stores run locally over HTTP with path-style addressing.
 		Insecure:  true,
 		PathStyle: pathStyle,
 	}
 	if o.Endpoint == "" {
-		t.Skip("MAGPIE_TEST_S3_ENDPOINT is not set")
+		t.Skip("ROOKERY_TEST_S3_ENDPOINT is not set")
 	}
 	if o.Bucket == "" {
-		o.Bucket = "magpie-test"
+		o.Bucket = "rookery-test"
 	}
 	return o
 }
@@ -81,7 +81,7 @@ func ensureBucket(t *testing.T, c *minio.Client, o bytestore.S3Options) {
 func randomPrefix() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
-	return "magpie-test-" + hex.EncodeToString(b[:])
+	return "rookery-test-" + hex.EncodeToString(b[:])
 }
 
 func TestS3(t *testing.T) {

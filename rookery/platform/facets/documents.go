@@ -23,7 +23,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
 )
 
-// magpie.documents: a document is attached to an entity and inherits its
+// rookery.documents: a document is attached to an entity and inherits its
 // grants. View reads and syncs it read-only, use edits it, renames it and
 // saves or restores versions, manage deletes it. Making one needs use on
 // the entity, except for an app's node attaching it to an entity of its

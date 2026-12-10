@@ -213,7 +213,7 @@ func (s *Issues) Comments(ctx context.Context, issue [16]byte) ([]Comment, error
 }
 
 // people are the principals of the people user:// URIs name, leaving out
-// those Magpie doesn't know or who are disabled.
+// those the platform doesn't know or who are disabled.
 func (s *Issues) people(ctx context.Context, uris []string) []string {
 	var out []string
 	for _, u := range uris {

@@ -98,7 +98,7 @@ func (s *Sources) Register(ctx context.Context, n sources.NewRepository) (source
 	}
 	if n.Space != nil {
 		var one int
-		err := s.q(ctx).QueryRow(ctx, "SELECT 1 FROM magpie.spaces WHERE id = $1", *n.Space).Scan(&one)
+		err := s.q(ctx).QueryRow(ctx, "SELECT 1 FROM rookery.spaces WHERE id = $1", *n.Space).Scan(&one)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return sources.Repository{}, fmt.Errorf("no such space: %w", api.ErrNotFound)
 		}
@@ -117,7 +117,7 @@ func (s *Sources) Register(ctx context.Context, n sources.NewRepository) (source
 	if err != nil {
 		return sources.Repository{}, err
 	}
-	if _, err := s.q(ctx).Exec(ctx, `INSERT INTO magpie.repositories (id, name, space_id, provider, locator, description, created_by)
+	if _, err := s.q(ctx).Exec(ctx, `INSERT INTO rookery.repositories (id, name, space_id, provider, locator, description, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, name, n.Space, n.Provider, locator, desc, n.By); err != nil {
 		_ = acc.Forget(context.WithoutCancel(ctx), uri)
 		if isUnique(err) {
@@ -143,7 +143,7 @@ func (s *Sources) Register(ctx context.Context, n sources.NewRepository) (source
 
 // Repository is a registered repository.
 func (s *Sources) Repository(ctx context.Context, id [16]byte) (sources.Repository, error) {
-	return scanRepo(s.q(ctx).QueryRow(ctx, "SELECT "+repoColumns+" FROM magpie.repositories WHERE id = $1", id))
+	return scanRepo(s.q(ctx).QueryRow(ctx, "SELECT "+repoColumns+" FROM rookery.repositories WHERE id = $1", id))
 }
 
 // Repositories are the registered repositories, by name: those of spaces,
@@ -152,7 +152,7 @@ func (s *Sources) Repositories(ctx context.Context, spaces [][16]byte) ([]source
 	if spaces == nil {
 		spaces = [][16]byte{}
 	}
-	rows, err := s.q(ctx).Query(ctx, "SELECT "+repoColumns+` FROM magpie.repositories
+	rows, err := s.q(ctx).Query(ctx, "SELECT "+repoColumns+` FROM rookery.repositories
 		WHERE cardinality($1::uuid[]) = 0 OR space_id = ANY ($1) ORDER BY lower(name), id LIMIT $2`, spaces, sources.MaxRepoListing)
 	if err != nil {
 		return nil, err
@@ -190,7 +190,7 @@ func (s *Sources) UpdateRepository(ctx context.Context, id [16]byte, ch sources.
 			return r, err
 		}
 	}
-	if _, err := s.q(ctx).Exec(ctx, "UPDATE magpie.repositories SET name = $2, description = $3, locator = $4 WHERE id = $1",
+	if _, err := s.q(ctx).Exec(ctx, "UPDATE rookery.repositories SET name = $2, description = $3, locator = $4 WHERE id = $1",
 		id, r.Name, r.Description, r.Locator); err != nil {
 		if isUnique(err) {
 			return r, fmt.Errorf("%s already holds a registered repository at %q: %w", r.Provider, r.Locator, api.ErrExists)
@@ -203,7 +203,7 @@ func (s *Sources) UpdateRepository(ctx context.Context, id [16]byte, ch sources.
 
 // RemoveRepository forgets a repository with everything kept about it.
 func (s *Sources) RemoveRepository(ctx context.Context, id [16]byte) error {
-	rows, err := s.q(ctx).Query(ctx, "SELECT id FROM magpie.change_requests WHERE repository = $1", id)
+	rows, err := s.q(ctx).Query(ctx, "SELECT id FROM rookery.change_requests WHERE repository = $1", id)
 	if err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func (s *Sources) RemoveRepository(ctx context.Context, id [16]byte) error {
 	if err != nil {
 		return err
 	}
-	tag, err := s.q(ctx).Exec(ctx, "DELETE FROM magpie.repositories WHERE id = $1", id)
+	tag, err := s.q(ctx).Exec(ctx, "DELETE FROM rookery.repositories WHERE id = $1", id)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

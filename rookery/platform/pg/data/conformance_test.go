@@ -26,7 +26,7 @@ func TestConformance(t *testing.T) {
 			}
 			return datatest.Backend{Storage: d, Platform: st, Signals: st,
 				TrimFeed: func(ctx context.Context, through uint64) error {
-					_, err := st.Pool().Exec(ctx, "UPDATE magpie.change_counter SET trimmed_through = $1", through)
+					_, err := st.Pool().Exec(ctx, "UPDATE rookery.change_counter SET trimmed_through = $1", through)
 					return err
 				},
 				Seed:        seed(st.Pool()),

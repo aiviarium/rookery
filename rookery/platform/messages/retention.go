@@ -11,16 +11,16 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/settings"
 )
 
-// RetentionKey is the setting, in namespace magpie, of how many days
+// RetentionKey is the setting, in namespace rookery, of how many days
 // messages are kept.
-const RetentionKey = "magpie.messages.retention"
+const RetentionKey = "rookery.messages.retention"
 
 var zero = 0.0
 
 // Setting declares RetentionKey, at global and space scope: a channel
 // takes its space's value, and direct and group conversations the
 // installation's.
-var Setting = settings.Declaration{Namespace: "magpie", Key: RetentionKey, Title: "Message retention", Type: "integer",
+var Setting = settings.Declaration{Namespace: "rookery", Key: RetentionKey, Title: "Message retention", Type: "integer",
 	Category: "Messages", Scopes: []settings.Scope{settings.ScopeGlobal, settings.ScopeSpace}, Default: int64(0), Minimum: &zero,
 	Description: "How many days a message is kept after it is posted; 0 keeps messages. A channel takes its space's value, and direct and group conversations the installation's. A thread goes with its first message."}
 
@@ -30,7 +30,7 @@ func (m *Messages) Retention(ctx context.Context, space *[16]byte) (int, error) 
 	if m.o.Settings == nil {
 		return 0, nil
 	}
-	r, err := m.o.Settings.Get(ctx, "magpie", RetentionKey, settings.Target{Space: space})
+	r, err := m.o.Settings.Get(ctx, "rookery", RetentionKey, settings.Target{Space: space})
 	if err != nil {
 		return 0, err
 	}
