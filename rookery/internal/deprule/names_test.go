@@ -17,7 +17,7 @@ import (
 // names Magpie.
 //
 // The check reads the files git tracks in the folders Rookery ships (shipped
-// below), except the ones in skipped and unrenamed, and fails on a line that
+// below), except the ones in skipped and allowed, and fails on a line that
 // names Magpie, in words (Magpie, magpie.data) or in camel case (MagpieAPI).
 // Words that merely contain the letters, such as magpieces, don't match.
 var names = []*regexp.Regexp{
@@ -27,17 +27,7 @@ var names = []*regexp.Regexp{
 
 // shipped are the paths of Rookery's own files: the program and its parts,
 // the interfaces, the installers, and Rookery's spec and guide.
-var shipped = []string{"rookery/", "api/", "recipes/", "docker/", "spec/rookery/", "docs/rookery/", "install.sh", "install.ps1"}
-
-// unrenamed are the paths that still say the old name, each with its
-// reason. The list only shrinks.
-var unrenamed = map[string]string{
-	"rookery/platform/packages/": "the client packages, which go with the web build",
-	"rookery/platform/replica/":  "the live documents' replica, which goes with the web build",
-	// The facet names the replica's bundle calls, until it goes.
-	"rookery/platform/documents/table.go":   "the replica's bundle calls the table facet by this name",
-	"rookery/platform/documents/replica.go": "the replica's bundle publishes its facet by this name",
-}
+var shipped = []string{"rookery/", "recipes/", "docker/", "spec/rookery/", "docs/rookery/", "install.sh", "install.ps1"}
 
 // skipped are the paths the check does not read, each with its reason.
 var skipped = []struct {
@@ -82,11 +72,6 @@ files:
 		}
 		if _, ok := allowed[rel]; ok {
 			continue
-		}
-		for p := range unrenamed {
-			if strings.HasPrefix(rel, p) {
-				continue files
-			}
 		}
 		p := filepath.Join(root, rel)
 		if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {

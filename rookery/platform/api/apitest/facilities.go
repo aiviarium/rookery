@@ -25,8 +25,6 @@ func RunFacilities(t *testing.T, backing FacilitiesBacking) {
 	t.Run("JobsRecover", func(t *testing.T) { t.Parallel(); jobsRecover(t, backing(t)) })
 	t.Run("Waiting", func(t *testing.T) { t.Parallel(); waiting(t, backing(t)()) })
 	t.Run("Leases", func(t *testing.T) { t.Parallel(); leases(t, backing(t)()) })
-	t.Run("Topics", func(t *testing.T) { t.Parallel(); topics(t, backing(t)()) })
-	t.Run("DeadLetters", func(t *testing.T) { t.Parallel(); deadLetters(t, backing(t)()) })
 	t.Run("Events", func(t *testing.T) { t.Parallel(); eventsCheck(t, backing(t)()) })
 	t.Run("Notify", func(t *testing.T) { t.Parallel(); notifyCheck(t, backing(t)()) })
 	t.Run("Storage", func(t *testing.T) { t.Parallel(); storage(t, backing(t)()) })
@@ -346,116 +344,6 @@ func leases(t *testing.T, f api.Facilities) {
 	if n.Fence != 3 {
 		t.Fatalf("after a release: %+v", n)
 	}
-}
-
-func topics(t *testing.T, f api.Facilities) {
-	c := ctx(t)
-	tp := f.Topics()
-	_, _, err := tp.Publish(c, "t", "node:x", nil)
-	is(t, err, api.ErrInvalid, "nothing to publish")
-	first, last, err := tp.Publish(c, "t", "node:x", []api.Value{"one", int64(2)})
-	must(t, err)
-	if last != first+1 {
-		t.Fatalf("seqs %d %d", first, last)
-	}
-	must(t, tp.Subscribe(c, "t", "late", false))
-	must(t, tp.Subscribe(c, "t", "all", true))
-	must(t, tp.Subscribe(c, "t", "all", false)) // exists: unchanged
-	if m, _, err := tp.Next(c, "t", "late"); err != nil || m != nil {
-		t.Fatalf("a new subscription at the end sees old messages: %+v %v", m, err)
-	}
-	_, _, err = tp.Next(c, "t", "nobody")
-	is(t, err, api.ErrNotFound, "a missing subscription")
-	changed := tp.Changed(c, "t")
-	_, three, err := tp.Publish(c, "t", "node:x", []api.Value{"three"})
-	must(t, err)
-	select {
-	case <-changed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("publishing tells no one")
-	}
-	m, _, err := tp.Next(c, "t", "all")
-	must(t, err)
-	if m == nil || m.Seq != first || m.Payload != "one" || m.Attempt != 1 || m.PublishedBy != "node:x" {
-		t.Fatalf("first: %+v", m)
-	}
-	is(t, tp.Ack(c, "t", "all", last), api.ErrNotFound, "acking out of order")
-	must(t, tp.Ack(c, "t", "all", first))
-	m, _, _ = tp.Next(c, "t", "all")
-	if m == nil || m.Seq != last || m.Payload != int64(2) {
-		t.Fatalf("second: %+v", m)
-	}
-	dead, err := tp.Nack(c, "t", "all", last, api.Failure{Code: 14, Message: "busy"}, time.Second) // long enough that the next read comes before it, even on a slow runner
-	must(t, err)
-	if dead {
-		t.Fatal("dead after one nack")
-	}
-	m, retryAt, err := tp.Next(c, "t", "all")
-	must(t, err)
-	if m != nil || retryAt.IsZero() {
-		t.Fatalf("a nacked message comes again at once: %+v", m)
-	}
-	wait(t, "the nacked message comes again", func() bool {
-		m, _, err = tp.Next(c, "t", "all")
-		return err == nil && m != nil
-	})
-	if m.Seq != last || m.Attempt != 2 {
-		t.Fatalf("again: %+v", m)
-	}
-	must(t, tp.Ack(c, "t", "all", last))
-	info, err := tp.Inspect(c, "t")
-	must(t, err)
-	if info.Head != three || len(info.Subscriptions) != 2 || info.Subscriptions[0].Name != "all" || info.Subscriptions[0].Lag != 1 ||
-		info.Subscriptions[1].Lag != 1 || info.Subscriptions[0].Acked != last {
-		t.Fatalf("inspect: %+v", info)
-	}
-	_, err = tp.Inspect(c, "none")
-	is(t, err, api.ErrNotFound, "a missing topic")
-}
-
-func deadLetters(t *testing.T, f api.Facilities) {
-	c := ctx(t)
-	tp := f.Topics()
-	must(t, tp.Subscribe(c, "d", "s", true))
-	first, _, err := tp.Publish(c, "d", "node:x", []api.Value{"poison", "fine"})
-	must(t, err)
-	for i := 1; i <= api.MaxDeliveries; i++ {
-		var m *api.TopicMessage
-		wait(t, "a delivery", func() bool { m, _, err = tp.Next(c, "d", "s"); return err == nil && m != nil })
-		if m.Seq != first || m.Attempt != i {
-			t.Fatalf("delivery %d: %+v", i, m)
-		}
-		dead, err := tp.Nack(c, "d", "s", first, api.Failure{Code: 3, Message: "bad"}, time.Millisecond)
-		must(t, err)
-		if dead != (i == api.MaxDeliveries) {
-			t.Fatalf("dead after %d: %v", i, dead)
-		}
-	}
-	m, _, _ := tp.Next(c, "d", "s")
-	if m == nil || m.Payload != "fine" {
-		t.Fatalf("after the dead letter: %+v", m)
-	}
-	dl, err := tp.DeadLetters(c, api.DeadLetterQuery{Topic: "d"})
-	must(t, err)
-	if len(dl) != 1 || dl[0].Seq != first || dl[0].Payload != "poison" || dl[0].Attempts != api.MaxDeliveries || dl[0].Failure.Message != "bad" {
-		t.Fatalf("dead letters: %+v", dl)
-	}
-	info, _ := tp.Inspect(c, "d")
-	if info.Subscriptions[0].DeadLetters != 1 {
-		t.Fatalf("inspect: %+v", info)
-	}
-	// Retried, it comes before newer messages.
-	must(t, tp.Retry(c, "d", "s", first))
-	m, _, _ = tp.Next(c, "d", "s")
-	if m == nil || m.Seq != first || m.Attempt != api.MaxDeliveries+1 {
-		t.Fatalf("a retried dead letter: %+v", m)
-	}
-	must(t, tp.Ack(c, "d", "s", first))
-	if dl, _ := tp.DeadLetters(c, api.DeadLetterQuery{Topic: "d"}); len(dl) != 0 {
-		t.Fatalf("an acked retry stays dead: %+v", dl)
-	}
-	is(t, tp.Retry(c, "d", "s", first), api.ErrNotFound, "retrying a gone dead letter")
-	must(t, tp.Discard(c, "d", "s", first))
 }
 
 func eventsCheck(t *testing.T, f api.Facilities) {

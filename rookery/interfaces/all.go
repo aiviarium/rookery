@@ -31,7 +31,7 @@ var (
 	Services = define("rookery.services", "1.2.0", "rookery.services on node rookery",
 		"Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.")
 	// Plugins is plugin sources and installed plugins.
-	Plugins = define("rookery.plugins", "2.9.0", "rookery.plugins on node rookery",
+	Plugins = define("rookery.plugins", "2.10.0", "rookery.plugins on node rookery",
 		"Plugin sources pinned by commit, which follow a ref or published releases, take their plugins from a release's archive or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
 		retire(schema.SpaceType, 141, 143).retire(schema.SpaceType, 579, 586).
 		retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 20, 21)
@@ -66,15 +66,9 @@ var (
 	Release = define("rookery.release", "1.0.0", "rookery.release on node rookery",
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.10.0", "rookery.server on node rookery",
+	Server = define("rookery.server", "1.11.0", "rookery.server on node rookery",
 		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release.").
-		retire(schema.SpaceType, 139, 140).retire(schema.SpaceType, 142, 143).retire(schema.SpaceMethod, 13, 13)
-	// Web is the web build the hub serves.
-	Web = define("rookery.web", "1.0.0", "rookery.web on node rookery",
-		"The web build the hub serves in a browser: a source it is fetched from, which an admin checks and accepts, or an upload, kept in versions and switched atomically.")
-	// Console is views for the console.
-	Console = define("rookery.console", "1.1.0", "rookery.console on node rookery",
-		"A sketch: views composed from several facets for the console's pages, one call each.")
+		retire(schema.SpaceType, 139, 140).retire(schema.SpaceType, 142, 143).retire(schema.SpaceType, 593, 593).retire(schema.SpaceMethod, 13, 13)
 	// Local is the local socket's own facet.
 	Local = define("rookery.local", "1.1.0", "rookery.local on rookery serve's local socket",
 		"This rookery serve's own state, on the local socket only, for the CLI on the same machine.")
@@ -84,5 +78,5 @@ var (
 // order of the reference.
 func Rookery() []*Def {
 	return []*Def{Host, Provisioner, Feature, Hosts, Profiles, Provisioners, Machines, Services, Plugins, Access, Vcs, Forges,
-		Catalogue, Packages, Secrets, Accounts, Jobs, Audit, Release, Server, Web, Console, Local}
+		Catalogue, Packages, Secrets, Accounts, Jobs, Audit, Release, Server, Local}
 }

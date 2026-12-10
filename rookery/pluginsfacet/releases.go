@@ -12,7 +12,6 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 // BundleFile is the release file that holds a release source's plugins: a
@@ -161,7 +160,7 @@ func readBundle(ctx context.Context, rs release.Source, tag string, sum []byte) 
 	if err := os.MkdirAll(content, 0o755); err != nil {
 		return nil, err
 	}
-	if _, _, err := webbuild.UnpackAny(archive, content, UploadLimits()); err != nil {
+	if err := unpack(archive, content); err != nil {
 		return nil, fmt.Errorf("%w: %s of release %s: %v", rk.ErrInvalid, BundleFile, tag, err)
 	}
 	return readTree(content)

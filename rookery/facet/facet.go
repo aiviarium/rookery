@@ -7,9 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"log/slog"
-	"net/http"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -23,7 +21,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/upgrade"
-	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 // Deps is what a facet may use. New fields are added as facets need them;
@@ -53,8 +50,7 @@ type Deps struct {
 	// Plugins are the plugins profiles can use, by id: the built-in ones
 	// and those installed from sources. Nil: the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
-	// Runtime evaluates plugins and runs their halves; nil when it is
-	// off.
+	// Runtime evaluates and installs plugins; nil when it is off.
 	Runtime PluginManager
 	// PluginRecords are the installed plugins' records; nil: none can be
 	// installed.
@@ -99,16 +95,9 @@ type Deps struct {
 	// (rookery.accounts); nil under another provider, and the facet
 	// answers unavailable.
 	Identity rk.IdentityProvider
-	// Web keeps the web builds the hub serves (rookery.web); nil: none.
-	Web *webbuild.Store
-	// WebDir is the folder server.json's hub.webDir names, which the hub
-	// serves instead of the builds in Web; "" when it is not set.
-	WebDir string
-	// WebClient fetches web sources (tests); nil: a client of its own.
-	WebClient *http.Client
-	// WebFollow is how the last follow of the web source went after an
-	// upgrade; nil keeps none in memory.
-	WebFollow *WebFollow
+	// PluginSources is the folder uploaded plugin sources live in; "" keeps
+	// none.
+	PluginSources string
 	// AgentsEvery is how often the server checks linked hosts (tests).
 	AgentsEvery time.Duration
 	// RelayStatusFile is where the server's link to its relay writes its
@@ -132,39 +121,6 @@ type Restorer interface {
 	State() (*upgrade.State, error)
 	Lines(from int64) ([]upgrade.Line, int64, error)
 	Withdraw()
-}
-
-// WebFollow is the last time the server took its web build from its web
-// source after an upgrade, kept in memory for rookery.server's status.
-type WebFollow struct {
-	mu   sync.Mutex
-	last *WebFollowResult
-}
-
-// WebFollowResult is how one follow of the web source went.
-type WebFollowResult struct {
-	Digest string
-	By     string
-	At     time.Time
-	Err    string
-}
-
-// Set records a follow.
-func (w *WebFollow) Set(r WebFollowResult) {
-	w.mu.Lock()
-	w.last = &r
-	w.mu.Unlock()
-}
-
-// Last is the last follow, or nil when none ran in this process.
-func (w *WebFollow) Last() *WebFollowResult {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.last == nil {
-		return nil
-	}
-	r := *w.last
-	return &r
 }
 
 // Backup is where the files of a backup of the server are, besides the
@@ -289,7 +245,7 @@ type PluginRecord struct {
 	Source, Commit, Version string
 	// Manifest is plugin.json and Definition the encoded definition.
 	Manifest, Definition []byte
-	// Dir is the folder its halves run from, or "".
+	// Dir is the folder it was installed from, or "".
 	Dir         string
 	Enabled     bool
 	Problem     string
@@ -298,8 +254,8 @@ type PluginRecord struct {
 }
 
 // PluginManager evaluates and migrates plugins in this process, and
-// installs them: their records and their client halves. It is nil when
-// rookery serve leaves plugins off.
+// installs them: their records. It is nil when rookery serve leaves
+// plugins off.
 type PluginManager interface {
 	// Evaluate reads the plugin in dir: its metadata, its definition,
 	// its warnings and its migration steps.
@@ -312,9 +268,6 @@ type PluginManager interface {
 	Install(ctx context.Context, in PluginInstall) error
 	Uninstall(ctx context.Context, id string) error
 	SetEnabled(ctx context.Context, id string, on bool) error
-	// State is a plugin's state in the runtime; ok is false for one it
-	// does not hold.
-	State(ctx context.Context, id string) (st RuntimePlugin, ok bool, err error)
 }
 
 // PluginInstall is a plugin to install as reviewed: its folder, its
@@ -323,14 +276,4 @@ type PluginInstall struct {
 	Dir, Source, Commit string
 	Manifest            *plugindef.Manifest
 	Definition          *plugindef.Definition
-}
-
-// RuntimePlugin is a plugin as the runtime runs it.
-type RuntimePlugin struct {
-	Enabled bool
-	Active  bool
-	Problem string
-	// Facets are those node rookery publishes for it: the one that
-	// carries its client half.
-	Facets []string
 }

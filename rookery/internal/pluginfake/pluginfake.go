@@ -80,7 +80,6 @@ func (p *PluginRecords) Delete(_ context.Context, id string) error {
 type PluginManager struct {
 	mu         sync.Mutex
 	recs       facet.PluginRecords
-	plugins    map[string]*facet.RuntimePlugin
 	commits    map[string]string
 	defs       map[string]*plugindef.Definition
 	generation uint64
@@ -89,7 +88,7 @@ type PluginManager struct {
 
 // NewPluginManager keeps its records in recs.
 func NewPluginManager(recs facet.PluginRecords) *PluginManager {
-	return &PluginManager{recs: recs, plugins: map[string]*facet.RuntimePlugin{}, commits: map[string]string{}, defs: map[string]*plugindef.Definition{}}
+	return &PluginManager{recs: recs, commits: map[string]string{}, defs: map[string]*plugindef.Definition{}}
 }
 
 // Define is what the plugin id evaluates to at a version.
@@ -150,21 +149,11 @@ func (r *PluginManager) Install(ctx context.Context, in facet.PluginInstall) err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.plugins[id] == nil {
-		r.plugins[id] = &facet.RuntimePlugin{Enabled: true}
-	}
-	r.plugins[id].Active = r.plugins[id].Enabled
-	if in.Manifest.Entry.Client != "" {
-		r.plugins[id].Facets = []string{"rookery.p." + id}
-	}
 	r.commits[id] = in.Commit
 	return nil
 }
 
 func (r *PluginManager) Uninstall(ctx context.Context, id string) error {
-	r.mu.Lock()
-	delete(r.plugins, id)
-	r.mu.Unlock()
 	return r.recs.Delete(ctx, id)
 }
 
@@ -174,23 +163,7 @@ func (r *PluginManager) SetEnabled(ctx context.Context, id string, on bool) erro
 		return err
 	}
 	rec.Enabled = on
-	if err := r.recs.Put(ctx, rec); err != nil {
-		return err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.plugins[id].Enabled, r.plugins[id].Active = on, on
-	return nil
-}
-
-func (r *PluginManager) State(_ context.Context, id string) (facet.RuntimePlugin, bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	p, ok := r.plugins[id]
-	if !ok {
-		return facet.RuntimePlugin{}, false, nil
-	}
-	return *p, true, nil
+	return r.recs.Put(ctx, rec)
 }
 
 // Commit is the commit a plugin was last installed at.

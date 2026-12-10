@@ -1094,9 +1094,8 @@ func acrossRules(t *testing.T, backing Backing) {
 		e := setup(t, backing(t))
 		rs, err := e.d.Batch(e.ctx, e.alone, []data.Op{
 			{Insert: &data.Insert{Collection: e.tasksRef, Space: &e.space, Values: api.Values{"title": "one"}}},
-			{Publish: &data.Publish{Topic: "tasks.changed", Payload: map[string]any{"x": int64(1)}}},
 		}, "")
-		if err != nil || rs[0].Row == nil || rs[1].Published == 0 {
+		if err != nil || rs[0].Row == nil {
 			t.Fatalf("the bundle: %+v %v", rs, err)
 		}
 	})

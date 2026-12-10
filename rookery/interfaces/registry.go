@@ -5,8 +5,7 @@
 // canonical document to documents/, which this package embeds.
 //
 // Everything else is generated from the documents: the hashes and test
-// vectors in vectors/, the reference in docs/ and the TypeScript types
-// (go run ./cmd/gen).
+// vectors in vectors/ and the reference in docs/ (go run ./cmd/gen).
 package interfaces
 
 import (

@@ -1,4 +1,4 @@
-// rookery.data 1.0.0, generated from its document by heron's
+// rookery.data 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -24,7 +24,7 @@ rows: service {
   delete(request: Delete): call(Row)
   /// Takes a row out of the trash.
   restore(request: Restore): call(Row)
-  /// Writes, topic messages and jobs in one transaction. A problem's path starts with the op's index.
+  /// Writes and jobs in one transaction. A problem's path starts with the op's index.
   batch(request: Batch): call(List(OpResult))
   /// Imports up to 500 rows in one transaction, reporting the rows that fail by index.
   import_op(request: Import): call(ImportResult)
@@ -324,14 +324,6 @@ Restore: type {
   id: RecordId
 }
 
-/// A message for a durable topic, published only if the transaction commits.
-TopicPublish: type {
-  /// The topic, one the caller owns.
-  topic: String
-  /// The message.
-  payload: Value
-}
-
 /// A job to enqueue only if the transaction commits.
 JobEnqueue: type {
   /// Its kind.
@@ -354,8 +346,6 @@ Op: union {
   delete: Delete
   /// Restore a row.
   restore: Restore
-  /// Publish to a topic.
-  publish: TopicPublish
   /// Enqueue a job.
   enqueue: JobEnqueue
 }
@@ -372,8 +362,6 @@ Batch: type {
 OpResult: union {
   /// The row as it is now.
   row: Row
-  /// The message's position on its topic.
-  published: u64
   /// The job.
   job: JobRef
 }
@@ -584,7 +572,7 @@ FeedEvent: type {
   row?: Row
 }
 
-rookery_data_v1: sparrow.interface("rookery.data", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_data_v1: sparrow.interface("rookery.data", version = "1.1.0", case = camel, doc_key = "doc") {
   service(rows, id = 0, name = "Rows") {
     find = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "not_found"])
@@ -691,11 +679,16 @@ rookery_data_v1: sparrow.interface("rookery.data", version = "1.0.0", case = cam
   Upsert = struct(147)
   Delete = struct(148)
   Restore = struct(149)
-  TopicPublish = struct(150)
   JobEnqueue = struct(151)
-  Op = union(152)
+  Op = union(152) {
+    /// Removed: there are no durable topics.
+    removed(publish?: Bytes, after = restore)
+  }
   Batch = struct(153)
-  OpResult = union(154)
+  OpResult = union(154) {
+    /// Removed: there are no durable topics.
+    removed(published?: u64, after = row)
+  }
   ImportMode = enum(155, sigils = [137, 138])
   Import = struct(156)
   ImportFailure = struct(157)

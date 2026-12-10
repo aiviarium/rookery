@@ -23,7 +23,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/accountsfacet"
 	"github.com/aiviarium/rookery/rookery/auditfacet"
 	"github.com/aiviarium/rookery/rookery/catalogue"
-	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
@@ -41,8 +40,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/serverfacet"
 	"github.com/aiviarium/rookery/rookery/services"
 	"github.com/aiviarium/rookery/rookery/upgrade"
-	"github.com/aiviarium/rookery/rookery/webbuild"
-	"github.com/aiviarium/rookery/rookery/webfacet"
 )
 
 // Options configure a Server.
@@ -118,11 +115,9 @@ type Options struct {
 	// ReleaseCheckEvery how often it is read (default serverfacet.CheckEvery).
 	ReleaseSource     release.Source
 	ReleaseCheckEvery time.Duration
-	// Web keeps the web builds the hub serves (rookery.web); nil keeps
-	// none. WebDir is the folder Hub.WebDir names, which the hub serves
-	// instead of them.
-	Web    *webbuild.Store
-	WebDir string
+	// PluginSources is the folder uploaded plugin sources live in; "" keeps
+	// none.
+	PluginSources string
 	// Identity manages the identity provider's accounts (rookery.accounts);
 	// nil: Rookery installed none.
 	Identity rk.IdentityProvider
@@ -154,9 +149,8 @@ type Options struct {
 
 // Server is a running `rookery serve`.
 type Server struct {
-	o      Options
-	log    *slog.Logger
-	follow *facet.WebFollow
+	o   Options
+	log *slog.Logger
 
 	mu    sync.Mutex
 	ctrl  *hubctl.Controller
@@ -170,13 +164,13 @@ func New(o Options) *Server {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Server{o: o, log: log, follow: &facet.WebFollow{}, ready: make(chan struct{})}
+	return &Server{o: o, log: log, ready: make(chan struct{})}
 }
 
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
-	return []facet.Module{accessfacet.Module, accountsfacet.Module, auditfacet.Module, catalogue.Module, console.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
-		serverfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module, webfacet.Module}
+	return []facet.Module{accessfacet.Module, accountsfacet.Module, auditfacet.Module, catalogue.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
+		serverfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module}
 }
 
 // facets builds every facet of node rookery from its modules.
@@ -249,7 +243,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Plugins: plugins,
 		Runtime: s.o.PluginManager, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, RelayStatusFile: s.o.RelayStatusFile,
-		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity, IdentityStack: s.o.IdentityStack, Docker: s.o.Docker, IdentityMove: s.o.IdentityMove, MigrationResult: s.o.MigrationResult,
+		PluginSources: s.o.PluginSources, Identity: s.o.Identity, IdentityStack: s.o.IdentityStack, Docker: s.o.Docker, IdentityMove: s.o.IdentityMove, MigrationResult: s.o.MigrationResult,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
@@ -340,13 +334,6 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 			serverfacet.Watch(ctx, s.Deps(), s.o.ReleaseCheckEvery)
 		}
 	}()
-	// An upgrade leaves a marker for the web build that follows it; this
-	// is the first start on the new program, so it is taken now.
-	work.Add(1)
-	go func() {
-		defer work.Done()
-		s.followWebAfterUpgrade(ctx)
-	}()
 	for _, run := range s.o.Background {
 		work.Add(1)
 		go func() {
@@ -374,45 +361,6 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	}()
 	_ = ctrl.Run(ctx)
 	work.Wait()
-}
-
-// followWebAfterUpgrade takes the web build along after an upgrade: when
-// an upgrade left a marker and this server runs the version it names, the
-// web source is fetched and the hub is switched to it. The marker goes
-// either way, and a failure is logged so that it reaches `problems`.
-func (s *Server) followWebAfterUpgrade(ctx context.Context) {
-	m, err := webfacet.ReadFollowMarker(s.o.StateDir)
-	if err != nil {
-		s.log.Error("the web build after the upgrade: cannot read the marker", "err", err)
-	}
-	if m == nil {
-		if err != nil {
-			_ = webfacet.RemoveFollowMarker(s.o.StateDir)
-		}
-		return
-	}
-	if err := webfacet.RemoveFollowMarker(s.o.StateDir); err != nil {
-		s.log.Warn("cannot remove the web build marker", "err", err)
-	}
-	if m.Version != s.o.Version {
-		s.log.Info("the web build after the upgrade is for another version", "marker", m.Version, "running", s.o.Version)
-		return
-	}
-	set, err := webfacet.SourceSet(ctx, s.Deps())
-	if err != nil {
-		s.log.Error("the web build after the upgrade: cannot read the web source", "err", err)
-		return
-	}
-	if !set {
-		s.log.Info("the web build after the upgrade: no web source is set, so none follows")
-		return
-	}
-	digest, err := webfacet.FollowSource(ctx, s.Deps(), m.By)
-	if err != nil {
-		s.log.Error("the web build did not follow the server upgrade", "err", err)
-		return
-	}
-	s.log.Info("the hub's web build followed the server upgrade", "digest", digest)
 }
 
 // LocalStatus is what the local socket's status method answers.

@@ -127,13 +127,12 @@ func (a Actor) Trusted() bool {
 }
 
 // Facilities are the platform's parts that the domain, apps and other
-// callers share: jobs and leases, topics, events, notifications, stored
+// callers share: jobs and leases, events, notifications, stored
 // values, secrets, grants on resources, the audit record, and people and
 // groups.
 type Facilities interface {
 	Jobs() Jobs
 	Leases() Leases
-	Topics() Topics
 	Events() Events
 	Notify() Notify
 	Storage() Storage
@@ -350,85 +349,6 @@ type Leases interface {
 	Inspect(ctx context.Context, name string) (*FencedLease, error)
 }
 
-// ---- topics
-
-// TopicMessage is a message delivered to a subscription.
-type TopicMessage struct {
-	Seq         uint64
-	PublishedAt time.Time
-	PublishedBy string
-	Attempt     int // how often it was delivered, from 1
-	Payload     Value
-}
-
-// SubscriptionInfo is a subscription of a topic.
-type SubscriptionInfo struct {
-	Name        string
-	Acked       uint64
-	Lag         uint64
-	DeadLetters uint64
-}
-
-// TopicInfo is a topic and its subscriptions.
-type TopicInfo struct {
-	Topic         string
-	Head          uint64
-	Subscriptions []SubscriptionInfo
-}
-
-// DeadLetter is a message a subscription gave up on.
-type DeadLetter struct {
-	Subscription string
-	Seq          uint64
-	Payload      Value
-	Failure      Failure
-	Attempts     int
-	At           time.Time
-}
-
-// DeadLetterQuery selects dead letters.
-type DeadLetterQuery struct {
-	Topic        string
-	Subscription string // "" for every subscription
-	After        uint64
-	Limit        int
-}
-
-// MaxDeliveries is how often a message is delivered to a subscription
-// before it becomes a dead letter.
-const MaxDeliveries = 10
-
-// Topics are durable topics. Each subscription gets the messages after
-// its cursor in order, one at a time: an ack moves the cursor on, a nack
-// delivers the message again later, and after MaxDeliveries it becomes a
-// dead letter and the cursor moves past it.
-type Topics interface {
-	// Publish appends messages in order and answers the seqs of the
-	// first and the last.
-	Publish(ctx context.Context, topic, by string, payloads []Value) (first, last uint64, err error)
-	// Subscribe makes a subscription unless it exists: at the topic's
-	// first kept message with fromStart, else after its newest.
-	Subscribe(ctx context.Context, topic, subscription string, fromStart bool) error
-	// Next is the message a subscription gets now, or nil; with a
-	// message waiting for a retry, retryAt says when.
-	Next(ctx context.Context, topic, subscription string) (msg *TopicMessage, retryAt time.Time, err error)
-	// Ack is done with the message Next gave; ErrNotFound for another.
-	Ack(ctx context.Context, topic, subscription string, seq uint64) error
-	// Nack delivers it again after retryAfter (0: a wait that doubles
-	// per delivery), or makes it a dead letter; dead says which.
-	Nack(ctx context.Context, topic, subscription string, seq uint64, why Failure, retryAfter time.Duration) (dead bool, err error)
-	Inspect(ctx context.Context, topic string) (TopicInfo, error)
-	DeadLetters(ctx context.Context, q DeadLetterQuery) ([]DeadLetter, error)
-	// Retry delivers a dead letter to its subscription again, before
-	// newer messages.
-	Retry(ctx context.Context, topic, subscription string, seq uint64) error
-	// Discard throws a dead letter away; one not there is no error.
-	Discard(ctx context.Context, topic, subscription string, seq uint64) error
-	// Changed receives a value, coalesced, after something changes on a
-	// topic, until ctx ends.
-	Changed(ctx context.Context, topic string) <-chan struct{}
-}
-
 // ---- events
 
 // Audience is who may receive an event. Zero is everyone.
@@ -447,7 +367,7 @@ type Event struct {
 }
 
 // Events are delivered at most once to whoever listens now, in this
-// process. Nothing is kept: use Topics when delivery matters.
+// process. Nothing is kept.
 type Events interface {
 	// Publish sends an event and answers how many subscribers it reached
 	// and how many were too far behind to take it.

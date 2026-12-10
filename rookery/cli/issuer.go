@@ -45,7 +45,7 @@ func wireIssuer(ctx context.Context, c *config.Server, st *store.Store, log *slo
 		adminEmail = ic.Admin.Email
 	}
 	iss, err := issuer.New(ctx, issuer.Options{Storage: st.Signin(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
-		Redirects: ic.Redirects, HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, AdminEmail: adminEmail, Front: front, Log: log})
+		HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, AdminEmail: adminEmail, Front: front, Log: log})
 	if err != nil {
 		return fmt.Errorf("the sign-in: %w", err)
 	}

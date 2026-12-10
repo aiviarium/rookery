@@ -42,7 +42,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/webbuild"
 
 	builtin "github.com/aiviarium/rookery/rookery/plugins"
 )
@@ -65,11 +64,10 @@ const (
 // folder in development.
 const DevCommit = "dev"
 
-// Uploaded folder sources live in a folder of their own, beside the web
-// builds in Rookery's data folder: <sources dir>/<source id>/<archive
-// digest>/.
+// Uploaded folder sources live in a folder of their own in Rookery's data
+// folder: <sources dir>/<source id>/<archive digest>/.
 const (
-	// PluginSourcesDir is their folder, beside the hub's web builds.
+	// PluginSourcesDir is their folder's name in the hub's folder.
 	PluginSourcesDir = "plugin-sources"
 	// MaxUploadArchive is the largest archive a client may upload.
 	MaxUploadArchive = 64 << 20
@@ -79,20 +77,6 @@ const (
 	// may hold.
 	MaxUploadEntries = 20000
 )
-
-// UploadLimits bound an uploaded folder source's archive.
-func UploadLimits() webbuild.Limits {
-	return webbuild.Limits{Archive: MaxUploadArchive, Unpacked: MaxUploadUnpacked, File: MaxUploadUnpacked, Entries: MaxUploadEntries}
-}
-
-// SourcesRoot is where uploaded folder sources live: a sibling of the web
-// builds the hub serves, or "" when this server keeps none.
-func SourcesRoot(web *webbuild.Store) string {
-	if web == nil || web.Dir == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(web.Dir), PluginSourcesDir)
-}
 
 // uploaded reports whether a source's content was uploaded: its folder is
 // under root.

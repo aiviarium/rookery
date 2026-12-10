@@ -55,7 +55,7 @@ Installing starts with a review. Rookery evaluates each plugin's definition, its
 
 The review also says who signed the plugin. An author signs a plugin's digest, which covers its evaluated definition and its files, into `plugin.sig` ([Sign it](#learn.extend.plugins.sign_it)). A source that trusts keys installs only plugins signed by one of them. Without keys, the review is what you trust.
 
-Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle. A client half is a prebuilt module the hub serves to the console, and it is built nowhere on the server.
+Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle.
 
 Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin's definition has a migration step for them, which carries the values over. A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
 

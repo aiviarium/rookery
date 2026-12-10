@@ -38,7 +38,7 @@ CMD ["/sbin/init"]
 
 # Everything the e2e's applies install, gh for the workstation's github/cli
 # too, and the workstation desktop's packages (the desktop list in
-# rookery/plugins/workstation/plugin.ts), which are hundreds of megabytes
+# rookery/plugins/workstation/plugin.heron), which are hundreds of megabytes
 # and slow to unpack: the apply contract then checks them, not downloads
 # them. They come with their recommends, as the role installs them.
 FROM machine AS apply

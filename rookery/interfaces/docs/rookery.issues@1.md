@@ -6,7 +6,7 @@ The issues of spaces with a key, such as projects and teams: numbered by the key
 
 - Version: 1.0.0
 - Implemented by: rookery.issues on node rookery
-- Hash: `016992d57224c9760d80bcc658a5bf72ecadeeff6f8b10af00fa56b03b85518d37`
+- Hash: `010cc37152a6ec80ec685d1c0949dcf4ce81c0b269613116c3e5f31562503da920`
 - Vectors: [vectors/rookery.issues@1.json](../vectors/rookery.issues@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -246,7 +246,7 @@ struct 136. An issue to make. Needs use on the space.
 |---|---|---|---|
 | 0 | `space` | [SpaceId](#spaceid) | Its space, which needs a key. |
 | 1 | `title` | string | Its title. |
-| 2 | `description` | string, optional | Its description, as Markdown. It needs the documents' replica. |
+| 2 | `description` | string, optional | Its description, as Markdown. |
 | 3 | `state` | string, optional | Its state. The workflow's first state by default. |
 | 4 | `priority` | [Priority](#priority), optional | Its priority. None by default. |
 | 5 | `estimate` | float64, optional | Its estimate. |

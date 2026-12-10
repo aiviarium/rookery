@@ -103,8 +103,6 @@ func newIssueEnv(t *testing.T) *issueEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Documents without a replica: issues get an empty description, and
-	// one with Markdown can't be made.
 	docs, err := documents.New(documents.Options{Data: d, Platform: st, Entities: ents})
 	if err != nil {
 		t.Fatal(err)
@@ -276,9 +274,6 @@ func TestIssues(t *testing.T) {
 	if doc["parent"] != one["uri"] || doc["title"] != "Fix the login" {
 		t.Fatalf("ROOK-1's description: %v", doc)
 	}
-	_, err = e.call(mo, "rookery.issues", "Issues.create", it.MustStruct("CreateIssue", map[string]any{
-		"space": value.UUID(e.project), "title": "Described", "description": "# Steps", "assignees": []any{}, "labels": []any{}}))
-	wantCode(t, "a description without the replica", err, status.Unavailable)
 	byKey := e.issue(e.must(ada, "rookery.issues", "Issues.get", it.MustUnion("IssueRef", "key", "ROOK-1")))
 	if byKey["id"] != one["id"] {
 		t.Fatal("ROOK-1 by its key is another issue")
@@ -492,6 +487,16 @@ func TestIssues(t *testing.T) {
 	}
 	if four := e.create(mo, "Use the team's workflow", nil); four["state"] != "open" {
 		t.Fatalf("a new issue is in %v", four["state"])
+	}
+
+	// A description given as Markdown is the document's content.
+	described := e.issue(e.must(mo, "rookery.issues", "Issues.create", it.MustStruct("CreateIssue", map[string]any{
+		"space": value.UUID(e.project), "title": "Described", "description": "# Steps", "assignees": []any{}, "labels": []any{}})))
+	dt := e.ty("rookery.documents")
+	read := e.fields("rookery.documents", "DocumentContent", e.must(mo, "rookery.documents", "Documents.read",
+		dt.MustStruct("ReadDocument", map[string]any{"id": described["description"], "format": dt.Enum("Format.markdown")})))
+	if name, text := dt.Variant("Content", read["content"]); name != "markdown" || text != "# Steps" || read["revision"] != uint64(1) {
+		t.Fatalf("the description: %v", read)
 	}
 
 	// Search and mentions find issues by their key.

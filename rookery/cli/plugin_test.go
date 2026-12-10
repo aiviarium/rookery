@@ -20,7 +20,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"
-	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 func TestPluginCommands(t *testing.T) {
@@ -31,7 +30,7 @@ func TestPluginCommands(t *testing.T) {
 		Tasks: "tasks/books.yml", Facet: plugindef.FeatureFacet("shelf.books", "1.0.0", plugindef.ConfigField("shelves", schema.Named(schema.TypeInt), "Shelves", int64(1)))}}})
 	o := te.ServeOptions()
 	o.PluginManager, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
-	o.Web = &webbuild.Store{Dir: filepath.Join(t.TempDir(), "hub", "web")}
+	o.PluginSources = filepath.Join(t.TempDir(), "hub", "plugin-sources")
 	te.Serve(o, true)
 	probe := te.Client(testenv.AdminToken)
 	te.Eventually("the hub lists rookery.plugins", func() bool { return testenv.Sees(probe, "rookery.plugins") })
@@ -276,7 +275,7 @@ func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "future"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	future := "import(\"" + plugin.Import + "\")\n\nfuture: plugin(name = \"Future\", version = \"1.0.0\", requires = Requires(rookery = \">=2.0.0\", capabilities = [\"plugin-v2\"]))\n"
+	future := "import(\"" + plugin.Import + "\")\n\nfuture: plugin(name = \"Future\", version = \"1.0.0\", requires = Requires(rookery = \">=3.0.0\", capabilities = [\"plugin-v2\"]))\n"
 	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.heron"), []byte(future), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -293,8 +292,8 @@ func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
 	})
 
 	code, out, errOut := run(t, e, "plugin", "review", srcs[1].ID, "future")
-	if code != 0 || !strings.Contains(out, "requires: rookery >=2.0.0") || !strings.Contains(out, "capabilities: plugin-v2") ||
-		!strings.Contains(out, "refused:") || !strings.Contains(out, "plugin future needs Rookery's plugin API >=2.0.0") {
+	if code != 0 || !strings.Contains(out, "requires: rookery >=3.0.0") || !strings.Contains(out, "capabilities: plugin-v2") ||
+		!strings.Contains(out, "refused:") || !strings.Contains(out, "plugin future needs Rookery's plugin API >=3.0.0") {
 		t.Fatalf("plugin review: %d %q %s", code, out, errOut)
 	}
 

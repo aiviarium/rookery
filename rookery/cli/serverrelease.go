@@ -31,20 +31,9 @@ type serverInfo struct {
 	// IdentityStack says the server still keeps the identity stack of an
 	// earlier release, which `rookery server migrate-identity` moves off.
 	IdentityStack bool `json:"identityStack,omitempty"`
-	// Web is the web build the hub serves, when the server keeps one.
-	Web *serverWeb `json:"web,omitempty"`
 	// Network is where the server is reached, and how its hosts move off
 	// the mesh.
 	Network *serverNetwork `json:"network,omitempty"`
-}
-
-// serverWeb is rookery.server's ServerWeb as the CLI prints it.
-type serverWeb struct {
-	Serving     string     `json:"serving,omitempty"`
-	Source      string     `json:"source,omitempty"`
-	Candidate   string     `json:"candidate,omitempty"`
-	FollowedAt  *time.Time `json:"followedAt,omitempty"`
-	FollowError string     `json:"followError,omitempty"`
 }
 
 type releaseCheck struct {
@@ -91,18 +80,6 @@ func readServerInfo(t *sval.Types, res any) (serverInfo, error) {
 	}
 	if at := timeOf(rf["checkedAt"]); !at.IsZero() {
 		i.Release.CheckedAt = &at
-	}
-	if v, ok := f["web"]; ok && v != nil {
-		wf, err := t.Fields("ServerWeb", v)
-		if err != nil {
-			return serverInfo{}, err
-		}
-		w := &serverWeb{Serving: sval.String(wf, "serving"), Source: sval.String(wf, "source"),
-			Candidate: sval.String(wf, "candidate"), FollowError: sval.String(wf, "followError")}
-		if at := timeOf(wf["followedAt"]); !at.IsZero() {
-			w.FollowedAt = &at
-		}
-		i.Web = w
 	}
 	i.Network = readNetwork(t, f)
 	return i, nil
@@ -160,20 +137,6 @@ func (i serverInfo) print(e *Env) {
 	}
 	if i.Upgrade != nil {
 		i.Upgrade.print(e)
-	}
-	if i.Web != nil {
-		serving := i.Web.Serving
-		if serving == "" {
-			serving = "none"
-		}
-		if i.Web.Source != "" {
-			fmt.Fprintf(e.Stdout, "Web build: %s from %s\n", serving, i.Web.Source)
-		} else {
-			fmt.Fprintf(e.Stdout, "Web build: %s\n", serving)
-		}
-		if i.Web.FollowError != "" {
-			fmt.Fprintf(e.Stdout, "web build follow failed: %s\n", i.Web.FollowError)
-		}
 	}
 	i.Network.print(e)
 }

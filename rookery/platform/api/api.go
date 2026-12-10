@@ -23,7 +23,7 @@ var (
 
 // Platform is the platform's facilities and the means to close them.
 type Platform interface {
-	// Facilities are jobs, leases, topics, events, notifications,
+	// Facilities are jobs, leases, events, notifications,
 	// storage, secrets, access grants, the audit log and people.
 	Facilities
 	Close()

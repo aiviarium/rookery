@@ -231,21 +231,20 @@ func TestDataFacet(t *testing.T) {
 		t.Fatalf("history %v", h)
 	}
 
-	// A batch: a row, a message and a job, or nothing.
+	// A batch: a row and a job, or nothing.
 	res := e.must(board, "rookery.data", "Rows.batch", dt.MustStruct("Batch", map[string]any{"ops": []any{
 		dt.MustUnion("Op", "insert", dt.MustStruct("Insert", map[string]any{"collection": coll, "space": space, "values": vals("title", "three")})),
-		dt.MustUnion("Op", "publish", dt.MustStruct("TopicPublish", map[string]any{"topic": "board.cards", "payload": text(dt, "hi")})),
 		dt.MustUnion("Op", "enqueue", dt.MustStruct("JobEnqueue", map[string]any{"kind": "board.reindex", "params": map[string]any{}})),
 	}})).([]any)
-	if len(res) != 3 {
+	if len(res) != 2 {
 		t.Fatalf("batch %v", res)
 	}
-	if name, _ := dt.Variant("OpResult", res[2]); name != "job" {
-		t.Fatalf("the third result is %s", name)
+	if name, _ := dt.Variant("OpResult", res[1]); name != "job" {
+		t.Fatalf("the second result is %s", name)
 	}
 	_, err = e.call(board, "rookery.data", "Rows.batch", dt.MustStruct("Batch", map[string]any{"ops": []any{
-		dt.MustUnion("Op", "publish", dt.MustStruct("TopicPublish", map[string]any{"topic": "notes.x", "payload": text(dt, "hi")}))}}))
-	wantCode(t, "another's topic", err, status.PermissionDenied)
+		dt.MustUnion("Op", "enqueue", dt.MustStruct("JobEnqueue", map[string]any{"kind": "notes.x", "params": map[string]any{}}))}}))
+	wantCode(t, "another's job kind", err, status.PermissionDenied)
 	_, err = e.call(board, "rookery.data", "Rows.batch", dt.MustStruct("Batch", map[string]any{"ops": []any{
 		dt.MustUnion("Op", "insert", dt.MustStruct("Insert", map[string]any{"collection": coll, "space": space, "values": vals("title", "four")})),
 		dt.MustUnion("Op", "insert", dt.MustStruct("Insert", map[string]any{"collection": coll, "space": space, "values": vals("points", int64(1))})),

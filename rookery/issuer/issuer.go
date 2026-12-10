@@ -70,9 +70,6 @@ type Options struct {
 	Audit rk.Audit
 	// Issuer is the issuer URL, and IssuerID the name the hub gives it.
 	Issuer, IssuerID string
-	// Redirects are the web addresses besides loopback that the client
-	// signs in from.
-	Redirects []string
 	// NoPasswords turns passwords off: only passkeys sign in.
 	NoPasswords bool
 	// AdminEmail is the first administrator's e-mail address, which signs
@@ -118,7 +115,7 @@ func New(ctx context.Context, o Options) (*Issuer, error) {
 	}
 	s, err := signin.New(ctx, signin.Options{Storage: o.Storage, Sealer: sealer{o.Key}, Audit: auditor{o.Audit},
 		Issuer: o.Issuer, IssuerID: o.IssuerID, ClientID: ClientID, Brand: Brand, CookiePrefix: CookiePrefix, Roles: roles,
-		Passwords: !o.NoPasswords, Redirects: o.Redirects, TrustedProxies: o.TrustedProxies, HSTS: o.HSTS, Now: o.Now, Log: log.With("part", "signin")})
+		Passwords: !o.NoPasswords, TrustedProxies: o.TrustedProxies, HSTS: o.HSTS, Now: o.Now, Log: log.With("part", "signin")})
 	if err != nil {
 		return nil, err
 	}

@@ -1,12 +1,12 @@
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// Snapshots of the agent's data with restic, sent anywhere rclone reaches.
 backup: plugin(
   name = "Backup",
-  version = "0.8.0",
+  version = "0.9.0",
   icon = "archive",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 ) {
   /// Nightly encrypted restic snapshots of the agent's home and workspaces,

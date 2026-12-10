@@ -1,8 +1,8 @@
 # Rookery interfaces
 
 The Sparrow interface documents Rookery's facets implement: the host
-controller, provisioners, the domain facets of node `rookery`, the platform
-facets, and a sketch of the console's. Each is written in Heron, with
+controller, provisioners, the domain facets of node `rookery`, and the platform
+facets. Each is written in Heron, with
 `std/sparrow`. Everything else here is generated from that source.
 
 The reference of every interface is on the
@@ -20,7 +20,6 @@ The reference of every interface is on the
 | `internal/gen/`, `cmd/gen/` | The generator. |
 | `docs/` | Generated. The reference page of every interface, and `README.md` the list. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list of the current documents. |
-| `../../api/src/index.ts`, `../platform/packages/api/src/index.ts` | Generated. The TypeScript types and method descriptors of `@aiviarium/rookery-api`, every interface the rookery program publishes, and of the platform's client package, every interface its program publishes. |
 
 Run `go test ./...` here to check the definitions, the conformance helpers
 and that the generated files are up to date.
@@ -83,9 +82,6 @@ They follow the [topology](../spec/rookery/topology.heron.md) of Rookery's spec,
 - [ ] **Errors are core codes with typed details.** The method lists the
   codes it uses. Details are a core `ErrorDetail`, never text meant only
   for a person.
-- [ ] **UI-only methods live in `rookery.console`.** Nothing outside the
-  module depends on it, and everything it returns can also be had from the
-  other facets.
 - [ ] **The CLI uses no private surface.** Anything `rookery` can do,
   another program can do through the same facets.
 

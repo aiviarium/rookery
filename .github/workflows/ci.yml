@@ -98,10 +98,6 @@ jobs:
       - uses: ./repo/.github/actions/setup
         with:
           job: pg
-      - uses: oven-sh/setup-bun@v2
-        with:
-          # The replica's tests run its bundle on Bun.
-          bun-version: 1.4.3
       - run: scripts/check pg
 
   s3:
@@ -115,24 +111,6 @@ jobs:
         with:
           job: s3
       - run: scripts/check s3
-
-  js:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: repo
-      - uses: ./repo/.github/actions/setup
-        with:
-          job: js
-      # The replica's bundle is committed and compared with a fresh build, which
-      # differs from one Bun release to the next, so Bun is pinned here: move
-      # it with the bundle (make -C rookery/platform replica-bundle).
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.3
-      - run: scripts/check js
 
   spec:
     runs-on: ubuntu-latest
@@ -254,9 +232,6 @@ jobs:
           sg incus-admin -c "make machine-images"
           docker save -o "$dir/docker.tar" "$MACHINE_IMAGE:latest" "$MACHINE_IMAGE-apply:latest"
       - run: sg incus-admin -c "make engine-contract"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: The whole e2e, from the install over SSH
         run: sg incus-admin -c "make e2e E2E_TIMEOUT=20m"
       - name: The server as a nest of its own

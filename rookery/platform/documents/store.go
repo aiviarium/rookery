@@ -18,15 +18,14 @@ func Ref(name string) data.Ref { return data.Ref{Namespace: App, Name: name} }
 var (
 	documentsRef = Ref("documents")
 	versionsRef  = Ref("versions")
-	updatesRef   = Ref("updates")
 )
 
 // actor is the platform's own work. The collections are admin, which a trusted
 // actor may write; the facet checks who may do what.
 var actor = api.System
 
-// The size of a stored Yjs state.
-const MaxState = 32 << 20
+// MaxContent is the most bytes of Markdown a document holds.
+const MaxContent = 1 << 20
 
 // Declarations are the collections of the documents app.
 var Declarations = mustDeclarations(`{"collections": [
@@ -40,22 +39,18 @@ var Declarations = mustDeclarations(`{"collections": [
     {"name": "searchText", "type": "longtext", "maxLength": 1048576},
     {"name": "mentions", "type": "json"},
     {"name": "rank", "type": "order", "group": "parent"},
-    {"name": "state", "type": "bytes", "maxBytes": 33554432},
+    {"name": "content", "type": "longtext", "maxLength": 1048576},
+    {"name": "revision", "type": "integer"},
     {"name": "indexedAt", "type": "datetime"},
     {"name": "madeBy", "type": "text"},
     {"name": "editedBy", "type": "text"}]},
   {"name": "versions", "scope": "global", "access": {"admin": true},
    "fields": [
     {"name": "document", "type": "ref", "collection": "documents", "to": "document", "onDelete": "cascade", "required": true},
-    {"name": "kind", "type": "enum", "values": ["auto", "named", "restore"]},
+    {"name": "kind", "type": "enum", "values": ["named", "restore"]},
     {"name": "name", "type": "text"},
-    {"name": "state", "type": "bytes", "maxBytes": 33554432},
-    {"name": "madeBy", "type": "text"}]},
-  {"name": "updates", "scope": "global", "access": {"admin": true},
-   "fields": [
-    {"name": "document", "type": "ref", "collection": "documents", "to": "document", "onDelete": "cascade", "required": true},
-    {"name": "position", "type": "integer"},
-    {"name": "data", "type": "bytes", "maxBytes": 33554432}]}
+    {"name": "content", "type": "longtext", "maxLength": 1048576},
+    {"name": "madeBy", "type": "text"}]}
 ]}`)
 
 func mustDeclarations(s string) data.Declarations {
@@ -90,6 +85,7 @@ func documentOf(r data.Row) Document {
 		}
 	}
 	doc.Rank = str(r.Values["rank"])
+	doc.Revision = revisionOf(r)
 	if r.UpdatedAt != nil {
 		doc.UpdatedAt = *r.UpdatedAt
 	}
@@ -106,9 +102,7 @@ func versionOf(r data.Row) Version {
 	if id, ok := documentID(r.Values["document"]); ok {
 		v.Document = id
 	}
-	if b, ok := r.Values["state"].([]byte); ok {
-		v.Size = uint64(len(b))
-	}
+	v.Size = uint64(len(str(r.Values["content"])))
 	return v
 }
 
@@ -125,6 +119,17 @@ func documentID(v any) ([16]byte, bool) {
 func str(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+// revisionOf is the revision of a document's content: 1 for its first.
+func revisionOf(r data.Row) uint64 {
+	switch n := r.Values["revision"].(type) {
+	case int64:
+		return uint64(max(n, 0))
+	case float64:
+		return uint64(max(n, 0))
+	}
+	return 0
 }
 
 func listOf(v any) []any {
@@ -159,15 +164,14 @@ func spaceValue(space *[16]byte) any {
 	return ids.Hex(*space)
 }
 
-// indexNow is what an index write sets, or nil for no index.
-func indexPatch(ix *Index) (api.Values, []string) {
-	if ix == nil {
-		return nil, nil
-	}
+// indexPatch sets what a content puts in the indexes into a write's values.
+func indexPatch(ix Index, vals api.Values) {
 	mentions := ix.Mentions
 	if mentions == nil {
 		mentions = []string{}
 	}
-	return api.Values{"contentTitle": truncate(ix.Title, MaxTitle), "searchText": truncate(ix.Text, MaxSearchText),
-		"mentions": mentionsValue(mentions), "indexedAt": time.Now()}, mentions
+	vals["contentTitle"] = truncate(ix.Title, MaxTitle)
+	vals["searchText"] = truncate(ix.Text, MaxSearchText)
+	vals["mentions"] = mentionsValue(mentions)
+	vals["indexedAt"] = time.Now()
 }

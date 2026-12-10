@@ -1,6 +1,6 @@
 // Command gen writes the files generated from the interface definitions:
-// vectors/ (canonical encodings, hashes and test vectors) and the
-// TypeScript types of the SDK and the API package. Run it in interfaces/:
+// vectors/ (canonical encodings, hashes and test vectors) and docs/ (the
+// reference). Run it in interfaces/:
 //
 //	go run ./cmd/gen
 //

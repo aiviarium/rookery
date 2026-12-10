@@ -1,4 +1,4 @@
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// The Ubuntu programs the applications feature installs by default.
 let programs = [
@@ -56,10 +56,10 @@ let programs = [
 /// workstation.
 workstation: plugin(
   name = "Workstation",
-  version = "0.13.0",
+  version = "0.14.0",
   icon = "monitor",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
   catalogue = "catalogue.json",
 ) {

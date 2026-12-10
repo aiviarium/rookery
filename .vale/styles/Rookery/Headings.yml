@@ -36,9 +36,7 @@ exceptions:
   - AGENT.md
   - Incus
   - Sparrow
-  - Bun
   - Postgres
   - CA
   - VMs
   - Go
-  - TypeScript

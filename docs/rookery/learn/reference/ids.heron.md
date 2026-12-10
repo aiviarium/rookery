@@ -25,8 +25,7 @@ Commands take a host by its name, or by its node name `host.<id>`. A plugin sour
 
 | Node | Facets |
 | --- | --- |
-| `rookery` | The domain's facets, such as `rookery.hosts`, `rookery.profiles` and `rookery.plugins`. The platform's, such as `rookery.data` and `rookery.jobs`. And `rookery.console` |
-| `rookery`, for plugins | `rookery.p.<plugin>` and `rookery.p.<plugin>.<service>` |
+| `rookery` | The domain's facets, such as `rookery.hosts`, `rookery.profiles` and `rookery.plugins`. The platform's, such as `rookery.data` and `rookery.jobs` |
 | `host.<id>` | `host.<id>`, of the interface `rookery.host@1` |
 | | `host.<id>.svc.<plugin>-<name>`, a service on the host |
 | | `host.<id>.f2.<plugin>.<feature>`, an applied feature, whose methods `rookery run` calls |

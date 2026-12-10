@@ -320,13 +320,6 @@ type Restore struct {
 	ID         [16]byte
 }
 
-// Publish is a topic message a batch publishes when it commits. The
-// caller checks that the topic is the actor's.
-type Publish struct {
-	Topic   string
-	Payload api.Value
-}
-
 // Enqueue is a job a batch enqueues when it commits. The caller checks
 // that the kind is the actor's.
 type Enqueue struct {
@@ -342,15 +335,13 @@ type Op struct {
 	Upsert  *Upsert
 	Delete  *Delete
 	Restore *Restore
-	Publish *Publish
 	Enqueue *Enqueue
 }
 
-// Result is what one write gave: a row, a topic seq or a job.
+// Result is what one write gave: a row or a job.
 type Result struct {
 	Collection Ref
 	Row        *Row
-	Published  uint64
 	Job        *[16]byte
 }
 

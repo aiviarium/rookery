@@ -1,13 +1,13 @@
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// What a host needs of the machine under it: firmware, disk health and a
 /// laptop's power and lid on a physical machine, and the Cockpit web console.
 host: plugin(
   name = "Host",
-  version = "0.8.0",
+  version = "0.9.0",
   icon = "server",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 ) {
   /// What fills the disk, and a cleanup that runs as root, so it works when

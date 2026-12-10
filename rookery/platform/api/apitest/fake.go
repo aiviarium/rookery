@@ -31,9 +31,6 @@ type FakeBackend struct {
 
 	jobs     map[[16]byte]*fakeJob
 	leases   map[string]*api.FencedLease
-	messages []fakeMessage
-	subs     map[[2]string]*fakeSub
-	dead     map[fakeDeadKey]*fakeDead
 	inbox    map[[16]byte]*api.Notification
 	prefs    map[[2]string]api.NotifyPreference
 	stored   map[string]*api.Entry
@@ -54,7 +51,7 @@ type FakeBackend struct {
 // NewFake returns an empty backend with the built-in group admins.
 func NewFake() *FakeBackend {
 	b := &FakeBackend{sig: signal.New(), jobs: map[[16]byte]*fakeJob{}, leases: map[string]*api.FencedLease{},
-		subs: map[[2]string]*fakeSub{}, dead: map[fakeDeadKey]*fakeDead{}, inbox: map[[16]byte]*api.Notification{},
+		inbox: map[[16]byte]*api.Notification{},
 		prefs: map[[2]string]api.NotifyPreference{}, stored: map[string]*api.Entry{}, secrets: map[api.SecretKey]fakeSecret{}, grants: map[[2]string]api.ResourceGrant{},
 		owners: map[string]string{}, parents: map[string]string{}, users: map[[16]byte]*api.User{},
 		groups: map[[16]byte]*api.Group{}, members: map[[2][16]byte]bool{}}
@@ -84,7 +81,6 @@ func (b *FakeBackend) Open() *Fake {
 
 func (f *Fake) Jobs() api.Jobs       { return f.jobs }
 func (f *Fake) Leases() api.Leases   { return fakeLeases{f.b} }
-func (f *Fake) Topics() api.Topics   { return fakeTopics{f.b} }
 func (f *Fake) Events() api.Events   { return f.bus }
 func (f *Fake) Notify() api.Notify   { return fakeNotify{f.b} }
 func (f *Fake) Storage() api.Storage { return fakeStorage{f.b} }
@@ -575,261 +571,6 @@ func (x fakeLeases) Inspect(_ context.Context, name string) (*api.FencedLease, e
 	}
 	c := *l
 	return &c, nil
-}
-
-// ---- topics
-
-type fakeMessage struct {
-	seq   uint64
-	topic string
-	value api.Value
-	by    string
-	at    time.Time
-}
-
-type fakeSub struct {
-	acked     uint64
-	attempts  int
-	notBefore time.Time
-}
-
-type fakeDeadKey struct {
-	topic, sub string
-	seq        uint64
-}
-
-type fakeDead struct {
-	attempts int
-	failure  api.Failure
-	retry    bool
-	at       time.Time
-}
-
-type fakeTopics struct{ b *FakeBackend }
-
-func (x fakeTopics) Publish(_ context.Context, topic, by string, payloads []api.Value) (uint64, uint64, error) {
-	if len(payloads) == 0 || len(payloads) > 500 {
-		return 0, 0, fmt.Errorf("publish 1 to 500 messages: %w", api.ErrInvalid)
-	}
-	for _, p := range payloads {
-		if err := checkValue(p); err != nil {
-			return 0, 0, err
-		}
-	}
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	var first, last uint64
-	for _, p := range payloads {
-		seq := uint64(len(x.b.messages)) + 1
-		x.b.messages = append(x.b.messages, fakeMessage{seq: seq, topic: topic, value: cloneV(p), by: by, at: time.Now()})
-		if first == 0 {
-			first = seq
-		}
-		last = seq
-	}
-	x.b.sig.Notify(signal.Topic(topic))
-	return first, last, nil
-}
-
-func (x fakeTopics) head(topic string) uint64 {
-	var h uint64
-	for _, m := range x.b.messages {
-		if m.topic == topic {
-			h = m.seq
-		}
-	}
-	return h
-}
-
-func (x fakeTopics) Subscribe(_ context.Context, topic, sub string, fromStart bool) error {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	k := [2]string{topic, sub}
-	if x.b.subs[k] == nil {
-		s := &fakeSub{}
-		if !fromStart {
-			s.acked = x.head(topic)
-		}
-		x.b.subs[k] = s
-	}
-	return nil
-}
-
-func (x fakeTopics) message(seq uint64) fakeMessage { return x.b.messages[seq-1] }
-
-func (x fakeTopics) after(topic string, acked uint64) *fakeMessage {
-	for i := int(acked); i < len(x.b.messages); i++ {
-		if x.b.messages[i].topic == topic {
-			return &x.b.messages[i]
-		}
-	}
-	return nil
-}
-
-func toTopicMessage(m fakeMessage, attempt int) *api.TopicMessage {
-	return &api.TopicMessage{Seq: m.seq, PublishedAt: m.at, PublishedBy: m.by, Attempt: attempt, Payload: cloneV(m.value)}
-}
-
-func (x fakeTopics) Next(_ context.Context, topic, sub string) (*api.TopicMessage, time.Time, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	var retry *fakeDeadKey
-	for k, d := range x.b.dead {
-		if k.topic == topic && k.sub == sub && d.retry && (retry == nil || k.seq < retry.seq) {
-			k := k
-			retry = &k
-		}
-	}
-	if retry != nil {
-		return toTopicMessage(x.message(retry.seq), x.b.dead[*retry].attempts+1), time.Time{}, nil
-	}
-	s := x.b.subs[[2]string{topic, sub}]
-	if s == nil {
-		return nil, time.Time{}, fmt.Errorf("no subscription %s of %s: %w", sub, topic, api.ErrNotFound)
-	}
-	m := x.after(topic, s.acked)
-	if m == nil {
-		return nil, time.Time{}, nil
-	}
-	if s.notBefore.After(time.Now()) {
-		return nil, s.notBefore, nil
-	}
-	return toTopicMessage(*m, s.attempts+1), time.Time{}, nil
-}
-
-func (x fakeTopics) Ack(_ context.Context, topic, sub string, seq uint64) error {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	k := fakeDeadKey{topic, sub, seq}
-	if d := x.b.dead[k]; d != nil && d.retry {
-		delete(x.b.dead, k)
-		x.b.sig.Notify(signal.Topic(topic))
-		return nil
-	}
-	s := x.b.subs[[2]string{topic, sub}]
-	if s == nil {
-		return fmt.Errorf("no subscription %s of %s: %w", sub, topic, api.ErrNotFound)
-	}
-	m := x.after(topic, s.acked)
-	if m == nil || m.seq != seq {
-		return fmt.Errorf("message %d is not waiting for %s: %w", seq, sub, api.ErrNotFound)
-	}
-	s.acked, s.attempts, s.notBefore = seq, 0, time.Time{}
-	x.b.sig.Notify(signal.Topic(topic))
-	return nil
-}
-
-// Backoff is the first wait before a nacked message comes again.
-const topicBackoff = time.Second
-
-func nackWait(attempts int, retryAfter time.Duration) time.Duration {
-	if retryAfter > 0 {
-		return retryAfter
-	}
-	return min(topicBackoff<<min(attempts-1, 10), time.Minute)
-}
-
-func (x fakeTopics) Nack(_ context.Context, topic, sub string, seq uint64, why api.Failure, retryAfter time.Duration) (bool, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	defer x.b.sig.Notify(signal.Topic(topic))
-	k := fakeDeadKey{topic, sub, seq}
-	if d := x.b.dead[k]; d != nil && d.retry {
-		d.retry, d.attempts, d.failure, d.at = false, d.attempts+1, why, time.Now()
-		return true, nil
-	}
-	s := x.b.subs[[2]string{topic, sub}]
-	if s == nil {
-		return false, fmt.Errorf("no subscription %s of %s: %w", sub, topic, api.ErrNotFound)
-	}
-	m := x.after(topic, s.acked)
-	if m == nil || m.seq != seq {
-		return false, fmt.Errorf("message %d is not waiting for %s: %w", seq, sub, api.ErrNotFound)
-	}
-	s.attempts++
-	if s.attempts >= api.MaxDeliveries {
-		x.b.dead[k] = &fakeDead{attempts: s.attempts, failure: why, at: time.Now()}
-		s.acked, s.attempts, s.notBefore = seq, 0, time.Time{}
-		return true, nil
-	}
-	s.notBefore = time.Now().Add(nackWait(s.attempts, retryAfter))
-	return false, nil
-}
-
-func (x fakeTopics) Inspect(_ context.Context, topic string) (api.TopicInfo, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	info := api.TopicInfo{Topic: topic, Head: x.head(topic)}
-	found := info.Head > 0
-	for k, s := range x.b.subs {
-		if k[0] != topic {
-			continue
-		}
-		found = true
-		si := api.SubscriptionInfo{Name: k[1], Acked: s.acked}
-		for _, m := range x.b.messages {
-			if m.topic == topic && m.seq > s.acked {
-				si.Lag++
-			}
-		}
-		for dk := range x.b.dead {
-			if dk.topic == topic && dk.sub == k[1] {
-				si.DeadLetters++
-			}
-		}
-		info.Subscriptions = append(info.Subscriptions, si)
-	}
-	if !found {
-		return info, fmt.Errorf("topic %s: %w", topic, api.ErrNotFound)
-	}
-	sort.Slice(info.Subscriptions, func(a, b int) bool { return info.Subscriptions[a].Name < info.Subscriptions[b].Name })
-	return info, nil
-}
-
-func (x fakeTopics) DeadLetters(_ context.Context, q api.DeadLetterQuery) ([]api.DeadLetter, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	var out []api.DeadLetter
-	for k, d := range x.b.dead {
-		if k.topic != q.Topic || q.Subscription != "" && k.sub != q.Subscription || k.seq <= q.After {
-			continue
-		}
-		out = append(out, api.DeadLetter{Subscription: k.sub, Seq: k.seq, Payload: cloneV(x.message(k.seq).value),
-			Failure: d.failure, Attempts: d.attempts, At: d.at})
-	}
-	sort.Slice(out, func(a, b int) bool {
-		if out[a].Seq != out[b].Seq {
-			return out[a].Seq < out[b].Seq
-		}
-		return out[a].Subscription < out[b].Subscription
-	})
-	if q.Limit > 0 && len(out) > q.Limit {
-		out = out[:q.Limit]
-	}
-	return out, nil
-}
-
-func (x fakeTopics) Retry(_ context.Context, topic, sub string, seq uint64) error {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	d := x.b.dead[fakeDeadKey{topic, sub, seq}]
-	if d == nil {
-		return fmt.Errorf("no dead letter %d of %s: %w", seq, sub, api.ErrNotFound)
-	}
-	d.retry = true
-	x.b.sig.Notify(signal.Topic(topic))
-	return nil
-}
-
-func (x fakeTopics) Discard(_ context.Context, topic, sub string, seq uint64) error {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	delete(x.b.dead, fakeDeadKey{topic, sub, seq})
-	return nil
-}
-
-func (x fakeTopics) Changed(ctx context.Context, topic string) <-chan struct{} {
-	return x.b.sig.Subscribe(ctx, signal.Topic(topic))
 }
 
 // ---- notify

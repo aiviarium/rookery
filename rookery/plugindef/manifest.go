@@ -18,7 +18,7 @@ import (
 
 // APIVersion is the version of Rookery's plugin API, which a manifest's
 // requires.rookery is a range of.
-const APIVersion = "1.6.0"
+const APIVersion = "2.0.0"
 
 // ErrIncompatibleRookery reports that a plugin manifest requires a newer
 // Rookery plugin API version or capability than this release supports.
@@ -65,27 +65,11 @@ type Requires struct {
 // Entry are a plugin's entry points, relative to its folder.
 type Entry struct {
 	Definition string `json:"definition"`
-	// Server is the server half a plugin.ts definition could declare. A
-	// record installed with one still reads, and the half doesn't run
-	// (ServerHalfMessage).
-	Server string `json:"server,omitempty"`
-	Client string `json:"client,omitempty"`
-}
-
-// ServerHalfMessage says why the server half of the installed plugin id,
-// from an earlier format, doesn't run.
-func ServerHalfMessage(id string) string {
-	return id + " has a server half, and Rookery no longer runs plugin code on the server"
 }
 
 // Permissions a manifest may ask for, each in plain words for the review.
-// The three server-half permissions stay for manifests stored before no
-// plugin code ran on the server: a definition can't ask for them now.
 var Permissions = map[string]string{
 	"machines:apply": "run its features as root on the hosts whose profiles list them",
-	"jobs":           "run jobs of its own kinds",
-	"secrets:read":   "read the secrets it is given",
-	"hosts:view":     "see the hosts and their state",
 }
 
 var (
@@ -134,10 +118,8 @@ func ParseManifestSyntax(b []byte) (*Manifest, error) {
 	if !semverish.MatchString(m.Version) {
 		return nil, fmt.Errorf("plugin %s: version %q is not a semantic version: %w", m.ID, m.Version, rk.ErrInvalid)
 	}
-	for _, e := range []string{m.Entry.Definition, m.Entry.Server, m.Entry.Client} {
-		if e != "" && (filepath.IsAbs(e) || strings.HasPrefix(filepath.Clean(e), "..")) {
-			return nil, fmt.Errorf("plugin %s: entry %q is outside its folder: %w", m.ID, e, rk.ErrInvalid)
-		}
+	if e := m.Entry.Definition; filepath.IsAbs(e) || strings.HasPrefix(filepath.Clean(e), "..") {
+		return nil, fmt.Errorf("plugin %s: entry %q is outside its folder: %w", m.ID, e, rk.ErrInvalid)
 	}
 	if m.Requires.Rookery != "" {
 		if _, err := InRange(APIVersion, m.Requires.Rookery); err != nil {

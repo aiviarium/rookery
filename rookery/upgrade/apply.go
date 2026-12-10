@@ -46,10 +46,6 @@ type Options struct {
 	// Refresh runs the new program's `server refresh`, which brings the
 	// units and the hub's program in step with it (default: run it).
 	Refresh func(ctx context.Context) error
-	// BeforeReplace runs once the release to install is known and it is
-	// worth installing, before anything is replaced. It is where the web
-	// build's marker is left (nil: nothing).
-	BeforeReplace func(ctx context.Context, version string) error
 	// Units are restarted in this order.
 	Units []string
 	// Identity is what moving to the built-in issuer asks of the machine
@@ -154,7 +150,7 @@ func Apply(ctx context.Context, o Options) (State, error) {
 		From:   o.Version, To: o.Request.Version, ID: o.Request.ID, Job: o.Request.Job,
 		Log: o.Log, OS: o.OS, Arch: o.Arch,
 		Healthy: healthy, HealthTimeout: o.HealthTimeout, HealthEvery: o.HealthEvery,
-		Refresh: o.Refresh, BeforeReplace: o.BeforeReplace,
+		Refresh: o.Refresh,
 		Others: func(ctx context.Context, j *sparrowupgrade.Journal, f sparrowupgrade.Fetched) error {
 			return fetchOthers(ctx, j, o.ReleaseDir, f)
 		},

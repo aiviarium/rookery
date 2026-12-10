@@ -35,7 +35,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/store/storetest"
-	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 func TestImplementsPluginsInterface(t *testing.T) {
@@ -47,13 +46,13 @@ func TestImplementsPluginsInterface(t *testing.T) {
 }
 
 type world struct {
-	e    *testenv.Env
-	p    rk.State
-	ada  *node.Node
-	t    *sval.Types
-	rt   *pluginfake.PluginManager
-	recs facet.PluginRecords
-	web  *webbuild.Store
+	e       *testenv.Env
+	p       rk.State
+	ada     *node.Node
+	t       *sval.Types
+	rt      *pluginfake.PluginManager
+	recs    facet.PluginRecords
+	sources string
 }
 
 func newWorld(t *testing.T) *world {
@@ -81,14 +80,14 @@ func newSerialWorldWith(t *testing.T, wrap func(*pluginfake.PluginManager) facet
 	if wrap != nil {
 		runtime = wrap(rt)
 	}
-	web := &webbuild.Store{Dir: filepath.Join(t.TempDir(), "hub", "web")}
-	o.PluginManager, o.PluginRecords, o.StateDir, o.Web = runtime, recs, t.TempDir(), web
+	sources := filepath.Join(t.TempDir(), "hub", pluginsfacet.PluginSourcesDir)
+	o.PluginManager, o.PluginRecords, o.StateDir, o.PluginSources = runtime, recs, t.TempDir(), sources
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)
 	// The session's list of facets is the hub's at connect time, which may
 	// still lack ours, and a nil facet fails the first call.
 	e.Eventually("the administrator sees "+pluginsfacet.Name, func() bool { return testenv.Sees(ada, pluginsfacet.Name) })
-	return &world{e: e, p: o.State, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords, web: web}
+	return &world{e: e, p: o.State, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords, sources: sources}
 }
 
 func (w *world) call(t *testing.T, method string, in any) (any, error) {
@@ -159,8 +158,8 @@ func (w *world) source(t *testing.T, id [16]byte) map[string]any {
 }
 
 const (
-	notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","entry":{"definition":"plugin.ts","client":"client.js"},"permissions":["jobs"]}`
-	notesV2 = `{"id":"notes","version":"1.1.0","name":"Notes","entry":{"definition":"plugin.ts","client":"client.js"},"permissions":["jobs"]}`
+	notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","entry":{"definition":"plugin.ts"}}`
+	notesV2 = `{"id":"notes","version":"1.1.0","name":"Notes","entry":{"definition":"plugin.ts"}}`
 	shelfV1 = `{"id":"shelf","version":"1.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
 	shelfV2 = `{"id":"shelf","version":"2.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
 )
@@ -170,7 +169,7 @@ func writePlugins(t *testing.T, dir, notes, shelf string) {
 	for name, data := range heronFiles(t, map[string]string{
 		"notes/plugin.json":          notes,
 		"notes/plugin.ts":            "// evaluated by the test's runtime\n",
-		"notes/client.js":            "export default {}\n",
+		"notes/data.txt":             "notes\n",
 		"more/shelf/plugin.json":     shelf,
 		"more/shelf/plugin.ts":       "// evaluated by the test's runtime\n",
 		"more/shelf/tasks/books.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
@@ -307,7 +306,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if ps["shelf"] == nil || w.t.EnumName(ps["shelf"]["state"]) != "active" || sval.String(ps["shelf"], "commit") != c1 {
 		t.Fatalf("shelf: %v", ps["shelf"])
 	}
-	if n := ps["notes"]; n == nil || w.t.EnumName(n["state"]) != "active" || len(sval.List(n, "facets")) != 1 {
+	if n := ps["notes"]; n == nil || w.t.EnumName(n["state"]) != "active" {
 		t.Fatalf("notes: %v", n)
 	}
 	if w.rt.Commit("notes") != c1 {
@@ -408,32 +407,15 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if _, err := w.call(t, "Sources.remove", value.UUID(srcID)); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("removing a source in use: %v", err)
 	}
-	// What was granted on shelf goes with it; others' grants stay.
-	for _, g := range []rk.Grant{{Principal: "user:ann", Facet: "rookery.p.shelf", Level: "use"}, {Principal: "user:ann", Facet: "rookery.p.shelf.books", Level: "use"},
-		{Principal: "user:ann", Facet: "rookery.p.shelves", Level: "use"}} {
-		if err := w.p.Grants().Put(ctx, g); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// What was granted on shelf goes with it.
 	if _, err := w.p.Access().Grant(ctx, rk.ResourceGrant{Resource: "plugin://shelf", Principal: "user:ann", Level: rk.LevelManage, CreatedBy: "user:ada"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"notes", "shelf"} {
 		w.succeeds(t, w.must(t, "Plugins.uninstall", id))
 	}
-	gs, _ := w.p.Grants().List(ctx)
-	var left []string
-	for _, g := range gs {
-		left = append(left, g.Facet)
-	}
-	if strings.Join(left, " ") != "rookery.p.shelves" {
-		t.Fatalf("grants after uninstalling shelf: %v", left)
-	}
 	if l, _ := w.p.Access().Level(ctx, "user:ann", "plugin://shelf"); l != rk.LevelNone {
 		t.Fatalf("ann still holds %v on plugin://shelf", l)
-	}
-	if _, ok, _ := w.rt.State(ctx, "notes"); ok {
-		t.Fatal("notes is still in the runtime")
 	}
 	w.must(t, "Sources.remove", value.UUID(srcID))
 	if _, err := w.call(t, "Plugins.get", "shelf"); session.Code(err) != status.NotFound {
@@ -572,7 +554,7 @@ func TestSignedPlugins(t *testing.T) {
 	bent := t.TempDir()
 	writePlugins(t, bent, notesV1, shelfV1)
 	_ = os.WriteFile(filepath.Join(bent, "notes", plugindef.SignatureFile), sign(digest), 0o644)
-	_ = os.WriteFile(filepath.Join(bent, "notes", "client.js"), []byte("export default {changed: true}\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(bent, "notes", "data.txt"), []byte("changed\n"), 0o644)
 	if r := w.review(t, addFolder(bent, pub), "", "notes")["notes"]; !strings.Contains(fmt.Sprint(r["refused"]), "does not match") || r["signer"] != nil {
 		t.Fatalf("notes changed after signing: %v", r)
 	}
@@ -628,7 +610,7 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 	writeFiles(map[string]string{
 		"shelf/plugin.json":  `{"id":"shelf","name":"Shelf","version":"1.0.0","requires":{"rookery":">=1.1.0","capabilities":["plugin-sources"]},"entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`,
 		"shelf/plugin.ts":    "// evaluated by the test's runtime\n",
-		"future/plugin.json": `{"id":"future","name":"Future","version":"1.0.0","requires":{"rookery":">=2.0.0","capabilities":["plugin-v2"]},"entry":{"definition":"plugin.ts"}}`,
+		"future/plugin.json": `{"id":"future","name":"Future","version":"1.0.0","requires":{"rookery":">=3.0.0","capabilities":["plugin-v2"]},"entry":{"definition":"plugin.ts"}}`,
 		"future/plugin.ts":   "// evaluated by the test's runtime\n",
 	})
 	w.rt.Define("shelf", "1.0.0", books("1.0.0", schema.Named(schema.TypeInt), int64(1)))
@@ -647,7 +629,7 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 		t.Fatalf("shelf capabilities = %v", caps)
 	}
 	why, _ := rs["future"]["refused"].(string)
-	if !strings.Contains(why, ">=2.0.0") || !strings.Contains(why, "plugin-v2") {
+	if !strings.Contains(why, ">=3.0.0") || !strings.Contains(why, "plugin-v2") {
 		t.Fatalf("future review refused = %q", why)
 	}
 	w.jobFails(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
@@ -767,7 +749,7 @@ func (w *world) addedSource(t *testing.T, name string, data []byte) ([16]byte, m
 
 func (w *world) contentDirs(t *testing.T, id [16]byte) []string {
 	t.Helper()
-	dir := filepath.Join(pluginsfacet.SourcesRoot(w.web), hex.EncodeToString(id[:]))
+	dir := filepath.Join(w.sources, hex.EncodeToString(id[:]))
 	es, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil
@@ -797,7 +779,7 @@ func pluginFiles(t *testing.T, notes, shelf string) map[string]string {
 func TestUploadASource(t *testing.T) {
 	w := newWorld(t)
 	w.define()
-	root := pluginsfacet.SourcesRoot(w.web)
+	root := w.sources
 
 	// A new source, made by an upload, pinned to the hash of the files.
 	v1 := tgz(t, pluginFiles(t, notesV1, shelfV1))
@@ -895,7 +877,7 @@ func TestUploadASource(t *testing.T) {
 func TestUploadRefused(t *testing.T) {
 	w := newWorld(t)
 	w.define()
-	root := pluginsfacet.SourcesRoot(w.web)
+	root := w.sources
 
 	// A folder source that no upload made, and a git source, keep their
 	// content.

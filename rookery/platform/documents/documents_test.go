@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/api/apitest"
-	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/documents"
 	pgdata "github.com/aiviarium/rookery/rookery/platform/pg/data"
 	"github.com/aiviarium/rookery/rookery/platform/pg/pgtest"
@@ -38,7 +38,7 @@ func TestCollections(t *testing.T) {
 		t.Fatalf("a parent that is no URI: %v", err)
 	}
 	space := "space://0123456789abcdef0123456789abcdef"
-	doc, err := d.Create(ctx, documents.NewDocument{Parent: space, Title: " Plan ", CreatedBy: "user:a", Initial: []byte("s0")})
+	doc, err := d.Create(ctx, documents.NewDocument{Parent: space, Title: " Plan ", CreatedBy: "user:a", Content: "# Plan\n\nSee [Ada](user://x) and [the web](https://example.test/a).\n\n```\ncode\n```"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,28 +55,33 @@ func TestCollections(t *testing.T) {
 		}
 	}
 
-	state, pending, err := d.LoadState(ctx, doc.ID)
-	if err != nil || string(state) != "s0" || len(pending) != 0 {
-		t.Fatalf("load a new document: %q %v %v", state, pending, err)
+	// The content is kept as it was given, with the indexes it makes: a
+	// link to an entity is a mention, a link to the web is not.
+	content, rev, err := d.Content(ctx, doc.ID)
+	if err != nil || rev != 1 || !strings.HasPrefix(content, "# Plan") {
+		t.Fatalf("a new document: %q %d %v", content, rev, err)
 	}
-	// A moved document keeps updates after its state; a store clears them.
-	for seq, s := range []string{"u1", "u2"} {
-		if _, err := store.Insert(ctx, api.System, data.Insert{Collection: documents.Ref("updates"),
-			Values: api.Values{"document": documents.URI(doc.ID), "position": int64(seq + 1), "data": []byte(s)}}, ""); err != nil {
-			t.Fatal(err)
-		}
+	if got, err := d.Indexed(ctx, doc.ID); err != nil || got.Title != "Plan" || !strings.Contains(got.Text, "See Ada and the web.") ||
+		!strings.Contains(got.Text, "code") || len(got.Mentions) != 1 || got.Mentions[0] != "user://x" {
+		t.Fatalf("%+v %v", got, err)
 	}
-	if _, pending, err = d.LoadState(ctx, doc.ID); err != nil || len(pending) != 2 || string(pending[1]) != "u2" {
-		t.Fatalf("pending updates: %q %v", pending, err)
+	// An edit names the revision it read; a stale one changes nothing and
+	// says where the document is.
+	if rev, err = d.Edit(ctx, doc.ID, 1, "From content\n\nbody [x](user://x)", "user:a"); err != nil || rev != 2 {
+		t.Fatalf("edit: %d %v", rev, err)
 	}
-	ix := &documents.Index{Title: "From content", Text: "From content\nbody", Mentions: []string{"user://x"}}
-	if err := d.StoreState(ctx, doc.ID, []byte("s1"), "user:a", ix); err != nil {
-		t.Fatal(err)
+	_, err = d.Edit(ctx, doc.ID, 1, "lost", "user:b")
+	var stale *documents.StaleError
+	if !errors.As(err, &stale) || stale.Revision != 2 || !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("a stale edit: %v", err)
 	}
-	if state, pending, err = d.LoadState(ctx, doc.ID); err != nil || string(state) != "s1" || len(pending) != 0 {
-		t.Fatalf("stored: %q %v %v", state, pending, err)
+	if _, err := d.Edit(ctx, doc.ID, 2, strings.Repeat("x", documents.MaxContent+1), "user:a"); !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("a too long content: %v", err)
 	}
-	if got, err := d.Indexed(ctx, doc.ID); err != nil || got.Text != ix.Text || len(got.Mentions) != 1 {
+	if content, rev, _ = d.Content(ctx, doc.ID); rev != 2 || !strings.HasPrefix(content, "From content") {
+		t.Fatalf("after the stale edit: %q %d", content, rev)
+	}
+	if got, err := d.Indexed(ctx, doc.ID); err != nil || got.Title != "From content" || got.Text != "From content\nbody x" || len(got.Mentions) != 1 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	// A new mention tells the person, once, if they may read it and did
@@ -91,7 +96,7 @@ func TestCollections(t *testing.T) {
 	uri("user:first") // the first person seen becomes an administrator
 	ma, mb, mc := uri("user:a"), uri("user:b"), uri("user:c")
 	for range 2 {
-		if err := d.SetIndex(ctx, doc.ID, documents.Index{Title: "From content", Text: "From content\nbody", Mentions: []string{ma, mb, mc}}); err != nil {
+		if rev, err = d.Edit(ctx, doc.ID, rev, "From content\n\nbody [a]("+ma+") [b]("+mb+") [c]("+mc+")", "user:a"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -104,17 +109,30 @@ func TestCollections(t *testing.T) {
 			t.Fatalf("%+v", pg.Notifications[0])
 		}
 	}
-	if at, err := d.LastVersionAt(ctx, doc.ID); err != nil || !at.IsZero() {
-		t.Fatalf("no version yet: %v %v", at, err)
-	}
-	v, err := d.AddVersion(ctx, doc.ID, documents.VersionNamed, "v1", []byte("state"), "user:a")
-	if err != nil || v.Size != 5 || v.Name != "v1" {
+	v, err := d.SaveVersion(ctx, doc.ID, documents.VersionNamed, "v1", "user:a")
+	if err != nil || v.Size == 0 || v.Name != "v1" {
 		t.Fatalf("%+v %v", v, err)
 	}
-	if _, data, err := d.Version(ctx, doc.ID, v.ID); err != nil || string(data) != "state" {
-		t.Fatalf("%q %v", data, err)
+	saved, _, _ := d.Content(ctx, doc.ID)
+	if _, got, err := d.Version(ctx, doc.ID, v.ID); err != nil || got != saved {
+		t.Fatalf("%q %v", got, err)
 	}
-	if vs, err := d.Versions(ctx, doc.ID, 10); err != nil || len(vs) != 1 {
+	if rev, err = d.Edit(ctx, doc.ID, rev, "changed", "user:a"); err != nil {
+		t.Fatal(err)
+	}
+	// A restore brings the content back as a new revision and keeps what
+	// it replaced as a version.
+	before, err := d.Restore(ctx, doc.ID, v.ID, "user:a")
+	if err != nil || before.Kind != documents.VersionRestore {
+		t.Fatalf("restore: %+v %v", before, err)
+	}
+	if _, got, _ := d.Version(ctx, doc.ID, before.ID); got != "changed" {
+		t.Fatalf("the version before the restore: %q", got)
+	}
+	if content, r, _ := d.Content(ctx, doc.ID); content != saved || r != rev+1 {
+		t.Fatalf("restored: %q %d", content, r)
+	}
+	if vs, err := d.Versions(ctx, doc.ID, 10); err != nil || len(vs) != 2 {
 		t.Fatalf("%v %v", vs, err)
 	}
 	if list, err := d.List(ctx, space); err != nil || len(list) != 1 {
@@ -133,7 +151,7 @@ func TestCollections(t *testing.T) {
 	if l, _ := p.Access().Level(ctx, "user:a", doc.URI()); l != api.LevelNone {
 		t.Fatalf("a deleted document's owner keeps %v", l)
 	}
-	if _, _, err := d.LoadState(ctx, doc.ID); !errors.Is(err, api.ErrNotFound) {
-		t.Fatalf("loading a deleted document: %v", err)
+	if _, _, err := d.Content(ctx, doc.ID); !errors.Is(err, api.ErrNotFound) {
+		t.Fatalf("reading a deleted document: %v", err)
 	}
 }

@@ -333,7 +333,7 @@ func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool, vars map[st
 	if ok {
 		r.Good = r.Last
 		r.Type, _ = vars["rookery_type"].(string)
-		r.Applied = append(d.featureRecords(features), d.o.ExtraApplied...)
+		r.Applied = d.featureRecords(features)
 		if r.Type == provision.TypeWorkstation {
 			if a, _ := vars["rookery_agent"].(string); a != "" {
 				r.Agent = a

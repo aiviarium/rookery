@@ -1,27 +1,16 @@
 // Package documents is the Go half of the platform's documents: the app's
-// collections (a document's record and whole Yjs state, its saved
-// versions, and the transitional updates of rows moved from its old
-// tables), the permissions, and the link to the live replica.
+// collections (a document's record and its Markdown content, and its saved
+// versions) and the permissions.
 //
-// The live replica is Hocuspocus on Bun (spec: rookery.platform.documents),
-// in packages/replica, which package replica runs. It loads a document
-// through rookery.doctable, which Go serves it on the replica's pipe
-// session (TableFacet), and stores whole states back through it. Go asks
-// the replica, through the facet it publishes (ReplicaName), for what
-// needs Yjs: sync streams, reading and editing content, conversions and
-// states for versions.
+// A document's content is CommonMark text in its row, with a revision that
+// counts how often the content changed. An edit names the revision it read
+// and is refused when someone changed the content since, so people and
+// agents editing one document never overwrite each other unseen.
 //
 // A document's resource is document://<32 hex> (URI). Its owner is who made
 // it, and its parent in the grants is the entity it is attached to, so it
 // inherits that entity's grants: view reads it, use edits it, manage
 // deletes it.
-//
-// When is an edit saved? Hocuspocus stores a document a moment after its
-// last change, and when its last connection ends; a server-side edit
-// answers once its store has happened. A live client's update is sent to
-// the others first and stored behind them, in order: a crash of the
-// replica loses only what no client still holds, since every client's next
-// sync step 2 brings it back.
 package documents
 
 import (
@@ -32,8 +21,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/data"
@@ -47,14 +34,6 @@ const Scheme = "document"
 // URI is a document's resource and entity URI.
 func URI(id [16]byte) string { return Scheme + "://" + ids.Hex(id) }
 
-// Link reaches the replica's current session; replica.Replica
-// implements it.
-type Link interface {
-	// Session is the replica's current session, waiting up to ctx
-	// while it starts or restarts.
-	Session(ctx context.Context) (*session.Session, error)
-}
-
 // EntityIndex is the entity index documents are registered in;
 // *entities.Entities is one.
 type EntityIndex interface {
@@ -66,9 +45,6 @@ type EntityIndex interface {
 type Options struct {
 	Data     data.Storage
 	Platform api.Facilities
-	// Link reaches the replica. Without one, the methods that need Yjs
-	// answer unavailable.
-	Link Link
 	// Entities, if set, holds every document as an entity, with its
 	// mentions as references, so search finds it and backlinks work.
 	Entities EntityIndex
@@ -79,7 +55,6 @@ type Options struct {
 type Documents struct {
 	data data.Storage
 	fac  api.Facilities
-	link Link
 	ents EntityIndex
 	log  *slog.Logger
 }
@@ -96,12 +71,8 @@ func New(o Options) (*Documents, error) {
 	if err := o.Data.Install(context.Background(), App, Declarations); err != nil {
 		return nil, err
 	}
-	return &Documents{data: o.Data, fac: o.Platform, link: o.Link, ents: o.Entities, log: o.Log}, nil
+	return &Documents{data: o.Data, fac: o.Platform, ents: o.Entities, log: o.Log}, nil
 }
-
-// SetLink sets the link to the replica, for wiring that makes the
-// replica after the documents.
-func (d *Documents) SetLink(l Link) { d.link = l }
 
 // Document is a document's record.
 type Document struct {
@@ -110,6 +81,7 @@ type Document struct {
 	Space     *[16]byte
 	Title     string // its title: the one given, else its content's first line, else Untitled
 	Rank      string // its place among the documents attached to the same parent
+	Revision  uint64 // how often its content changed, from 1
 	CreatedAt time.Time
 	CreatedBy string
 	UpdatedAt time.Time
@@ -125,8 +97,8 @@ type NewDocument struct {
 	Space     *[16]byte // the parent's when it is a space and this is nil
 	Title     string
 	CreatedBy string // the owner: a person or a node
-	// Initial is the first Yjs state, or nil for none.
-	Initial []byte
+	// Content is its first content, as Markdown, or "" for none.
+	Content string
 }
 
 // MaxTitle is the longest title kept, in bytes.
@@ -181,13 +153,15 @@ func (d *Documents) Create(ctx context.Context, n NewDocument) (Document, error)
 			}
 		}
 	}
+	if err := checkContent(n.Content); err != nil {
+		return Document{}, err
+	}
+	ix := Extract(n.Content)
 	vals := api.Values{"parent": n.Parent, "title": truncate(strings.TrimSpace(n.Title), MaxTitle),
-		"madeBy": n.CreatedBy, "editedBy": n.CreatedBy}
+		"madeBy": n.CreatedBy, "editedBy": n.CreatedBy, "content": n.Content, "revision": int64(1)}
+	indexPatch(ix, vals)
 	if n.Space != nil {
 		vals["space"] = ids.Hex(*n.Space)
-	}
-	if n.Initial != nil {
-		vals["state"] = n.Initial
 	}
 	r, err := d.data.Insert(ctx, actor, data.Insert{Collection: documentsRef, Values: vals,
 		Ops: []data.FieldOp{{Field: "rank", Op: "place", Value: data.Place{}}}}, "")
@@ -204,7 +178,20 @@ func (d *Documents) Create(ctx context.Context, n NewDocument) (Document, error)
 		return Document{}, err
 	}
 	d.index(ctx, doc.ID)
+	d.mentioned(ctx, doc.ID, doc.Title, n.CreatedBy, nil, ix.Mentions)
 	return doc, nil
+}
+
+// checkContent refuses what a document does not hold: text that is too
+// long or not UTF-8.
+func checkContent(content string) error {
+	if len(content) > MaxContent {
+		return fmt.Errorf("a document holds at most %d bytes of Markdown, not %d: %w", MaxContent, len(content), api.ErrInvalid)
+	}
+	if !utf8.ValidString(content) {
+		return fmt.Errorf("a document's content is UTF-8 text: %w", api.ErrInvalid)
+	}
+	return nil
 }
 
 // Get is a document's record.
@@ -248,7 +235,7 @@ func (d *Documents) Rename(ctx context.Context, id [16]byte, title, by string) (
 	return documentOf(r), nil
 }
 
-// Delete removes a document with its states, versions and grants. It
+// Delete removes a document with its versions and grants. It
 // reports whether there was one.
 func (d *Documents) Delete(ctx context.Context, id [16]byte) (bool, error) {
 	_, err := d.data.Delete(ctx, actor, data.Delete{Collection: documentsRef, ID: id, Purge: true})
@@ -271,126 +258,11 @@ func (d *Documents) purge(ctx context.Context, id [16]byte) error {
 	return err
 }
 
-// LoadState is a document's whole state and the updates after it, oldest
-// first. A document moved from its old tables may still have updates; the
-// replica merges them and the next store clears them.
-func (d *Documents) LoadState(ctx context.Context, id [16]byte) (state []byte, pending [][]byte, err error) {
-	r, err := d.get(ctx, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	state, _ = r.Values["state"].([]byte)
-	pending, err = d.pending(ctx, id)
-	return state, pending, err
-}
-
-func (d *Documents) pending(ctx context.Context, id [16]byte) ([][]byte, error) {
-	out := [][]byte{}
-	q := data.Query{Collection: updatesRef, Where: map[string]any{"document": URI(id)}, OrderBy: []data.Order{{Field: "position"}}}
-	q.Limit = data.MaxLimit
-	for {
-		p, err := d.data.Find(ctx, actor, q)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range p.Rows {
-			if b, ok := r.Values["data"].([]byte); ok {
-				out = append(out, b)
-			}
-		}
-		if p.Next == "" {
-			return out, nil
-		}
-		q.After = p.Next
-	}
-}
-
-// StoreState stores a document's whole state, who wrote it and, when ix is
-// set, what it puts in the indexes. It clears the updates it covers.
-func (d *Documents) StoreState(ctx context.Context, id [16]byte, state []byte, by string, ix *Index) error {
-	if len(state) == 0 {
-		return fmt.Errorf("an empty state: %w", api.ErrInvalid)
-	}
-	var before []string
-	if ix != nil {
-		old, err := d.Indexed(ctx, id)
-		if err != nil {
-			return err
-		}
-		before = old.Mentions
-	}
-	patch, _ := indexPatch(ix)
-	if patch == nil {
-		patch = api.Values{}
-	}
-	patch["state"] = state
-	if by != "" {
-		patch["editedBy"] = by
-	}
-	ops := []data.Op{{Update: &data.Update{Collection: documentsRef, ID: id, Patch: patch}}}
-	// The pending updates are cleared with the state they are in.
-	for {
-		p, err := d.data.Find(ctx, actor, data.Query{Collection: updatesRef, Where: map[string]any{"document": URI(id)},
-			Limit: data.MaxBatch - len(ops)})
-		if err != nil {
-			return err
-		}
-		if len(p.Rows) == 0 {
-			break
-		}
-		for _, r := range p.Rows {
-			ops = append(ops, data.Op{Delete: &data.Delete{Collection: updatesRef, ID: r.ID, Purge: true}})
-		}
-		if _, err := d.data.Batch(ctx, actor, ops, ""); err != nil {
-			if errors.Is(err, api.ErrNotFound) {
-				return fmt.Errorf("no such document: %w", api.ErrNotFound)
-			}
-			return err
-		}
-		ops = nil
-	}
-	if len(ops) > 0 {
-		if _, err := d.data.Batch(ctx, actor, ops, ""); err != nil {
-			if errors.Is(err, api.ErrNotFound) {
-				return fmt.Errorf("no such document: %w", api.ErrNotFound)
-			}
-			return err
-		}
-	}
-	if ix != nil {
-		d.index(ctx, id)
-		d.mentioned(ctx, id, ix.Title, by, before, ix.Mentions)
-	}
-	return nil
-}
-
 // Index is what a document's content puts in the indexes.
 type Index struct {
 	Title    string // the first line of the first block with text
 	Text     string
 	Mentions []string // entity URIs, in order, without duplicates
-}
-
-// SetIndex stores what the content puts in the indexes.
-func (d *Documents) SetIndex(ctx context.Context, id [16]byte, ix Index) error {
-	before, err := d.Indexed(ctx, id)
-	if err != nil {
-		return err
-	}
-	patch, _ := indexPatch(&ix)
-	if _, err := d.data.Update(ctx, actor, data.Update{Collection: documentsRef, ID: id, Patch: patch}, ""); err != nil {
-		if errors.Is(err, api.ErrNotFound) {
-			return fmt.Errorf("no such document: %w", api.ErrNotFound)
-		}
-		return err
-	}
-	doc, err := d.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	d.index(ctx, id)
-	d.mentioned(ctx, id, doc.Title, doc.UpdatedBy, before.Mentions, ix.Mentions)
-	return nil
 }
 
 // MentionKind is the kind of the notification a person gets when a
@@ -443,7 +315,7 @@ func (d *Documents) mentioned(ctx context.Context, id [16]byte, title, by string
 	}
 }
 
-// Indexed is what was stored by SetIndex.
+// Indexed is what the content put in the indexes.
 func (d *Documents) Indexed(ctx context.Context, id [16]byte) (Index, error) {
 	r, err := d.get(ctx, id)
 	if err != nil {
@@ -453,9 +325,87 @@ func (d *Documents) Indexed(ctx context.Context, id [16]byte) (Index, error) {
 		Mentions: mentionsOf(r.Values["mentions"])}, nil
 }
 
+// StaleError is the failure of an edit that named a revision the document
+// has moved past. It is an api.ErrConflict.
+type StaleError struct {
+	// Revision is the revision the document is at now.
+	Revision uint64
+}
+
+func (e *StaleError) Error() string {
+	return fmt.Sprintf("the document is at revision %d now: read it again and edit that: %v", e.Revision, api.ErrConflict)
+}
+
+// Is makes a StaleError an api.ErrConflict.
+func (e *StaleError) Is(target error) bool { return target == api.ErrConflict }
+
+// maxAttempts is how often an edit looks again when the row changed under
+// it, such as by a rename, with its content still at the revision named.
+const maxAttempts = 5
+
+// Content is a document's Markdown and the revision it is at.
+func (d *Documents) Content(ctx context.Context, id [16]byte) (string, uint64, error) {
+	r, err := d.get(ctx, id)
+	if err != nil {
+		return "", 0, err
+	}
+	return str(r.Values["content"]), revisionOf(r), nil
+}
+
+// Edit replaces a document's content, when it is at revision, and answers
+// the new revision. Otherwise it changes nothing and fails with a
+// StaleError.
+func (d *Documents) Edit(ctx context.Context, id [16]byte, revision uint64, content, by string) (uint64, error) {
+	if err := checkContent(content); err != nil {
+		return 0, err
+	}
+	for range maxAttempts {
+		r, err := d.get(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		if now := revisionOf(r); now != revision {
+			return 0, &StaleError{Revision: now}
+		}
+		_, next, err := d.replace(ctx, r, nil, content, by)
+		if errors.Is(err, api.ErrConflict) {
+			continue
+		}
+		return next, err
+	}
+	return 0, fmt.Errorf("the document keeps changing under the edit, try again: %w", api.ErrConflict)
+}
+
+// replace makes content the document's, as the next revision, in one
+// write with ops before it, when the row is still as r read it, and
+// indexes it. It answers the results of ops and the new revision.
+func (d *Documents) replace(ctx context.Context, r data.Row, ops []data.Op, content, by string) ([]data.Result, uint64, error) {
+	next := revisionOf(r) + 1
+	ix := Extract(content)
+	patch := api.Values{"content": content, "revision": int64(next)}
+	indexPatch(ix, patch)
+	if by != "" {
+		patch["editedBy"] = by
+	}
+	u := &data.Update{Collection: documentsRef, ID: r.ID, Patch: patch, IfRev: &r.Rev}
+	rs, err := d.data.Batch(ctx, actor, append(ops, data.Op{Update: u}), "")
+	if err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			return nil, 0, fmt.Errorf("no such document: %w", api.ErrNotFound)
+		}
+		return nil, 0, err
+	}
+	d.index(ctx, r.ID)
+	title := str(r.Values["title"])
+	if title == "" {
+		title = ix.Title
+	}
+	d.mentioned(ctx, r.ID, title, by, mentionsOf(r.Values["mentions"]), ix.Mentions)
+	return rs, next, nil
+}
+
 // Version kinds.
 const (
-	VersionAuto    = "auto"
 	VersionNamed   = "named"
 	VersionRestore = "restore"
 )
@@ -471,28 +421,59 @@ type Version struct {
 	Size      uint64
 }
 
-// AddVersion saves a state as a version.
-func (d *Documents) AddVersion(ctx context.Context, id [16]byte, kind, name string, state []byte, by string) (Version, error) {
-	switch kind {
-	case VersionAuto, VersionNamed, VersionRestore:
-	default:
-		return Version{}, fmt.Errorf("a version is auto, named or restore, not %q: %w", kind, api.ErrInvalid)
-	}
-	vals := api.Values{"document": URI(id), "kind": kind, "state": state}
+func versionInsert(id [16]byte, kind, name, content, by string) data.Insert {
+	vals := api.Values{"document": URI(id), "kind": kind, "content": content}
 	if name = truncate(strings.TrimSpace(name), 200); name != "" {
 		vals["name"] = name
 	}
 	if by != "" {
 		vals["madeBy"] = by
 	}
-	r, err := d.data.Insert(ctx, actor, data.Insert{Collection: versionsRef, Values: vals}, "")
+	return data.Insert{Collection: versionsRef, Values: vals}
+}
+
+// SaveVersion saves the document's content now as a version.
+func (d *Documents) SaveVersion(ctx context.Context, id [16]byte, kind, name, by string) (Version, error) {
+	switch kind {
+	case VersionNamed, VersionRestore:
+	default:
+		return Version{}, fmt.Errorf("a version is named or restore, not %q: %w", kind, api.ErrInvalid)
+	}
+	content, _, err := d.Content(ctx, id)
 	if err != nil {
-		if errors.Is(err, api.ErrNotFound) {
-			return Version{}, fmt.Errorf("no such document: %w", api.ErrNotFound)
-		}
+		return Version{}, err
+	}
+	r, err := d.data.Insert(ctx, actor, versionInsert(id, kind, name, content, by), "")
+	if err != nil {
 		return Version{}, err
 	}
 	return versionOf(r), nil
+}
+
+// Restore makes a version the document's content again, as its next
+// revision, and answers the version it saved of the content before, in the
+// same write.
+func (d *Documents) Restore(ctx context.Context, id, version [16]byte, by string) (Version, error) {
+	_, content, err := d.Version(ctx, id, version)
+	if err != nil {
+		return Version{}, err
+	}
+	for range maxAttempts {
+		r, err := d.get(ctx, id)
+		if err != nil {
+			return Version{}, err
+		}
+		before := versionInsert(id, VersionRestore, "", str(r.Values["content"]), by)
+		rs, _, err := d.replace(ctx, r, []data.Op{{Insert: &before}}, content, by)
+		if errors.Is(err, api.ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return Version{}, err
+		}
+		return versionOf(*rs[0].Row), nil
+	}
+	return Version{}, fmt.Errorf("the document keeps changing under the restore, try again: %w", api.ErrConflict)
 }
 
 // Versions are a document's versions, newest first, at most limit (500
@@ -513,29 +494,18 @@ func (d *Documents) Versions(ctx context.Context, id [16]byte, limit int) ([]Ver
 	return out, nil
 }
 
-// Version is a version and its state.
-func (d *Documents) Version(ctx context.Context, id, version [16]byte) (Version, []byte, error) {
+// Version is a version and its Markdown.
+func (d *Documents) Version(ctx context.Context, id, version [16]byte) (Version, string, error) {
 	rs, err := d.data.Get(ctx, actor, versionsRef, [][16]byte{version}, false)
 	if err != nil {
-		return Version{}, nil, err
+		return Version{}, "", err
 	}
 	if len(rs) == 0 {
-		return Version{}, nil, fmt.Errorf("no such version: %w", api.ErrNotFound)
+		return Version{}, "", fmt.Errorf("no such version: %w", api.ErrNotFound)
 	}
 	v := versionOf(rs[0])
 	if v.Document != id {
-		return Version{}, nil, fmt.Errorf("no such version: %w", api.ErrNotFound)
+		return Version{}, "", fmt.Errorf("no such version: %w", api.ErrNotFound)
 	}
-	state, _ := rs[0].Values["state"].([]byte)
-	return v, state, nil
-}
-
-// LastVersionAt is when the newest version was saved, zero for none.
-func (d *Documents) LastVersionAt(ctx context.Context, id [16]byte) (time.Time, error) {
-	p, err := d.data.Find(ctx, actor, data.Query{Collection: versionsRef, Where: map[string]any{"document": URI(id)},
-		OrderBy: []data.Order{{Field: "createdAt", Descending: true}}, Limit: 1})
-	if err != nil || len(p.Rows) == 0 {
-		return time.Time{}, err
-	}
-	return p.Rows[0].CreatedAt, nil
+	return v, str(rs[0].Values["content"]), nil
 }

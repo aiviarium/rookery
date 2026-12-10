@@ -573,20 +573,6 @@ func (f *dataFacet) batch(ctx context.Context, call *session.ServerCall, c calle
 				return nil, at(i, err)
 			}
 			ops[i].Restore = &r
-		case "publish":
-			m, err := f.t.Fields("TopicPublish", v)
-			if err != nil {
-				return nil, at(i, invalid("%v", err))
-			}
-			topic := sval.String(m, "topic")
-			if err := c.own("topic", topic); err != nil {
-				return nil, at(i, err)
-			}
-			p, err := f.valueIn(m["payload"])
-			if err != nil {
-				return nil, at(i, err)
-			}
-			ops[i].Publish = &data.Publish{Topic: topic, Payload: p}
 		case "enqueue":
 			m, err := f.t.Fields("JobEnqueue", v)
 			if err != nil {
@@ -621,8 +607,6 @@ func (f *dataFacet) batch(ctx context.Context, call *session.ServerCall, c calle
 				ref["subject"] = opt(ops[i].Enqueue.Subject)
 			}
 			out[i] = f.t.MustUnion("OpResult", "job", f.mustStruct("JobRef", ref))
-		default:
-			out[i] = f.t.MustUnion("OpResult", "published", r.Published)
 		}
 	}
 	return out, nil

@@ -1,8 +1,7 @@
 // Package gen makes the files generated from the interface definitions:
 // vectors/ holds each interface's canonical encoding, hash and test
-// vectors, docs/ its reference, and the API packages' TypeScript files
-// (APIFile, PlatformAPIFile) their types. cmd/gen writes them, and a test
-// fails when the files on disk are stale.
+// vectors and docs/ its reference. cmd/gen writes them, and a test fails
+// when the files on disk are stale.
 package gen
 
 import (
@@ -117,13 +116,6 @@ func Files() (map[string][]byte, error) {
 	out["vectors/index.json"] = b
 	out["vectors/interfaces.cbor"] = list
 	out["docs/README.md"] = []byte(DocIndex())
-	ts, err := TSFiles()
-	if err != nil {
-		return nil, err
-	}
-	for p, b := range ts {
-		out[p] = b
-	}
 	return out, nil
 }
 

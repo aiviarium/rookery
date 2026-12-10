@@ -343,7 +343,6 @@ func TestMemberBuiltinGrants(t *testing.T) {
 	gs := grantsOf(t, desired(t, e))
 	wantUse := []string{
 		"rookery.hosts", "rookery.provisioners", "rookery.machines", "rookery.services",
-		"rookery.p.*", "rookery.console",
 		"rookery.access", "rookery.jobs", "rookery.secrets", "rookery.accounts",
 	}
 	for _, f := range wantUse {

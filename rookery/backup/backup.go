@@ -71,7 +71,7 @@ type Skipped struct {
 // Excluded is what a backup never holds.
 var Excluded = []string{
 	"the offline CA's key, unless this machine keeps it (a single-machine install)",
-	"plugin folders and web builds (rebuilt from the state)",
+	"plugin folders (rebuilt from the state)",
 }
 
 // OfflineCAKeyName is where an earlier release's archive holds the mesh's

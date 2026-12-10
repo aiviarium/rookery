@@ -5,7 +5,7 @@ Host features are what a plugin installs on a host, each named `plugin/feature`.
 ## Declaring a feature {#declaring_a_feature}
 
 ```
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 docker: plugin(name = "Docker", version = "0.10.0", permissions = [machines_apply]) {
   /// The Docker engine on a nest, for Rookery's machines.

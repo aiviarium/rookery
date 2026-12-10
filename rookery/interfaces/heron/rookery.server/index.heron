@@ -151,26 +151,10 @@ ServerInfo: type {
   upgrade?: Upgrade
   /// Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once.
   can_upgrade?: Bool
-  /// The web build the hub serves, and how the last follow of the server's upgrade went. Absent when the server keeps no web builds.
-  web?: ServerWeb
   /// Where the server is reached.
   network?: ServerNetwork
   /// Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it.
   identity_stack?: Bool
-}
-
-/// The web build the hub serves, and how the last follow of the server's upgrade went.
-ServerWeb: type {
-  /// The digest of the build the hub serves. Absent when it serves none.
-  serving?: String
-  /// The URL of the web source the server follows.
-  source?: String
-  /// The digest of the build waiting to be accepted.
-  candidate?: String
-  /// When the server last took the web build from its source after an upgrade.
-  followed_at?: Timestamp
-  /// Why that follow failed, when it did.
-  follow_error?: String
 }
 
 /// How the last upgrade of the server is. Readers treat values they don't know as failed.
@@ -211,8 +195,6 @@ UpgradeRequest: type {
   version?: String
   /// Upgrade even when the release has blockers: installed plugins that would stop working on it, or no manifest to check them against.
   force?: Bool
-  /// Also take the client web build from the web source along, once the new server is up. Default true when a web source is set.
-  web?: Bool
 }
 
 /// What to do with the identity stack of an earlier release.
@@ -255,7 +237,7 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.10.0", case = camel, doc_key = "doc") {
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.11.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -315,14 +297,19 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.10.0", case 
   JobId = alias(69)
   JobRef = struct(78)
   ReleaseCheck = struct(128)
-  ServerInfo = struct(129)
+  ServerInfo = struct(129) {
+    /// Removed: the hub serves no web build.
+    removed(web?: Bytes, after = can_upgrade)
+  }
   UpgradeState = enum(130, sigils = [128, 129, 130, 131, 132])
   Upgrade = struct(131)
-  UpgradeRequest = struct(132)
+  UpgradeRequest = struct(132) {
+    /// Removed: no web build follows an upgrade.
+    removed(web?: Bool, after = force)
+  }
   ServerBackup = struct(133)
   ReleaseBlocker = struct(134)
   ServerProblem = struct(135)
-  ServerWeb = struct(593)
   Backup = struct(594)
   BackupData = struct(595)
   BackupPut = struct(596)

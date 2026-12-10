@@ -17,6 +17,11 @@ import (
 
 type storage struct{ s *Store }
 
+func valueArg(v api.Value) (string, error) {
+	b, err := dyn.Marshal(v)
+	return string(b), err
+}
+
 func checkStorageKey(k api.StorageKey) error {
 	switch k.Scope {
 	case api.StorageGlobal:

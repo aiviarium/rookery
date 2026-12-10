@@ -12,9 +12,10 @@ var (
 	Apps = define("rookery.apps", "1.0.0", "rookery.apps on node rookery",
 		"What apps declare about themselves: their collections, kinds of space and settings, in one idempotent declaration with a version.")
 	// Data is rows of collections and live queries.
-	Data = define("rookery.data", "1.0.0", "rookery.data on node rookery",
+	Data = define("rookery.data", "1.1.0", "rookery.data on node rookery",
 		"Rows of the collections apps declare, queried with structured filters, aggregates, history and batches; live queries and change feeds as streams.").
-		retire(schema.SpaceType, 174, 181).retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 30, 35)
+		retire(schema.SpaceType, 174, 181).retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 30, 35).
+		retire(schema.SpaceType, 150, 150)
 	// Spaces is spaces.
 	Spaces = define("rookery.spaces", "1.0.0", "rookery.spaces on node rookery",
 		"Spaces, the shared places rows, documents and entities live in, and the kinds apps contribute.")
@@ -22,8 +23,11 @@ var (
 	Entities = define("rookery.entities", "1.0.0", "rookery.entities on node rookery",
 		"The things apps register by URI so others can resolve, search, read and reference them.")
 	// Documents is documents edited together.
-	Documents = define("rookery.documents", "1.0.0", "rookery.documents on node rookery",
-		"Documents people edit together: records, content as Markdown, ProseMirror JSON or text, server-side edits, live Yjs sync as byte streams, and saved versions.")
+	Documents = define("rookery.documents", "1.1.0", "rookery.documents on node rookery",
+		"Documents, which are Markdown text: records, content as Markdown or plain text with its revision, edits at the revision they read, and saved versions.").
+		retire(schema.SpaceType, 79, 80).retire(schema.SpaceType, 136, 138).retire(schema.SpaceType, 141, 142).retire(schema.SpaceType, 147, 147).
+		retire(schema.SpaceMethod, 7, 7).retire(schema.SpaceMethod, 11, 11).
+		retire(schema.SpaceSigil, 129, 129).retire(schema.SpaceSigil, 131, 131)
 	// Issues is the issues of projects and teams.
 	Issues = define("rookery.issues", "1.0.0", "rookery.issues on node rookery",
 		"The issues of spaces with a key, such as projects and teams: numbered by the key, with workflow states from the space's settings, priorities, assignees, labels, estimates, due dates, cycles, sub-issues and relations, a manual order for boards, saved views, comments, activity, descriptions as documents, issue:// entities, notifications and a live watch.")
@@ -43,9 +47,6 @@ var (
 	// Blobs is files by id.
 	Blobs = define("rookery.blobs", "1.0.0", "rookery.blobs on node rookery",
 		"Files kept by id and hash, sent and read as byte streams.")
-	// Topics is durable topics.
-	Topics = define("rookery.topics", "1.0.0", "rookery.topics on node rookery",
-		"Durable topics with subscriptions, acknowledgements in a bidirectional stream, and dead letters.")
 	// Events is events at most once.
 	Events = define("rookery.events", "1.0.0", "rookery.events on node rookery",
 		"Events delivered at most once to whoever listens now.")
@@ -65,5 +66,5 @@ var (
 // of their reference; Access, Secrets, Jobs and Audit are Rookery's.
 func Platform() []*Def {
 	return []*Def{Apps, Data, Spaces, Entities, Documents, Issues, Messages, Sources, Storage, Settings,
-		Blobs, Topics, Events, Notify, Users}
+		Blobs, Events, Notify, Users}
 }

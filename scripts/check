@@ -9,7 +9,6 @@
 #   platform    unit tests of rookery/platform/ and the conformance coverage of the storage spec
 #   pg          every test of rookery/platform/ and rookery/store/ on Postgres, in Docker
 #   s3          the platform's byte stores on S3, in Docker
-#   js          the Bun workspace: lint, types, tests and the replica bundle current
 #   spec        heron check, lint and fmt on the specs and the guide; Vale on the plugins' guides
 #   sh          the install scripts parse, pass shellcheck and install against signed releases
 #   plugins     a built-in plugin that changed has a new version since BASE (default HEAD~1)
@@ -21,7 +20,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root=$PWD
 export SPARROW_DIR="${SPARROW_DIR:-$root/../sparrow}"
-lanes="go gen rookery integration platform pg s3 js spec sh plugins"
+lanes="go gen rookery integration platform pg s3 spec sh plugins"
 have() { command -v "$1" >/dev/null 2>&1; }
 log() { printf '\n== %s\n' "$*"; }
 skip() { printf 'skip: %s\n' "$*"; }
@@ -78,21 +77,6 @@ lane_platform() {
 lane_pg() { gowork; rookery/platform/scripts/test-pg.sh; }
 lane_s3() { gowork; rookery/platform/scripts/test-s3.sh; }
 
-lane_js() {
-  have bun || { echo "js: Bun is needed (https://bun.sh)" >&2; return 1; }
-  [ -d "$SPARROW_DIR/packages/sparrow" ] || { echo "js: no Sparrow checkout at $SPARROW_DIR" >&2; return 1; }
-  # @aiviarium/sparrow is linked from the checkout, which builds its dist.
-  (cd "$SPARROW_DIR/packages/sparrow" && bun install && bun run build)
-  bun install --frozen-lockfile
-  for p in api rookery/platform/packages/api; do log "$p"; (cd "$p" && bun run typecheck); done
-  for p in rookery/platform/packages/docs rookery/platform/packages/replica; do log "$p"; (cd "$p" && bun run check); done
-  log "replica bundle"
-  mkdir -p .cache
-  cp rookery/platform/replica/bundle/main.js .cache/bundle-committed.js
-  (cd rookery/platform/packages/replica && bun run build >/dev/null)
-  cmp -s rookery/platform/replica/bundle/main.js .cache/bundle-committed.js || { mv .cache/bundle-committed.js rookery/platform/replica/bundle/main.js; echo "rookery/platform/replica/bundle is stale: run make -C rookery/platform replica-bundle and commit it"; return 1; }
-}
-
 lane_spec() {
   have vale || { echo "spec: Vale is needed (https://vale.sh): heron's prose lints and the guides' check run it" >&2; return 1; }
   vale sync >/dev/null
@@ -102,8 +86,8 @@ lane_spec() {
 }
 
 lane_sh() {
-  sh -n install.sh; bash -n recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh scripts/e2e-docker.sh rookery/platform/scripts/*.sh
-  if have shellcheck; then shellcheck install.sh scripts/test-install.sh recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh rookery/platform/scripts/test-pg.sh rookery/platform/scripts/test-s3.sh; else skip "no shellcheck"; fi
+  sh -n install.sh; bash -n recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/e2e-docker.sh rookery/platform/scripts/*.sh
+  if have shellcheck; then shellcheck install.sh scripts/test-install.sh recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work rookery/platform/scripts/test-pg.sh rookery/platform/scripts/test-s3.sh; else skip "no shellcheck"; fi
   if have actionlint; then actionlint; else skip "no actionlint"; fi
   sh scripts/test-install.sh
   # Ubuntu's openssl is older than 3.5, which checks the signature; Alpine's is current.

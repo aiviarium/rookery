@@ -22,7 +22,7 @@ import (
 
 // Enrolling a host over SSH from the server (Hosts.sshKey, probe and add):
 // what `rookery host add` does from a person's machine, done by rookery
-// serve with its own SSH key, so the console can do it. The server's key
+// serve with its own SSH key, so a client can do it. The server's key
 // and the host keys it trusts are in StateDir/ssh. A password given for
 // the first login stays in this process's memory until the job takes it,
 // and never reaches the job's parameters, its log or a command line.

@@ -834,83 +834,6 @@ rookery plugin source list [--json]
 | --- | --- |
 | `--json` | print JSON |
 
-### `rookery web status` {#cli_rookery_web_status}
-
-The web build the hub serves, its source and the versions kept.
-
-```text
-rookery web status [--json]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--json` | print JSON |
-
-### `rookery web source set` {#cli_rookery_web_source_set}
-
-Set where the web build is fetched from.
-
-```text
-rookery web source set URL [--sha256 HEX] [--sha256-url URL]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--sha256 VALUE` | the archive's SHA-256 in hex: a fetch that does not match is refused |
-| `--sha256-url VALUE` | the address of a file with the SHA-256 (default: the archive's address with .sha256 added, when that exists) |
-
-### `rookery web source remove` {#cli_rookery_web_source_remove}
-
-Remove the web source.
-
-```text
-rookery web source remove
-```
-
-### `rookery web check` {#cli_rookery_web_check}
-
-Fetch the web source's archive and keep it as the candidate.
-
-```text
-rookery web check [--json]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--json` | print JSON |
-
-### `rookery web accept` {#cli_rookery_web_accept}
-
-Unpack the candidate as a new version and serve it.
-
-```text
-rookery web accept DIGEST | --yes
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--yes` | accept the candidate the last check fetched, without naming its digest |
-
-### `rookery web upload` {#cli_rookery_web_upload}
-
-Unpack a tar.gz archive from here as a new version and serve it.
-
-```text
-rookery web upload FILE|- [--sha256 HEX]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--sha256 VALUE` | the archive's SHA-256 in hex, checked when it has arrived |
-
-### `rookery web use` {#cli_rookery_web_use}
-
-Serve a version the server keeps, such as the one before.
-
-```text
-rookery web use VERSION
-```
-
 ### `rookery user list` {#cli_rookery_user_list}
 
 The issuer's accounts, with their state.
@@ -1301,7 +1224,6 @@ rookery server upgrade [--to VERSION] [--force] [--via-hub] [--no-follow]
 | --- | --- |
 | `--force` | upgrade even when installed plugins would stop working on the release, or it has no manifest to check them against |
 | `--no-follow` | do not stream the job's log; wait for the server to say how the upgrade came out |
-| `--no-web` | do not take the client web build from the web source along |
 | `--to VALUE` | a release's version, such as 0.9.1 (default: the newest, which has to be newer than the one that runs) |
 | `--via-hub` | on the server as root too, ask the server to upgrade itself through the hub, as from another machine |
 

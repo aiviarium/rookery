@@ -5,7 +5,7 @@
 //	/etc/rookery/server.json   the hub (its hub section) and rookery serve
 //	/etc/rookery/ca.pem        the CA of the identity provider's certificate
 //	/var/lib/rookery/          the data directory:
-//	  hub/                     the sparrow hub's config and state, addrs.json and web assets
+//	  hub/                     the sparrow hub's config and state, and addrs.json
 //	  serve/                   rookery serve's files
 //	  secrets/                 every generated secret, readable by rookery only
 //	/run/rookery/rookery.sock  the local socket
@@ -324,10 +324,6 @@ type Hub struct {
 	// (sparrow.hub.enroll); an administrator adopts them, or they bring an
 	// enrollment token one minted.
 	Enroll bool `json:"enroll,omitempty"`
-	// WebDir is a directory the hub serves at its root when sign-in is
-	// on, for people who open the hub in a browser: a client's web build.
-	// Rookery has none of its own; "" serves nothing there.
-	WebDir string `json:"webDir,omitempty"`
 	// Gateway serves Sparrow's HTTP gateway (POST /sparrow/call/…) for
 	// callers with a bearer token; default on when sign-in is.
 	Gateway *bool `json:"gateway,omitempty"`
@@ -444,9 +440,6 @@ type Issuer struct {
 	// hub.oidc's issuer.
 	CertFile string `json:"certFile"`
 	KeyFile  string `json:"keyFile"`
-	// Redirects are the web addresses besides loopback that clients sign
-	// in from, such as the hub's root.
-	Redirects []string `json:"redirects,omitempty"`
 	// Admin is the person to invite as the first administrator while no
 	// administrator is active.
 	Admin *IssuerAdmin `json:"admin,omitempty"`

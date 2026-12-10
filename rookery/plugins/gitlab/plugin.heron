@@ -1,12 +1,12 @@
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// GitLab's CLI and sign-in for rookery machines.
 gitlab: plugin(
   name = "GitLab",
-  version = "0.2.0",
+  version = "0.3.0",
   icon = "gitlab",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 ) {
   /// glab, with git using its login. gitlab.com or a self-managed GitLab.

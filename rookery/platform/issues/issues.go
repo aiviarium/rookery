@@ -17,7 +17,6 @@ package issues
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -602,19 +601,6 @@ func (s *Issues) Create(ctx context.Context, n NewIssue) (Issue, error) {
 			return Issue{}, err
 		}
 	}
-	// The description's first state is made before anything is written:
-	// Markdown needs the replica, and without it nothing is made.
-	var initial []byte
-	if s.o.Documents != nil {
-		if n.Description != "" {
-			c, _ := markdown(n.Description)
-			if initial, err = s.o.Documents.Initial(ctx, c); err != nil {
-				return Issue{}, fmt.Errorf("the description: %w", err)
-			}
-		} else if initial, err = s.o.Documents.Initial(ctx, nil); err != nil {
-			initial = nil // the first editor adds the first paragraph
-		}
-	}
 	now := time.Now()
 	values := api.Values{"title": title, "state": st.ID, "category": st.Category, "priority": int64(n.Priority),
 		"prioritySort": prioritySort(n.Priority), "dueSort": dueSort(n.Due)}
@@ -667,7 +653,7 @@ func (s *Issues) Create(ctx context.Context, n NewIssue) (Issue, error) {
 	number := int64Of(r.Values["number"])
 	patch := api.Values{"key": sp.Key + "-" + strconv.FormatInt(number, 10)}
 	if s.o.Documents != nil {
-		doc, err := s.o.Documents.Create(ctx, documents.NewDocument{Parent: uri, Space: &n.Space, Title: title, CreatedBy: n.By, Initial: initial})
+		doc, err := s.o.Documents.Create(ctx, documents.NewDocument{Parent: uri, Space: &n.Space, Title: title, CreatedBy: n.By, Content: n.Description})
 		if err != nil {
 			s.log.Warn("an issue is made without its description", "issue", uri, "err", err)
 		} else {
@@ -686,11 +672,6 @@ func (s *Issues) Create(ctx context.Context, n NewIssue) (Issue, error) {
 	s.index(ctx, i, states)
 	s.tellAssigned(ctx, i, n.By, assignees)
 	return i, nil
-}
-
-// markdown is Markdown as content for the documents' replica.
-func markdown(md string) (documents.Content, error) {
-	return json.Marshal(map[string]string{documents.FormatMarkdown: md})
 }
 
 // Change is changes to an issue; nil fields stay.

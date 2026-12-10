@@ -2,13 +2,10 @@ package wiring
 
 import (
 	"context"
-	"errors"
-	"slices"
 
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
-	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // PluginRecords are the plugin manager's records as rookery.plugins
@@ -48,14 +45,9 @@ func (r records) Delete(ctx context.Context, id string) error { return r.st.Dele
 
 // PluginManager is the plugin manager as rookery.plugins uses it, with
 // definitions evaluated in this process.
-func PluginManager(m *pluginmanager.Manager, st pluginmanager.Store) facet.PluginManager {
-	return pluginManager{m: m, st: st}
-}
+func PluginManager(m *pluginmanager.Manager) facet.PluginManager { return pluginManager{m} }
 
-type pluginManager struct {
-	m  *pluginmanager.Manager
-	st pluginmanager.Store
-}
+type pluginManager struct{ m *pluginmanager.Manager }
 
 func (r pluginManager) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
 	return plugindef.ReadDir(ctx, dir)
@@ -77,16 +69,4 @@ func (r pluginManager) Uninstall(ctx context.Context, id string) error {
 func (r pluginManager) SetEnabled(ctx context.Context, id string, on bool) error {
 	_, err := r.m.SetEnabled(ctx, id, on)
 	return err
-}
-
-func (r pluginManager) State(ctx context.Context, id string) (facet.RuntimePlugin, bool, error) {
-	rec, err := r.st.Get(ctx, id)
-	if errors.Is(err, rk.ErrNotFound) {
-		return facet.RuntimePlugin{}, false, nil
-	}
-	if err != nil {
-		return facet.RuntimePlugin{}, false, err
-	}
-	active := slices.Contains(r.m.Active(), id)
-	return facet.RuntimePlugin{Enabled: rec.Enabled, Active: active, Problem: rec.Problem, Facets: r.m.FacetsOf(id)}, true, nil
 }

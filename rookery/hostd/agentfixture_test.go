@@ -10,7 +10,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
 )
 
-// The scripted agent of webdev reports its program status through a real terminal and holder: its status
+// The scripted agent reports its program status through a real terminal and holder: its status
 // follows what it does, and keys and sends drive it.
 func TestAgentFixture(t *testing.T) {
 	exe, err := os.Executable()

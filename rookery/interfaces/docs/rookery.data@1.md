@@ -4,9 +4,9 @@
 
 Rows of the collections apps declare, queried with structured filters, aggregates, history and batches; live queries and change feeds as streams.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.data on node rookery
-- Hash: `016a3db3e20d9d51ab5e3ac1be9358939c4fe32044340d0117774ce629bdf65456`
+- Hash: `01106cccea942349228dbf19e53126b8b67bdc3d505c03e5d6bbc2798d4c8afe5e`
 - Vectors: [vectors/rookery.data@1.json](../vectors/rookery.data@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -26,7 +26,7 @@ Reading and writing rows.
 | 6 | `upsert` | [Upsert](#upsert) | [Row](#row) | use | invalid_argument, not_found, permission_denied | Inserts a row, or updates the one whose on fields match. |
 | 7 | `delete` | [Delete](#delete) | [Row](#row) | use | not_found, permission_denied, aborted | Deletes a row: to the trash when the collection has one, for good with purge. |
 | 8 | `restore` | [Restore](#restore) | [Row](#row) | use | not_found, permission_denied | Takes a row out of the trash. (idempotent) |
-| 9 | `batch` | [Batch](#batch) | list<[OpResult](#opresult)> | use | invalid_argument, not_found, permission_denied, aborted | Writes, topic messages and jobs in one transaction. A problem's path starts with the op's index. |
+| 9 | `batch` | [Batch](#batch) | list<[OpResult](#opresult)> | use | invalid_argument, not_found, permission_denied, aborted | Writes and jobs in one transaction. A problem's path starts with the op's index. |
 | 10 | `import` | [Import](#import) | [ImportResult](#importresult) | use | invalid_argument, not_found, permission_denied | Imports up to 500 rows in one transaction, reporting the rows that fail by index. |
 | 11 | `history` | [HistoryRequest](#historyrequest) | [HistoryPage](#historypage) | use | not_found | A row's changes, field by field, newest first. (idempotent) |
 | 12 | `collections` | [CollectionsQuery](#collectionsquery) | list<[CollectionInfo](#collectioninfo)> | use |  | The collections and their fields. (idempotent) |
@@ -457,15 +457,6 @@ struct 149. A row to take out of the trash.
 | 0 | `collection` | [CollectionRef](#collectionref) | The collection. |
 | 1 | `id` | [RecordId](#recordid) | The row. |
 
-### TopicPublish
-
-struct 150. A message for a durable topic, published only if the transaction commits.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `topic` | string | The topic, one the caller owns. |
-| 1 | `payload` | [Value](#value) | The message. |
-
 ### JobEnqueue
 
 struct 151. A job to enqueue only if the transaction commits.
@@ -487,7 +478,7 @@ union 152. One write of a batch.
 | 2 | `upsert` | [Upsert](#upsert) | Insert or update a row. |
 | 3 | `delete` | [Delete](#delete) | Delete a row. |
 | 4 | `restore` | [Restore](#restore) | Restore a row. |
-| 5 | `publish` | [TopicPublish](#topicpublish) | Publish to a topic. |
+| 5 | `publish` | bytes | Removed. |
 | 6 | `enqueue` | [JobEnqueue](#jobenqueue) | Enqueue a job. |
 
 ### Batch
@@ -506,7 +497,7 @@ union 154. What one write of a batch gave.
 | Tag | Variant | Type | |
 |---|---|---|---|
 | 0 | `row` | [Row](#row) | The row as it is now. |
-| 1 | `published` | uint | The message's position on its topic. |
+| 1 | `published` | uint | Removed. |
 | 2 | `job` | [JobRef](#jobref) | The job. |
 
 ### ImportMode

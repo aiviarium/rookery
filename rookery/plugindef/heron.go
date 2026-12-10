@@ -232,11 +232,6 @@ func Evaluate(ctx context.Context, fsys fs.FS) (*Evaluation, error) {
 	if err := m.CheckDefinition(d); err != nil {
 		return nil, err
 	}
-	if m.Entry.Client != "" {
-		if _, err := fs.Stat(fsys, m.Entry.Client); err != nil {
-			return nil, fmt.Errorf("plugin %s: its client module %s is missing from its folder: %w", m.ID, m.Entry.Client, rk.ErrInvalid)
-		}
-	}
 	ev.Definition = d
 	return ev, nil
 }
@@ -315,7 +310,7 @@ func manifestOf(n *library.Node) (*Manifest, error) {
 		return nil, err
 	}
 	m := &Manifest{ID: id, Name: stringArg(n, "name"), Version: stringArg(n, "version"), Description: prose(n.Doc),
-		Icon: stringArg(n, "icon"), License: stringArg(n, "license"), Entry: Entry{Definition: DefinitionFile, Client: stringArg(n, "client")}}
+		Icon: stringArg(n, "icon"), License: stringArg(n, "license"), Entry: Entry{Definition: DefinitionFile}}
 	if r, ok := n.Args["requires"].(map[string]any); ok {
 		m.Requires.Rookery, _ = r["rookery"].(string)
 		m.Requires.Capabilities = strs(asList(r["capabilities"]))
@@ -329,9 +324,6 @@ func manifestOf(n *library.Node) (*Manifest, error) {
 	}
 	for _, p := range strs(listArg(n, "permissions")) {
 		m.Permissions = append(m.Permissions, permissionValues[p])
-	}
-	if c := m.Entry.Client; c != "" && !strings.HasSuffix(c, ".js") && !strings.HasSuffix(c, ".mjs") {
-		return nil, invalid("plugin %s: its client module %s isn't a .js or .mjs file", id, c)
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/data"
-	"github.com/aiviarium/rookery/rookery/platform/documents"
 	"github.com/aiviarium/rookery/rookery/platform/entities"
 	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
 	"github.com/aiviarium/rookery/rookery/platform/issues"
@@ -107,10 +106,16 @@ func TestDocumentPages(t *testing.T) {
 	wantCode(t, "after a page of another parent", err, status.InvalidArgument)
 
 	// Search finds pages by their text, and mentions are backlinks.
-	if err := e.docs.SetIndex(e.ctx, uuidOf(t, d), documents.Index{Title: "Dogwood", Text: "kestrel migration notes",
-		Mentions: []string{uri(c), "not a uri"}}); err != nil {
+	notes := "kestrel migration notes, see [Cedar](" + uri(c) + ")"
+	edit := func(revision uint64) error {
+		_, err := e.call(mo, "rookery.documents", "Documents.edit", dt.MustStruct("EditDocument",
+			map[string]any{"id": d["id"], "revision": revision, "content": notes}))
+		return err
+	}
+	if err := edit(1); err != nil {
 		t.Fatal(err)
 	}
+	wantCode(t, "an edit at a past revision", edit(1), status.Aborted)
 	r := e.fields("rookery.entities", "SearchResult", e.must(mo, "rookery.entities", "Entities.search",
 		et.MustStruct("EntitySearch", map[string]any{"text": "kestrel", "schemes": []any{"document"}, "spaces": []any{}})))
 	hits := r["hits"].([]any)

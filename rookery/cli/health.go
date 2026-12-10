@@ -159,9 +159,6 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 			if st := str(p["state"]); st == "failed" {
 				add("error", name, problemOf(p))
 			}
-			if r, ok := p["restarts"]; ok {
-				add("warn", name, fmt.Sprintf("its server half restarted %v times in the last ten minutes", r))
-			}
 			h.Plugins = append(h.Plugins, p)
 		}
 	}
@@ -332,9 +329,9 @@ func (h *health) print(e *Env) {
 	if len(h.Plugins) > 0 {
 		fmt.Fprintln(e.Stdout)
 		tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "PLUGIN\tVERSION\tSTATE\tRESTARTS")
+		fmt.Fprintln(tw, "PLUGIN\tVERSION\tSTATE")
 		for _, p := range h.Plugins {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", p["id"], p["version"], p["state"], or(str(p["restarts"]), "0"))
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", p["id"], p["version"], p["state"])
 		}
 		_ = tw.Flush()
 	}

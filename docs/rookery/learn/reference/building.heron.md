@@ -6,7 +6,6 @@
 | --- | --- |
 | `rookery/` | The one Go module of Rookery. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own. Its records are on the platform's storage, in `store/` |
 | `rookery/interfaces/` | The interface documents of every facet, with test vectors and their generator |
-| `api/` | `@aiviarium/rookery-api`, the TypeScript types of every interface |
 | `rookery/plugin/` | The Heron kinds a plugin's `plugin.heron` is written in, at the version of Rookery's plugin API |
 | `rookery/plugins/` | The built-in plugins, embedded in the program with their Heron definitions |
 | `rookery/provision/ansible/` | The Ansible role an apply runs on a host, embedded in the program |
@@ -42,7 +41,6 @@ After changing a built-in plugin's `plugin.heron`, raise its version there. The 
 | `integration` | The whole program on its SQLite state |
 | `platform` | The platform's tests that need no Postgres, and the conformance coverage of the storage spec |
 | `pg`, `s3` | The platform's tests on Postgres and its byte stores on S3, in throwaway Docker containers |
-| `js` | The Bun workspace: lint, types, tests, and that the replica's bundle is current |
 | `spec` | `heron check`, `lint` and `fmt` on the specs and these pages, and Vale on the plugins' guides |
 | `sh` | The install scripts: syntax, shellcheck and an install against signed releases |
 | `plugins` | A built-in plugin that changed has a new version |

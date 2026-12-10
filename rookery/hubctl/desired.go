@@ -76,12 +76,6 @@ func BuiltinGrants(issuerID string) []rk.Grant {
 		// Members run services on the hosts they were granted manage on, and
 		// see only those.
 		{Principal: g(RoleMember), Facet: "rookery.services", Level: "use"},
-		// Plugins' facets (rookery.p.<plugin>) are for everyone signed in;
-		// their methods of level admin are marked manage.
-		{Principal: g(RoleMember), Facet: "rookery.p.*", Level: "use"},
-		// The console's views hold only what the caller may view, and the
-		// facet ships the console's web module.
-		{Principal: g(RoleMember), Facet: "rookery.console", Level: "use"},
 		// Rookery's own facets that members use: each enforces per-resource
 		// access, ownership or admin gates on its own methods.
 		{Principal: g(RoleMember), Facet: "rookery.access", Level: "use"},
@@ -102,7 +96,7 @@ func BuiltinGrants(issuerID string) []rk.Grant {
 // member uses.
 var PlatformFacets = []string{"rookery.apps", "rookery.blobs", "rookery.data", "rookery.directory", "rookery.documents", "rookery.entities",
 	"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.settings", "rookery.sources", "rookery.spaces",
-	"rookery.storage", "rookery.topics", "rookery.users"}
+	"rookery.storage", "rookery.users"}
 
 // RoleLevel is the level a caller's groups give everywhere under a facet
 // name, such as host.<hex> or rookery.provisioners: the highest of the

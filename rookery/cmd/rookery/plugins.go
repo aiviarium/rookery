@@ -14,15 +14,13 @@ import (
 )
 
 // servePlugins adds the plugin manager's pieces to `rookery serve`: the
-// plugins' records and the plugin manager, which publishes their client
-// halves.
+// plugins' records and the plugin manager.
 func servePlugins(_ context.Context, st *store.Store, c *config.Server, o *serve.Options) error {
 	log := o.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 	dir := config.ServeDir(c.DataDir)
-	modules := config.AssetsDir(config.HubDir(c.DataDir))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
@@ -35,9 +33,8 @@ func servePlugins(_ context.Context, st *store.Store, c *config.Server, o *serve
 	// The plugins' records, as rookery.plugins reads them.
 	o.PluginRecords = wiring.PluginRecords(pstore)
 
-	m := pluginmanager.New(pluginmanager.Options{Store: pstore, AssetsDir: modules, Jobs: st.Jobs(), Log: log.With("part", "plugins")})
-	o.Hub.Dynamic = m
-	o.PluginManager = wiring.PluginManager(m, pstore)
+	m := pluginmanager.New(pluginmanager.Options{Store: pstore, Jobs: st.Jobs(), Log: log.With("part", "plugins")})
+	o.PluginManager = wiring.PluginManager(m)
 	o.Background = append(o.Background, m.Run)
 	return nil
 }

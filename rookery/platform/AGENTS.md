@@ -15,8 +15,6 @@ Packages of the rookery module, under `github.com/aiviarium/rookery/rookery/plat
 | `documents/`, `issues/`, `messages/`, `sources/` | The first-party apps |
 | `pg/`, `sqlite/` | The Postgres and SQLite backends, the only code that reaches a database |
 | `facets/` | The Sparrow facets that serve it all, bound to their interfaces in `../interfaces/` (`platform.go`) by `../interfaces/conform` |
-| `packages/api/`, `packages/docs/` | The TypeScript packages for clients: the generated API and the documents' helpers |
-| `packages/replica/`, `replica/` | The live documents' Yjs replica, and the Go side that runs its bundle on Bun |
 | `internal/` | Helpers: ids, names, ranks, signals, and `hubtest` |
 
 ## Checks
@@ -25,8 +23,8 @@ Packages of the rookery module, under `github.com/aiviarium/rookery/rookery/plat
 scripts/check platform          # the tests that need no Postgres, and the conformance coverage of the spec
 scripts/check pg                # every test on Postgres, in a throwaway Docker container
 scripts/check s3                # the byte stores on S3, against Garage in Docker
-scripts/check gen js            # the generated files are current; the Bun packages and the replica bundle
-make -C rookery/platform gen    # after changing ../interfaces/: documents, vectors, docs and packages/api
+scripts/check gen               # the generated files are current
+make -C rookery/platform gen    # after changing ../interfaces/: documents, vectors and docs
 make -C rookery/platform pg-up  # a local Postgres for single tests; export what it prints as ROOKERY_TEST_POSTGRES
 ```
 

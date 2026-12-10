@@ -13,7 +13,7 @@
 | `claude-prompt.cast` | Claude Code 2.1.325: a prompt, its answer and an interruption, with titles in UTF-8 |
 | `claude-resize.cast` | Claude Code resized while it answers |
 
-`casts/NAME.screens.json` is what xterm.js, the console's emulator, shows at each marker and at the end. The corpus
+`casts/NAME.screens.json` is what xterm.js, the reference emulator, shows at each marker and at the end. The corpus
 tests hold rookeryd's emulator to it. After adding a cast, write them again:
 
 ```bash

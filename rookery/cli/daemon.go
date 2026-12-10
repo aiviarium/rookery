@@ -23,7 +23,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/upgrade"
-	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 // serverHubURL is the hub's base URL that a server.json describes, which
@@ -204,7 +203,6 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 	}
-	o.Web, o.WebDir = &webbuild.Store{Dir: config.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {
 		o.Upgrade = &ch
 	}

@@ -1,4 +1,4 @@
-// rookery.plugins 2.9.0, generated from its document by heron's
+// rookery.plugins 2.10.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -233,16 +233,12 @@ PluginInfo: type {
   permissions: List(String)
   /// What it contributes, as evaluated and accepted at install.
   definition: PluginDefinition
-  /// The facets node rookery publishes for it: the one that carries its client half.
-  facets: List(String)
   /// When it was installed.
   installed_at: Timestamp
   /// When it last changed.
   updated_at: Timestamp
   /// The source's release it was installed from, when the source follows releases.
   release?: String
-  /// How often its server half restarted, in releases that ran one. Always absent now.
-  restarts?: u64
   /// A Lucide icon name from its manifest, such as container, for clients to draw.
   icon?: String
 }
@@ -335,7 +331,7 @@ SetSource: type {
   release_url?: String
 }
 
-rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.9.0", case = camel, doc_key = "doc") {
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.10.0", case = camel, doc_key = "doc") {
   service(sources, id = 0, name = "Sources") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -420,7 +416,12 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.9.0", case
   CheckUpdates = struct(133)
   AcceptUpdate = struct(134)
   PluginState = enum(135, sigils = [131, 132, 133, 134])
-  PluginInfo = struct(136)
+  PluginInfo = struct(136) {
+    /// Removed: plugins have no client half.
+    removed(facets?: List(String), after = definition)
+    /// Removed: plugins have no server half.
+    removed(restarts?: u64, after = release)
+  }
   InstallPlugins = struct(137)
   SetEnabled = struct(138)
   AcceptedPlugin = struct(139)

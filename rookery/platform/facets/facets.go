@@ -1,6 +1,6 @@
 // Package facets serves the platform's facilities and parts as facets of
-// node rookery, such as rookery.topics, rookery.events, rookery.notify,
-// rookery.storage, rookery.users and rookery.data, each implementing its
+// node rookery, such as rookery.events, rookery.notify, rookery.storage,
+// rookery.users and rookery.data, each implementing its
 // interface of the same name.
 //
 // Who may do what:
@@ -9,7 +9,7 @@
 //   - Members of the built-in group admins do too.
 //   - A person (user:<sub>) is recorded on each call (Users.Seen); one who
 //     is disabled is refused everything.
-//   - Names that are "the caller's own" (job kinds, leases, topics, events,
+//   - Names that are "the caller's own" (job kinds, leases, events,
 //     storage namespaces, audit actions) start with the caller's
 //     namespace and a dot: the node id for node:<id>, user.<sub> for a
 //     person. Trusted callers and admins use any name.
@@ -85,7 +85,7 @@ type Deps struct {
 }
 
 // Names of the facilities' facets Build always makes, in its order.
-var Names = []string{"rookery.directory", "rookery.events", "rookery.notify", "rookery.storage", "rookery.topics", "rookery.users"}
+var Names = []string{"rookery.directory", "rookery.events", "rookery.notify", "rookery.storage", "rookery.users"}
 
 // builders make every facet, by name. The facilities' are always made; a
 // part's builder returns nil, nil when its part is not in Deps.
@@ -107,7 +107,6 @@ var builders = []struct {
 	{"rookery.settings", buildSettings},
 	{"rookery.spaces", buildSpaces},
 	{"rookery.storage", buildStorage},
-	{"rookery.topics", buildTopics},
 	{"rookery.users", buildUsers},
 }
 
@@ -348,20 +347,6 @@ func (b base) failureOut(f *api.Failure) any {
 	return b.mustStruct("Failure", m)
 }
 
-func (b base) failureIn(v any) (api.Failure, error) {
-	m, err := b.t.Fields("Failure", v)
-	if err != nil {
-		return api.Failure{}, err
-	}
-	f := api.Failure{Code: sval.Uint(m, "status"), Message: sval.String(m, "message")}
-	if name, d := b.t.Variant("ErrorDetail", m["detail"]); name == "precondition" {
-		if p, err := b.t.Fields("Precondition", d); err == nil {
-			f.Reason = sval.String(p, "reason")
-		}
-	}
-	return f, nil
-}
-
 func (b base) levelOut(l api.Level) any {
 	if l == api.LevelNone {
 		return nil
@@ -429,5 +414,3 @@ func cursorOut(s string) any {
 	}
 	return []byte(s)
 }
-
-func millis(v uint64) time.Duration { return time.Duration(min(v, 1<<40)) * time.Millisecond }

@@ -2,18 +2,18 @@
 
 # rookery.documents@1
 
-Documents people edit together: records, content as Markdown, ProseMirror JSON or text, server-side edits, live Yjs sync as byte streams, and saved versions.
+Documents, which are Markdown text: records, content as Markdown or plain text with its revision, edits at the revision they read, and saved versions.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.documents on node rookery
-- Hash: `01e29e747647701a914e9b55f2b5eb22ce313fcdd965189271c1a54aa90f94fdfb`
+- Hash: `01705b3c0644188f52c941ab34722c44b709c44bc9e0b606a3ec13fd033c7558a4`
 - Vectors: [vectors/rookery.documents@1.json](../vectors/rookery.documents@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
 
 ## Service 0: Documents
 
-Documents and their content.
+Documents, which are Markdown text, and their versions.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
@@ -22,13 +22,11 @@ Documents and their content.
 | 2 | `list` | [Uri](#uri) | list<[DocumentInfo](#documentinfo)> | use |  | The documents attached to an entity, in their order. (idempotent) |
 | 3 | `update` | [UpdateDocument](#updatedocument) | [DocumentInfo](#documentinfo) | use | invalid_argument, not_found, permission_denied | Changes a document's title or place. Needs use on it; moving a page to another parent needs use there too, and manage on the page when the parent is in another space. |
 | 4 | `delete` | [DocumentId](#documentid) | unit | use | permission_denied | Deletes a document. Needs manage on it. (idempotent) |
-| 5 | `read` | [ReadDocument](#readdocument) | [DocumentContent](#documentcontent) | use | not_found | A document's content as Markdown, ProseMirror JSON or text. (idempotent) |
-| 6 | `edit` | [EditDocument](#editdocument) | [Edited](#edited) | use | invalid_argument, not_found, permission_denied | Edits a document on the server, merged with live edits. |
-| 7 | `sync` | [SyncRequest](#syncrequest) | [SyncStream](#syncstream) | use | not_found | Opens a document for live editing: Yjs messages as byte streams both ways. |
+| 5 | `read` | [ReadDocument](#readdocument) | [DocumentContent](#documentcontent) | use | not_found | A document's content as Markdown or plain text, with its revision. (idempotent) |
+| 6 | `edit` | [EditDocument](#editdocument) | [Edited](#edited) | use | aborted, invalid_argument, not_found, permission_denied | Replaces a document's content, when it is still at the revision the call names. Otherwise it changes nothing and fails with aborted and the current revision. |
 | 8 | `versions` | [DocumentId](#documentid) | list<[Version](#version)> | use | not_found | A document's saved versions, newest first. (idempotent) |
-| 9 | `saveVersion` | [SaveVersion](#saveversion) | [Version](#version) | use | not_found, permission_denied | Saves the document's state now as a named version. |
-| 10 | `restore` | [RestoreVersion](#restoreversion) | [Version](#version) | use | not_found, permission_denied | Makes a saved version the document's state again, saving the state before it as a version. |
-| 11 | `convert` | [Convert](#convert) | [Content](#content) | use | invalid_argument | Converts content between Markdown, ProseMirror JSON and text. (idempotent) |
+| 9 | `saveVersion` | [SaveVersion](#saveversion) | [Version](#version) | use | not_found, permission_denied | Saves the document's content now as a named version. |
+| 10 | `restore` | [RestoreVersion](#restoreversion) | [Version](#version) | use | not_found, permission_denied | Makes a saved version the document's content again, saving the content before it as a version. |
 
 ## Types
 
@@ -60,29 +58,6 @@ enum 76. A level on a resource. Each includes the ones before it.
 | 65 | `use` | Work with it: open sessions, read and write its data. |
 | 66 | `manage` | Change it, act on it as root, and grant levels on it. |
 
-### Value
-
-union 79. A value whose type is known only at run time, like JSON with bytes, times and ids.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `null` | unit | No value. |
-| 1 | `bool` | bool | true or false. |
-| 2 | `int` | int | A signed 64-bit integer. |
-| 3 | `float` | float64 | A 64-bit float. |
-| 4 | `text` | string | A text string. |
-| 5 | `bytes` | bytes | A byte string. |
-| 6 | `time` | timestamp | A point in time. |
-| 7 | `uuid` | uuid | A UUID. |
-| 8 | `list` | list<[Value](#value)> | A list of values. |
-| 9 | `map` | [ValueMap](#valuemap) | Values by name. |
-
-### ValueMap
-
-alias 80. Values by name.
-
-Encoded as map<string, [Value](#value)>.
-
 ### DocumentId
 
 alias 128. A document's id, a UUIDv7.
@@ -113,7 +88,7 @@ union 130. A document's content in one format.
 | Tag | Variant | Type | |
 |---|---|---|---|
 | 0 | `markdown` | string | Markdown. |
-| 1 | `prosemirror` | [Value](#value) | ProseMirror JSON. |
+| 1 | `prosemirror` | bytes | Removed. |
 | 2 | `text` | string | Plain text. |
 
 ### Format
@@ -123,7 +98,6 @@ enum 131. A format of content.
 | Sigil | Value | |
 |---|---|---|
 | 128 | `markdown` | Markdown. |
-| 129 | `prosemirror` | ProseMirror JSON. |
 | 130 | `text` | Plain text. |
 
 ### CreateDocument
@@ -135,7 +109,7 @@ struct 132. A document to make.
 | 0 | `parent` | [Uri](#uri) | The entity to attach it to. |
 | 1 | `space` | [SpaceId](#spaceid), optional | Its space. The parent's by default. |
 | 2 | `title` | string | Its title. |
-| 3 | `content` | [Content](#content), optional | Its first content. |
+| 3 | `content` | string, optional | Its first content, as Markdown of at most 1 MiB. |
 
 ### UpdateDocument
 
@@ -168,71 +142,27 @@ struct 135. A document's content.
 | 0 | `id` | [DocumentId](#documentid) | The document. |
 | 1 | `title` | string | Its title. |
 | 2 | `content` | [Content](#content) | Its content. |
-
-### InsertAt
-
-struct 136. Content to insert after a heading.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `after` | string | The heading's text. |
-| 1 | `content` | [Content](#content) | The content. |
-
-### SetSection
-
-struct 137. A section's new content.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `heading` | string | The section's heading. It is added at the end when missing. |
-| 1 | `content` | [Content](#content) | Its new content, under the heading. |
-
-### EditOp
-
-union 138. An edit made on the server, merged with live edits.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `replace` | [Content](#content) | Replace everything. |
-| 1 | `append` | [Content](#content) | Add at the end. |
-| 2 | `insert` | [InsertAt](#insertat) | Insert after a heading. |
-| 3 | `setSection` | [SetSection](#setsection) | Replace a section. |
+| 3 | `revision` | uint | The revision of the content: one more each time it changes. At a saved version, the revision the document is at now. |
 
 ### EditDocument
 
-struct 139. Edits to make, as the caller.
+struct 139. A document's new content.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `id` | [DocumentId](#documentid) | The document. |
-| 1 | `ops` | list<[EditOp](#editop)> | The edits, in order. |
+| 1 | `ops` | bytes | Removed. |
+| 2 | `revision` | uint | The revision the content was read at. |
+| 3 | `content` | string | The new content, as Markdown of at most 1 MiB. |
 
 ### Edited
 
-struct 140. What edits did.
+struct 140. What an edit did.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `blocks` | uint | How many blocks the document has now. |
-
-### SyncRequest
-
-struct 141. Opening a document for live editing.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [DocumentId](#documentid) | The document. |
-| 1 | `data` | bytes stream | Yjs sync and awareness messages from the caller, until it ends the call. |
-
-### SyncStream
-
-struct 142. A document open for live editing.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `document` | [DocumentInfo](#documentinfo) | The document. |
-| 1 | `readOnly` | bool | Whether the caller's updates are refused, for one with view only. |
-| 2 | `data` | bytes stream | Yjs sync and awareness messages to the caller, starting with the server's state vector. |
+| 0 | `blocks` | uint | Removed. |
+| 1 | `revision` | uint | The revision of the new content. |
 
 ### VersionKind
 
@@ -240,7 +170,6 @@ enum 143. Why a version was saved.
 
 | Sigil | Value | |
 |---|---|---|
-| 131 | `auto` | Saved by itself, from time to time. |
 | 132 | `named` | Saved by someone, with a name. |
 | 133 | `restore` | The state before a restore. |
 
@@ -275,13 +204,4 @@ struct 146. Going back to a version.
 |---|---|---|---|
 | 0 | `id` | [DocumentId](#documentid) | The document. |
 | 1 | `version` | uuid | The version. |
-
-### Convert
-
-struct 147. Content to convert, with no document.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `content` | [Content](#content) | The content. |
-| 1 | `to` | [Format](#format) | The format to convert to. |
 

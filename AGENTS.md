@@ -9,8 +9,7 @@ Rookery provisions and manages development machines: one Go program, `rookery`, 
 | `rookery/` | The one Go module of Rookery. `cli/` has the table of commands, `install/` the server install, `serve/` and its facets the server, `store/` its records on the platform's storage, `hostd/` the host daemon, `machine/` the Incus and Docker provisioner, `provision/` the Ansible role and bundles, `term/` terminals |
 | `rookery/plugin/`, `rookery/plugins/` | The plugin kinds (a Heron package) and the built-in plugins, embedded, each defined by its `plugin.heron` |
 | `rookery/interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
-| `api/` | `@aiviarium/rookery-api`: the TypeScript types of every interface, generated |
-| `rookery/platform/` | The platform: the primitives, the first-party apps, their facets and the replica |
+| `rookery/platform/` | The platform: the primitives, the first-party apps and their facets |
 | `spec/` | The spec, in Heron: `rookery/`, one package for the whole system. `index.heron` imports it |
 | `docs/rookery/` | The pages for people, in Heron |
 | `scripts/`, `recipes/`, `docker/` | The checks and release tools, the host recipes, the server image |
@@ -38,7 +37,6 @@ What Rookery does is specified in `spec/rookery/` before it is built. Name the s
 - A built-in plugin: edit `rookery/plugins/ID/` and raise the `version` of its `plugin` node in `plugin.heron`. A change to the plugin kinds, `rookery/plugin/package.heron`, raises its `version` too, and a breaking one is a new major.
 - A migration of the store is a new numbered file in both `rookery/platform/sqlite/migrations/` and `rookery/platform/pg/migrations/`. One that ran is never edited.
 - Long work is a job: the method returns a job id, followed with `rookery.jobs.watch`.
-- The replica's bundle, `rookery/platform/replica/bundle`, is built by Bun and committed: `make -C rookery/platform replica-bundle` after changing `rookery/platform/packages/replica`.
 
 ## CI and releases
 

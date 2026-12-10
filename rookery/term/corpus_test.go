@@ -13,7 +13,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/term"
 )
 
-// golden is what xterm.js, the console's emulator, shows at a moment of a
+// golden is what xterm.js, the reference emulator, shows at a moment of a
 // cast (testdata/xterm-screens.mjs writes them).
 type golden struct {
 	Lines []string `json:"lines"`

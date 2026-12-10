@@ -4,9 +4,9 @@
 
 The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release.
 
-- Version: 1.10.0
+- Version: 1.11.0
 - Implemented by: rookery.server on node rookery
-- Hash: `0171349aa0262ebee02872ac0951c7851bd02979188cf226c7332d14c6d3b3568c`
+- Hash: `01b10ea99eb2717ca133155ea1d13494836da822063d76a2e301eaaa663b72fc21`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -83,7 +83,7 @@ struct 129. The server and what is newer than it.
 | 4 | `autoUpgrade` | bool | Whether the server upgrades itself to a newer release when it finds one. Off unless an admin turns it on. |
 | 5 | `upgrade` | [Upgrade](#upgrade), optional | The last upgrade of the server. Absent when no upgrade ran. |
 | 6 | `canUpgrade` | bool, optional | Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once. |
-| 7 | `web` | [ServerWeb](#serverweb), optional | The web build the hub serves, and how the last follow of the server's upgrade went. Absent when the server keeps no web builds. |
+| 7 | `web` | bytes | Removed. |
 | 8 | `network` | [ServerNetwork](#servernetwork), optional | Where the server is reached. |
 | 9 | `identityStack` | bool, optional | Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it. |
 
@@ -121,7 +121,7 @@ struct 132. Which release to upgrade to.
 |---|---|---|---|
 | 0 | `version` | string, optional | A release's version, such as 0.9.1 or v0.9.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back. |
 | 1 | `force` | bool, optional | Upgrade even when the release has blockers: installed plugins that would stop working on it, or no manifest to check them against. |
-| 2 | `web` | bool, optional | Also take the client web build from the web source along, once the new server is up. Default true when a web source is set. |
+| 2 | `web` | bool | Removed. |
 
 ### ServerBackup
 
@@ -214,18 +214,6 @@ struct 145. What to do with the identity stack of an earlier release.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `removeStack` | bool, optional | Remove the stopped stack's containers and volumes, after a move that kept them. Without it the call moves the people and keeps the stack. |
-
-### ServerWeb
-
-struct 593. The web build the hub serves, and how the last follow of the server's upgrade went.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `serving` | string, optional | The digest of the build the hub serves. Absent when it serves none. |
-| 1 | `source` | string, optional | The URL of the web source the server follows. |
-| 2 | `candidate` | string, optional | The digest of the build waiting to be accepted. |
-| 3 | `followedAt` | timestamp, optional | When the server last took the web build from its source after an upgrade. |
-| 4 | `followError` | string, optional | Why that follow failed, when it did. |
 
 ### Backup
 

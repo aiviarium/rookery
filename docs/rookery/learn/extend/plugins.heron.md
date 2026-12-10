@@ -19,9 +19,8 @@ my-plugin/
 ├── guide.md
 ├── tasks/
 │   └── cli.yml
-├── scripts/
-│   └── hello.sh
-└── client.js
+└── scripts/
+    └── hello.sh
 ```
 
 A source holds one or more plugin folders, found up to four levels below its root, and Rookery takes each folder with a `plugin.heron` at its root as a plugin.

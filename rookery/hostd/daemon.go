@@ -59,9 +59,9 @@ type Options struct {
 	// LspDir, if set, replaces LspDir, where more language servers are declared (tests).
 	LspDir string
 	// Holder, if set, starts a role's terminal holder of a build serving
-	// in dir instead of the rookery program as the account: tests and
-	// webdev serve one in their own process, where terminals outlive the
-	// Daemon but not the process.
+	// in dir instead of the rookery program as the account: tests serve
+	// one in their own process, where terminals outlive the Daemon but not
+	// the process.
 	Holder func(role, dir, build string) error
 	// TemplateDir, if set, replaces TemplateDir, where the templates
 	// terminals start as are declared (tests).
@@ -83,8 +83,6 @@ type Options struct {
 	Now        func() time.Time
 	// Ansible, if set, replaces ansible-playbook (tests).
 	Ansible provision.Ansible
-	// ExtraApplied are feature records kept across applies (webdev's -service).
-	ExtraApplied []FeatureRecord
 	// Provisioners, if set, are the engines behind the provisioner types
 	// the nest offers, by type (tests, with fake engines); else Incus and
 	// Docker on their local sockets.

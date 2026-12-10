@@ -81,7 +81,7 @@ func (r *releases) serve(t *testing.T) *httptest.Server {
 // tagged commits the plugins at a version and tags it, annotated.
 func tagged(t *testing.T, repo, version string) string {
 	t.Helper()
-	writePlugins(t, repo, `{"id":"notes","version":"`+version+`","name":"Notes","entry":{"definition":"plugin.ts","client":"client.js"},"permissions":["jobs"]}`,
+	writePlugins(t, repo, `{"id":"notes","version":"`+version+`","name":"Notes","entry":{"definition":"plugin.ts"}}`,
 		`{"id":"shelf","version":"`+version+`","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`)
 	run := func(args ...string) string {
 		t.Helper()
@@ -289,9 +289,9 @@ func bundle(t *testing.T, version string) []byte {
 	t.Helper()
 	files := map[string]string{}
 	for n, b := range heronFiles(t, map[string]string{
-		"notes/plugin.json": `{"id":"notes","version":"` + version + `","name":"Notes","entry":{"definition":"plugin.ts","client":"client.js"},"permissions":["jobs"]}`,
+		"notes/plugin.json": `{"id":"notes","version":"` + version + `","name":"Notes","entry":{"definition":"plugin.ts"}}`,
 		"notes/plugin.ts":   "// evaluated by the test's runtime\n",
-		"notes/client.js":   "export default {}\n",
+		"notes/data.txt":    "notes\n",
 		"shelf/plugin.json": `{"id":"shelf","version":"` + version + `","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`,
 		"shelf/plugin.ts":   "// evaluated by the test's runtime\n",
 	}) {

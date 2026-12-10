@@ -1,10 +1,10 @@
-// rookery.documents 1.0.0, generated from its document by heron's
+// rookery.documents 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
 include("../lib/platform.heron")
 
-/// Documents and their content.
+/// Documents, which are Markdown text, and their versions.
 documents: service {
   /// Makes a document attached to an entity.
   create(request: CreateDocument): call(DocumentInfo)
@@ -16,20 +16,16 @@ documents: service {
   update(request: UpdateDocument): call(DocumentInfo)
   /// Deletes a document. Needs manage on it.
   delete(request: DocumentId): call
-  /// A document's content as Markdown, ProseMirror JSON or text.
+  /// A document's content as Markdown or plain text, with its revision.
   read(request: ReadDocument): call(DocumentContent)
-  /// Edits a document on the server, merged with live edits.
+  /// Replaces a document's content, when it is still at the revision the call names. Otherwise it changes nothing and fails with aborted and the current revision.
   edit(request: EditDocument): call(Edited)
-  /// Opens a document for live editing: Yjs messages as byte streams both ways.
-  sync(request: SyncRequest): call(SyncStream)
   /// A document's saved versions, newest first.
   versions(request: DocumentId): call(List(Version))
-  /// Saves the document's state now as a named version.
+  /// Saves the document's content now as a named version.
   save_version(request: SaveVersion): call(Version)
-  /// Makes a saved version the document's state again, saving the state before it as a version.
+  /// Makes a saved version the document's content again, saving the content before it as a version.
   restore(request: RestoreVersion): call(Version)
-  /// Converts content between Markdown, ProseMirror JSON and text.
-  convert(request: Convert): call(Content)
 }
 
 /// A document's id, a UUIDv7.
@@ -63,8 +59,6 @@ DocumentInfo: type {
 Content: union {
   /// Markdown.
   markdown: String
-  /// ProseMirror JSON.
-  prosemirror: Value
   /// Plain text.
   text: String
 }
@@ -73,8 +67,6 @@ Content: union {
 Format: enum {
   /// Markdown.
   markdown: Self
-  /// ProseMirror JSON.
-  prosemirror: Self
   /// Plain text.
   text: Self
 }
@@ -87,8 +79,8 @@ CreateDocument: type {
   space?: SpaceId
   /// Its title.
   title: String
-  /// Its first content.
-  content?: Content
+  /// Its first content, as Markdown of at most 1 MiB.
+  content?: String
 }
 
 /// Changes to a document's record, and moves.
@@ -123,72 +115,28 @@ DocumentContent: type {
   title: String
   /// Its content.
   content: Content
+  /// The revision of the content: one more each time it changes. At a saved version, the revision the document is at now.
+  revision: u64
 }
 
-/// Content to insert after a heading.
-InsertAt: type {
-  /// The heading's text.
-  after: String
-  /// The content.
-  content: Content
-}
-
-/// A section's new content.
-SetSection: type {
-  /// The section's heading. It is added at the end when missing.
-  heading: String
-  /// Its new content, under the heading.
-  content: Content
-}
-
-/// An edit made on the server, merged with live edits.
-EditOp: union {
-  /// Replace everything.
-  replace: Content
-  /// Add at the end.
-  append: Content
-  /// Insert after a heading.
-  insert: InsertAt
-  /// Replace a section.
-  set_section: SetSection
-}
-
-/// Edits to make, as the caller.
+/// A document's new content.
 EditDocument: type {
   /// The document.
   id: DocumentId
-  /// The edits, in order.
-  ops: List(EditOp)
+  /// The revision the content was read at.
+  revision: u64
+  /// The new content, as Markdown of at most 1 MiB.
+  content: String
 }
 
-/// What edits did.
+/// What an edit did.
 Edited: type {
-  /// How many blocks the document has now.
-  blocks: u64
-}
-
-/// Opening a document for live editing.
-SyncRequest: type {
-  /// The document.
-  id: DocumentId
-  /// Yjs sync and awareness messages from the caller, until it ends the call.
-  data: sparrow.ByteStream
-}
-
-/// A document open for live editing.
-SyncStream: type {
-  /// The document.
-  document: DocumentInfo
-  /// Whether the caller's updates are refused, for one with view only.
-  read_only: Bool
-  /// Yjs sync and awareness messages to the caller, starting with the server's state vector.
-  data: sparrow.ByteStream
+  /// The revision of the new content.
+  revision: u64
 }
 
 /// Why a version was saved.
 VersionKind: enum {
-  /// Saved by itself, from time to time.
-  auto: Self
   /// Saved by someone, with a name.
   named: Self
   /// The state before a restore.
@@ -229,15 +177,7 @@ RestoreVersion: type {
   version: Uuid
 }
 
-/// Content to convert, with no document.
-Convert: type {
-  /// The content.
-  content: Content
-  /// The format to convert to.
-  to: Format
-}
-
-rookery_documents_v1: sparrow.interface("rookery.documents", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_documents_v1: sparrow.interface("rookery.documents", version = "1.1.0", case = camel, doc_key = "doc") {
   service(documents, id = 0, name = "Documents") {
     create = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied"])
@@ -263,11 +203,7 @@ rookery_documents_v1: sparrow.interface("rookery.documents", version = "1.0.0", 
       annotation("sparrow.level", "use")
     }
     edit = method<unwrap>(6) {
-      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied"])
-      annotation("sparrow.level", "use")
-    }
-    sync = method<unwrap>(7) {
-      annotation("rookery.errors", ["not_found"])
+      annotation("rookery.errors", ["aborted", "invalid_argument", "not_found", "permission_denied"])
       annotation("sparrow.level", "use")
     }
     versions = method<idempotent, unwrap>(8) {
@@ -282,36 +218,33 @@ rookery_documents_v1: sparrow.interface("rookery.documents", version = "1.0.0", 
       annotation("rookery.errors", ["not_found", "permission_denied"])
       annotation("sparrow.level", "use")
     }
-    convert = method<idempotent, unwrap>(11) {
-      annotation("rookery.errors", ["invalid_argument"])
-      annotation("sparrow.level", "use")
-    }
   }
 
   Principal = alias(64)
   Uri = alias(65)
   SpaceId = alias(71)
   Level = enum(76, sigils = [64, 65, 66])
-  Value = union(79)
-  ValueMap = alias(80)
   DocumentId = alias(128)
   DocumentInfo = struct(129)
-  Content = union(130)
-  Format = enum(131, sigils = [128, 129, 130])
+  Content = union(130) {
+    /// Removed: documents are Markdown.
+    removed(prosemirror?: Bytes, after = markdown)
+  }
+  Format = enum(131, sigils = [128, 130])
   CreateDocument = struct(132)
   UpdateDocument = struct(133)
   ReadDocument = struct(134)
   DocumentContent = struct(135)
-  InsertAt = struct(136)
-  SetSection = struct(137)
-  EditOp = union(138)
-  EditDocument = struct(139)
-  Edited = struct(140)
-  SyncRequest = struct(141)
-  SyncStream = struct(142)
-  VersionKind = enum(143, sigils = [131, 132, 133])
+  EditDocument = struct(139) {
+    /// Removed: an edit replaces the content.
+    removed(ops?: Bytes, after = id)
+  }
+  Edited = struct(140) {
+    /// Removed: the revision tells where the document is.
+    removed(blocks?: u64)
+  }
+  VersionKind = enum(143, sigils = [132, 133])
   Version = struct(144)
   SaveVersion = struct(145)
   RestoreVersion = struct(146)
-  Convert = struct(147)
 }

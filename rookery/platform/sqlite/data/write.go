@@ -147,7 +147,6 @@ type recorded struct {
 	App        string `json:"p,omitempty"`
 	Collection string `json:"c,omitempty"`
 	ID         string `json:"id,omitempty"`
-	Published  uint64 `json:"seq,omitempty"`
 	Job        string `json:"job,omitempty"`
 }
 
@@ -159,8 +158,6 @@ func recordOf(rs []data.Result) (string, error) {
 			out[i] = recorded{App: r.Collection.Namespace, Collection: r.Collection.Name, ID: ids.Hex(r.Row.ID)}
 		case r.Job != nil:
 			out[i] = recorded{Job: ids.Hex(*r.Job)}
-		default:
-			out[i] = recorded{Published: r.Published}
 		}
 	}
 	b, err := json.Marshal(out)
@@ -199,8 +196,6 @@ func (d *Data) replay(ctx context.Context, tx *sql.Tx, resp string) ([]data.Resu
 		case r.Job != "":
 			id, _ := ids.Parse(r.Job)
 			out[i].Job = &id
-		default:
-			out[i].Published = r.Published
 		}
 	}
 	return out, nil
@@ -326,8 +321,8 @@ func one(rs []data.Result, err error) (data.Row, error) {
 	return *rs[0].Row, nil
 }
 
-// Batch runs writes, topic messages and jobs in one transaction: all of
-// them or none. Only an app publishes and enqueues in a batch.
+// Batch runs writes and jobs in one transaction: all of them or none. Only
+// an app enqueues in a batch.
 func (d *Data) Batch(ctx context.Context, a api.Actor, ops []data.Op, key string) ([]data.Result, error) {
 	if len(ops) == 0 || len(ops) > data.MaxBatch {
 		return nil, fmt.Errorf("a batch has 1 to %d ops: %w", data.MaxBatch, api.ErrInvalid)
@@ -347,8 +342,6 @@ func (d *Data) Batch(ctx context.Context, a api.Actor, ops []data.Op, key string
 				out[i], err = t.delete(ctx, *op.Delete)
 			case op.Restore != nil:
 				out[i], err = t.restore(ctx, *op.Restore)
-			case op.Publish != nil:
-				out[i], err = t.publish(ctx, *op.Publish)
 			case op.Enqueue != nil:
 				out[i], err = t.enqueue(ctx, *op.Enqueue)
 			default:
@@ -362,27 +355,10 @@ func (d *Data) Batch(ctx context.Context, a api.Actor, ops []data.Op, key string
 	})
 }
 
-func (t *wtx) publish(ctx context.Context, p data.Publish) (data.Result, error) {
-	if !t.node() {
-		return data.Result{}, fmt.Errorf("only an app's node publishes in a batch: %w", api.ErrDenied)
-	}
-	if p.Topic == "" || len(p.Topic) > 200 {
-		return data.Result{}, fmt.Errorf("a topic is 1 to 200 bytes: %w", api.ErrInvalid)
-	}
-	raw, err := dyn.Marshal(p.Payload)
-	if err != nil {
-		return data.Result{}, fmt.Errorf("%v: %w", err, api.ErrInvalid)
-	}
-	var seq int64
-	err = t.tx.QueryRowContext(ctx, `INSERT INTO topic_messages (topic, payload, published_by) VALUES ($1, $2, $3) RETURNING seq`,
-		p.Topic, string(raw), t.by()).Scan(&seq)
-	return data.Result{Published: uint64(seq)}, err
-}
-
 func (t *wtx) by() string { return t.actor.Principal }
 
 // node reports whether a node, or the platform itself, writes: people's batches
-// neither publish nor enqueue.
+// do not enqueue.
 func (t *wtx) node() bool { return t.actor.Trusted() || strings.HasPrefix(t.actor.Principal, "node:") }
 
 func (t *wtx) enqueue(ctx context.Context, e data.Enqueue) (data.Result, error) {

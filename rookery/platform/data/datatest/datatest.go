@@ -771,17 +771,16 @@ func batchAndIdempotency(t *testing.T, open func() Backend) {
 	ctx := e.ctx
 	ops := []data.Op{
 		{Insert: &data.Insert{Collection: e.tasksRef, Space: &e.space, Values: api.Values{"title": "one"}}},
-		{Publish: &data.Publish{Topic: "tasks.changed", Payload: map[string]any{"x": int64(1)}}},
 		{Enqueue: &data.Enqueue{Kind: "tasks.index", Params: api.Values{"a": "b"}}},
 	}
 	rs, err := e.d.Batch(ctx, e.alone, ops, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rs[0].Row == nil || rs[1].Published == 0 || rs[2].Job == nil {
+	if rs[0].Row == nil || rs[1].Job == nil {
 		t.Fatalf("results %+v", rs)
 	}
-	j := must[api.Job](t)(e.st.Jobs().Get(ctx, *rs[2].Job))
+	j := must[api.Job](t)(e.st.Jobs().Get(ctx, *rs[1].Job))
 	if j.Kind != "tasks.index" {
 		t.Fatalf("job %+v", j)
 	}
@@ -799,7 +798,7 @@ func batchAndIdempotency(t *testing.T, open func() Backend) {
 		t.Fatal("a failed batch wrote")
 	}
 	_, err = e.d.Batch(ctx, e.ann, ops[1:2], "")
-	is(t, err, api.ErrDenied, "a person publishes in a batch")
+	is(t, err, api.ErrDenied, "a person enqueues in a batch")
 
 	// Idempotency keys.
 	in := data.Insert{Collection: e.tasksRef, Space: &e.space, Values: api.Values{"title": "keyed"}}

@@ -1,7 +1,7 @@
-// Package agentfixture is a scripted coding agent with a terminal screen, for tests and for webdev: a
+// Package agentfixture is a scripted coding agent with a terminal screen, for tests: a
 // program, fake-agent. A client of a Rookery host can drive a real terminal and the program status it
 // reports (OSC 7501: working while it works, idle at its prompt, blocked at its dialogs) without a model
-// or a vendor's program. Rookery ships none of it; webdev and tests install it on the host they make.
+// or a vendor's program. Rookery ships none of it; tests install it on the host they make.
 //
 // The agent draws a screen like the coding agents' (a prompt between two rules, a spinner line while it
 // works, numbered dialogs) and does what a prompt's directives say:

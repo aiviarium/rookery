@@ -1,9 +1,7 @@
 # What scripts/check does not (see the repository's AGENTS.md): regenerating
-# the interface files, a Postgres for the tests and the replica's bundle.
-# Run from this folder.
+# the interface files and a Postgres for the tests. Run from this folder.
 
 GO        ?= go
-BUN       ?= bun
 
 # The Postgres the tests clone their databases from.
 PG_NAME  ?= rookery-test-pg
@@ -11,12 +9,11 @@ PG_PORT  ?= 55434
 PG_IMAGE ?= postgres:17-alpine
 PG_URL   ?= postgres://rookery:rookery-test@127.0.0.1:$(PG_PORT)/postgres?sslmode=disable
 
-.PHONY: help gen pg-up pg-down replica-bundle
+.PHONY: help gen pg-up pg-down
 
 help:
-	@echo "gen            write the files generated from ../interfaces/: documents, vectors, docs and packages/api"
+	@echo "gen            write the files generated from ../interfaces/: documents, vectors and docs"
 	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT)); then ROOKERY_TEST_POSTGRES=... go test ./..."
-	@echo "replica-bundle build replica/bundle from packages/replica (bun install at the repository's root first)"
 
 gen:
 	../interfaces/heron/generate.sh
@@ -33,9 +30,3 @@ pg-up:
 
 pg-down:
 	docker rm -f $(PG_NAME) >/dev/null 2>&1 || true
-
-# The live documents' replica, packages/replica, on Bun, and the bundle in
-# replica/bundle that rookery embeds: scripts/check js finds it stale when it
-# differs from a fresh build.
-replica-bundle:
-	cd packages/replica && $(BUN) run build

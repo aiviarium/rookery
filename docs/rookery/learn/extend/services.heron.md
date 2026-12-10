@@ -5,7 +5,7 @@ A feature can bring a service, which is a program rookeryd keeps running on each
 ## Declaring a service {#declaring_a_service}
 
 ```
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 demo: plugin(
   name = "Demo",

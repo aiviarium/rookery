@@ -1,13 +1,13 @@
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// Incus on a nest, and virtual machines and system containers on it that
 /// join as hosts.
 incus: plugin(
   name = "Incus",
-  version = "0.9.0",
+  version = "0.10.0",
   icon = "boxes",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 ) {
   /// Incus, set up for Rookery's machines with a bridge and a storage pool.

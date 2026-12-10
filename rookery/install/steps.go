@@ -236,7 +236,6 @@ func (i *Installer) directories(ctx context.Context) (string, error) {
 		{config.DataDir, 0o751, 0, gid},
 		{config.SecretsDir(config.DataDir), 0o750, 0, gid},
 		{config.HubDir(config.DataDir), 0o711, uid, gid},
-		{config.AssetsDir(config.HubDir(config.DataDir)), 0o750, uid, gid},
 		{config.ServeDir(config.DataDir), 0o700, uid, gid},
 		{acmeDir(), 0o700, uid, gid},
 	} {
@@ -426,7 +425,6 @@ func writeConfig(path string, v any, mode os.FileMode) (bool, error) {
 // the install has no flag for, so that installing again does not undo it.
 func keepEdits(c, cur *config.Server) {
 	c.Log, c.Release = cur.Log, cur.Release
-	c.Hub.WebDir = cur.Hub.WebDir
 }
 
 func (i *Installer) serverConfig(ctx context.Context) (string, error) {
@@ -524,7 +522,7 @@ func embeddedIssuer(n network, inDocker bool, admin *config.IssuerAdmin, noPassw
 		listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(n.IdentityPort))}
 	}
 	iss := &config.Issuer{Listen: listen, CertFile: secretPath(identityCertFile), KeyFile: secretPath(identityKeyFile),
-		Redirects: []string{n.HubWeb() + "/"}, NoPasswords: noPasswords}
+		NoPasswords: noPasswords}
 	if admin != nil {
 		iss.Admin, iss.AdminLinkFile = admin, adminLinkFile()
 	}

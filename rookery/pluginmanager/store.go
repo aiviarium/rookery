@@ -22,7 +22,7 @@ type Record struct {
 	// they were reviewed and accepted.
 	Manifest   []byte
 	Definition []byte
-	// Dir is the folder its server and client halves run from, or "".
+	// Dir is the folder the plugin was installed from, or "".
 	Dir         string
 	Enabled     bool
 	Problem     string // why it does not run, or ""

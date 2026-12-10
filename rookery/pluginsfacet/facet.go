@@ -27,7 +27,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 // Name is the facet's name.
@@ -308,7 +307,7 @@ func (f *pluginsFacet) uploadSource(ctx context.Context, call *session.ServerCal
 	if !ok {
 		return nil, f.t.Invalid([]string{"data"}, "the archive is a byte stream")
 	}
-	root := SourcesRoot(f.d.Web)
+	root := f.d.PluginSources
 	if root == "" {
 		return nil, f.precondition(status.FailedPrecondition, "plugins.no_sources_dir", "this server keeps no uploaded plugin sources", "add a folder source on the server instead")
 	}
@@ -316,7 +315,7 @@ func (f *pluginsFacet) uploadSource(ctx context.Context, call *session.ServerCal
 		return nil, callFail(status.ResourceExhausted, "the archive is larger than %d bytes", MaxUploadArchive)
 	}
 	want := strings.ToLower(sval.String(a, "sha256"))
-	if want != "" && !webbuild.ValidDigest(want) {
+	if want != "" && !ValidDigest(want) {
 		return nil, f.t.Invalid([]string{"sha256"}, "64 hex digits")
 	}
 	var src Source
@@ -380,7 +379,7 @@ func (f *pluginsFacet) uploadSource(ctx context.Context, call *session.ServerCal
 		if err := os.MkdirAll(content, 0o755); err != nil {
 			return nil, err
 		}
-		if _, _, err := webbuild.UnpackAny(archive, content, UploadLimits()); err != nil {
+		if err := unpack(archive, content); err != nil {
 			return nil, f.t.Invalid([]string{"data"}, err.Error())
 		}
 		if err := os.Rename(content, dest); err != nil {
@@ -555,7 +554,7 @@ func (f *pluginsFacet) removeSource(ctx context.Context, call *session.ServerCal
 		return nil, err
 	}
 	clearSourceCache(id)
-	root := SourcesRoot(f.d.Web)
+	root := f.d.PluginSources
 	if err == nil && uploaded(root, src) {
 		if err := removeContent(root, id); err != nil {
 			return nil, err
@@ -675,38 +674,15 @@ func (f *pluginsFacet) entries(ctx context.Context) ([]entry, error) {
 	return out, nil
 }
 
-// halves says a plugin needs the runtime: it has a server or client half.
-func halves(p *provision.Plugin) bool {
-	m := p.Manifest
-	return m.Entry.Server != "" || m.Entry.Client != ""
-}
-
 // state is whether a plugin runs, and why not.
-func (f *pluginsFacet) state(ctx context.Context, e entry) (st string, problem string, facets []string) {
+func state(e entry) (st string, problem string) {
 	switch {
 	case !e.rec.Enabled:
-		return "disabled", "", nil
+		return "disabled", ""
 	case e.plugin == nil:
-		return "failed", "its record or its snapshot could not be read", nil
-	case e.builtin || !halves(e.plugin):
-		return "active", "", nil
-	case e.plugin.Manifest.Entry.Server != "":
-		return "failed", plugindef.ServerHalfMessage(e.rec.ID), nil
-	case f.d.Runtime == nil:
-		return "failed", "the plugin runtime is off on this server", nil
+		return "failed", "its record or its snapshot could not be read"
 	}
-	rs, ok, err := f.d.Runtime.State(ctx, e.rec.ID)
-	switch {
-	case err != nil:
-		return "failed", err.Error(), nil
-	case !ok:
-		return "installing", "", nil
-	case rs.Problem != "":
-		return "failed", rs.Problem, rs.Facets
-	case rs.Active:
-		return "active", "", rs.Facets
-	}
-	return "installing", "", rs.Facets
+	return "active", ""
 }
 
 // definitionOut is a stored definition as rookery.plugins's
@@ -720,14 +696,10 @@ func definitionOut(b []byte) (any, error) {
 }
 
 func (f *pluginsFacet) pluginOut(ctx context.Context, e entry) (value.Struct, error) {
-	st, problem, facets := f.state(ctx, e)
-	fs := []any{}
-	for _, x := range facets {
-		fs = append(fs, x)
-	}
+	st, problem := state(e)
 	src, _ := parseID(e.rec.Source)
 	fields := map[string]any{"id": e.rec.ID, "label": e.rec.ID, "version": e.rec.Version, "source": value.UUID(src),
-		"commit": e.rec.Commit, "state": f.t.Enum("PluginState." + st), "permissions": []any{}, "facets": fs,
+		"commit": e.rec.Commit, "state": f.t.Enum("PluginState." + st), "permissions": []any{},
 		"installedAt": e.rec.InstalledAt, "updatedAt": e.rec.UpdatedAt}
 	if e.plugin != nil {
 		m := e.plugin.Manifest
@@ -1180,7 +1152,7 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 		updated = append(updated, st.ev.plugin.ID)
 	}
 	// An uploaded source keeps its current content and the one before it.
-	root := SourcesRoot(f.d.Web)
+	root := f.d.PluginSources
 	if uploaded(root, src) {
 		if err := keepContent(root, src); err != nil {
 			logf(ctx, run, rk.LogWarn, "its older content: %v", err)
@@ -1269,7 +1241,7 @@ func sliceParam(v any) []string {
 }
 
 // installEvaluated hands a plugin as reviewed to the runtime, which
-// writes its one record and starts its halves.
+// writes its one record.
 func (f *pluginsFacet) installEvaluated(ctx context.Context, run rk.JobRun, src Source, commit string, ev *evaluated) error {
 	p := ev.plugin
 	err := f.d.Runtime.Install(ctx, facet.PluginInstall{Dir: ev.dir, Source: hexID(src.ID), Commit: commit, Manifest: p.Manifest, Definition: p.Definition})
@@ -1300,10 +1272,6 @@ func (f *pluginsFacet) uninstallJob(ctx context.Context, run rk.JobRun) (rk.Valu
 			return nil, rk.Fail(9, "plugins.uninstall_failed", id+": "+err.Error())
 		}
 	default:
-		p, err := recordPlugin(ctx, f.s, *rec)
-		if err == nil && halves(p) {
-			return nil, rk.Fail(9, "plugins.no_runtime", id+" has parts only the plugin runtime removes, and it is off on this server")
-		}
 		if err := f.d.PluginRecords.Delete(ctx, id); err != nil {
 			return nil, err
 		}
@@ -1311,38 +1279,17 @@ func (f *pluginsFacet) uninstallJob(ctx context.Context, run rk.JobRun) (rk.Valu
 	if f.d.StateDir != "" {
 		_ = os.RemoveAll(filepath.Join(f.d.StateDir, "plugins", id))
 	}
-	n, err := forgetGrants(ctx, f.d.State, id)
-	if err != nil {
+	if err := forgetGrants(ctx, f.d.State, id); err != nil {
 		return nil, err
-	}
-	if n > 0 {
-		logf(ctx, run, rk.LogInfo, "removed %d grants on %s's facets", n, id)
 	}
 	logf(ctx, run, rk.LogInfo, "%s uninstalled", id)
 	return rk.Values{"uninstalled": id}, nil
 }
 
-// forgetGrants removes what was granted on a plugin: the hub grants on
-// its facets (rookery.p.<id> and rookery.p.<id>.*) and the grants on
-// plugin://<id>. It answers how many hub grants went.
-func forgetGrants(ctx context.Context, p rk.State, id string) (int, error) {
-	gs, err := p.Grants().List(ctx)
-	if err != nil {
-		return 0, err
-	}
-	// pluginmanager.FacetPrefix, which this package does not import.
-	facet := "rookery.p." + id
-	n := 0
-	for _, g := range gs {
-		if g.Facet == facet || strings.HasPrefix(g.Facet, facet+".") {
-			if err := p.Grants().Remove(ctx, g); err != nil && !errors.Is(err, rk.ErrNotFound) {
-				return n, err
-			}
-			n++
-		}
-	}
+// forgetGrants removes the grants on plugin://<id>.
+func forgetGrants(ctx context.Context, p rk.State, id string) error {
 	if err := p.Access().Forget(ctx, "plugin://"+id); err != nil && !errors.Is(err, rk.ErrNotFound) {
-		return n, err
+		return err
 	}
-	return n, nil
+	return nil
 }

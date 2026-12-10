@@ -217,7 +217,7 @@ CreateIssue: type {
   space: SpaceId
   /// Its title.
   title: String
-  /// Its description, as Markdown. It needs the documents' replica.
+  /// Its description, as Markdown.
   description?: String
   /// Its state. The workflow's first state by default.
   state?: String

@@ -158,7 +158,7 @@ func TestImplementsInterfaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	defs := map[string]*interfaces.Def{"rookery.directory": interfaces.Directory, "rookery.events": interfaces.Events, "rookery.notify": interfaces.Notify,
-		"rookery.storage": interfaces.Storage, "rookery.topics": interfaces.Topics, "rookery.users": interfaces.Users}
+		"rookery.storage": interfaces.Storage, "rookery.users": interfaces.Users}
 	if len(fs) != len(defs) || len(fs) != len(facets.Names) {
 		t.Fatalf("%d facets", len(fs))
 	}
@@ -179,55 +179,8 @@ func TestImplementsInterfaces(t *testing.T) {
 	}
 }
 
-func TestTopicsAndEvents(t *testing.T) {
+func TestEvents(t *testing.T) {
 	e := newEnv(t)
-	tt := e.ty("rookery.topics")
-	_, err := e.call(hst, "rookery.topics", "Topics.publish", tt.MustStruct("PublishRequest", map[string]any{"topic": "other.t", "messages": []any{text(tt, "x")}}))
-	wantCode(t, "publishing to another's topic", err, status.PermissionDenied)
-
-	cc := e.open(hst, "rookery.topics", "Topics.consume", nil)
-	if err := cc.Send(e.ctx, tt.MustUnion("ConsumeInput", "start", tt.MustStruct("Subscribe",
-		map[string]any{"topic": "host.0a.t", "subscription": "s", "fromStart": true}))); err != nil {
-		t.Fatal(err)
-	}
-	e.must(hst, "rookery.topics", "Topics.publish", tt.MustStruct("PublishRequest", map[string]any{"topic": "host.0a.t",
-		"messages": []any{text(tt, "one"), text(tt, "two")}}))
-	recv := func() map[string]any {
-		t.Helper()
-		m, err := cc.Recv(e.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return e.fields("rookery.topics", "TopicMessage", m)
-	}
-	m := recv()
-	if _, p := tt.Variant("Value", m["payload"]); p != "one" || m["attempt"] != uint64(1) {
-		t.Fatalf("first message %v", m)
-	}
-	fl := tt.MustStruct("Failure", map[string]any{"status": uint64(status.Unavailable), "message": "later"})
-	if err := cc.Send(e.ctx, tt.MustUnion("ConsumeInput", "nack", tt.MustStruct("Nack", map[string]any{"seq": m["seq"], "failure": fl, "retryAfterMs": uint64(10)}))); err != nil {
-		t.Fatal(err)
-	}
-	m = recv()
-	if _, p := tt.Variant("Value", m["payload"]); p != "one" || m["attempt"] != uint64(2) {
-		t.Fatalf("redelivered %v", m)
-	}
-	if err := cc.Send(e.ctx, tt.MustUnion("ConsumeInput", "ack", m["seq"])); err != nil {
-		t.Fatal(err)
-	}
-	m = recv()
-	if _, p := tt.Variant("Value", m["payload"]); p != "two" {
-		t.Fatalf("second %v", m)
-	}
-	if err := cc.Send(e.ctx, tt.MustUnion("ConsumeInput", "ack", m["seq"])); err != nil {
-		t.Fatal(err)
-	}
-	e.t.Log("acked")
-	info := e.fields("rookery.topics", "TopicInfo", e.must(hst, "rookery.topics", "Topics.inspect", "host.0a.t"))
-	if info["head"] != uint64(2) {
-		t.Fatalf("info %v", info)
-	}
-	_ = cc.CloseSend(nil)
 
 	// Events reach a subscriber in their audience only.
 	et := e.ty("rookery.events")

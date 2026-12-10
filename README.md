@@ -68,7 +68,7 @@ they describe in [`spec/rookery/`](spec/rookery/).
 - [Getting started](docs/rookery/learn/start/install.heron.md) installs Rookery and brings up a first host.
 - [Using Rookery](docs/rookery/learn/use/server.heron.md): the server, the edge, hosts, profiles, machines, plugins and access.
 - [Deploying](docs/rookery/learn/deploy/routes.heron.md): enrolling over SSH, the join line and cloud-init.
-- [Extending](docs/rookery/learn/extend/plugins.heron.md): plugins, their features, data, and host and client halves.
+- [Extending](docs/rookery/learn/extend/plugins.heron.md): plugins, their features, services and data.
 - [Reference](docs/rookery/learn/reference/building.heron.md): paths and units, names, and building from source.
 
 ## Building

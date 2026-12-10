@@ -1,13 +1,13 @@
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// The Docker engine on a host for Rookery's services, and on a nest Ubuntu
 /// containers with systemd that join as hosts.
 docker: plugin(
   name = "Docker",
-  version = "0.11.1",
+  version = "0.12.0",
   icon = "container",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 ) {
   /// The Docker engine and Compose, for Rookery's services, and for its

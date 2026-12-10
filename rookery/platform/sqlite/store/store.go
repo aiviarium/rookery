@@ -218,7 +218,6 @@ func (s *Store) Publish(key string) { s.signal(key) }
 
 func (s *Store) Jobs() api.Jobs       { return s.jobs }
 func (s *Store) Leases() api.Leases   { return leases{s} }
-func (s *Store) Topics() api.Topics   { return topics{s} }
 func (s *Store) Events() api.Events   { return s.bus }
 func (s *Store) Notify() api.Notify   { return notify{s} }
 func (s *Store) Storage() api.Storage { return storage{s} }

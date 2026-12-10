@@ -28,7 +28,7 @@ func tree(files map[string]string) fstest.MapFS {
 }
 
 const notes = head + `/// Notes on a host.
-notes: plugin(name = "Notes", version = "1.4.0", requires = Requires(rookery = "^1.6.0"), permissions = [machines_apply]) {
+notes: plugin(name = "Notes", version = "1.4.0", requires = Requires(rookery = "^2.0.0"), permissions = [machines_apply]) {
   /// The notes server.
   server: feature(label = "Notes server", host_types = [nest, workstation], recommended = [nest], tasks = "tasks/server.yml", script = "run.sh") {
     Config: type {
@@ -175,8 +175,8 @@ func TestRefusals(t *testing.T) {
   }
 }
 `}, rk.ErrInvalid, `plugin x: feature a: Config is of kind "enum"`},
-		"a newer kinds major": {map[string]string{"plugin.heron": strings.Replace(head, "@v1", "@v2", 1) + `x: plugin(name = "X", version = "1.0.0")
-`}, plugindef.ErrIncompatibleRookery, "version 2 of the plugin kinds"},
+		"a newer kinds major": {map[string]string{"plugin.heron": strings.Replace(head, "@v2", "@v3", 1) + `x: plugin(name = "X", version = "1.0.0")
+`}, plugindef.ErrIncompatibleRookery, "version 3 of the plugin kinds"},
 		"requires before errors": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0", requires = Requires(rookery = ">=9.0.0")) {
   a: newer_kind(label = "A")
 }
@@ -190,10 +190,8 @@ x: plugin(name = "X", version = "1.0.0")
 		"two plugins": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0")
 y: plugin(name = "Y", version = "1.0.0")
 `}, rk.ErrInvalid, "2 plugin nodes"},
-		"a TypeScript client": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0", client = "client.ts")
-`}, rk.ErrInvalid, "isn't a .js or .mjs file"},
-		"a missing client": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0", client = "client.js")
-`}, rk.ErrInvalid, "missing from its folder"},
+		"a client half": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0", client = "client.js")
+`}, rk.ErrInvalid, "client"},
 		"a bad scripted task": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0") {
   a: feature(label = "A")
   s: scripted(a, task = t)

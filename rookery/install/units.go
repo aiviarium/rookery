@@ -3,10 +3,8 @@ package install
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -58,7 +56,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.ServeDir(config.DataDir) + ` ` + config.AssetsDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + ` ` + acmeDir() + `
+ReadWritePaths=` + config.ServeDir(config.DataDir) + ` ` + config.UpgradeRequestDir + ` ` + acmeDir() + `
 
 [Install]
 WantedBy=multi-user.target
@@ -136,15 +134,9 @@ WantedBy=multi-user.target
 `
 }
 
-// oldBunPath is where releases before plugin API 1.6 installed Bun, which
-// ran plugin code on the server.
-const oldBunPath = "/usr/lib/rookery/bun"
-
 // Refresh brings the files that go with the program in step with it
 // after an upgrade replaced it, for the program that was just put in
-// place: the units and the hub's sparrow program. It also removes the
-// Bun that releases before 1.6 installed for plugin code. It restarts
-// nothing.
+// place: the units and the hub's sparrow program. It restarts nothing.
 func Refresh(ctx context.Context, sys System, out io.Writer) error {
 	if sys == nil {
 		sys = Exec{}
@@ -180,11 +172,6 @@ func Refresh(ctx context.Context, sys System, out io.Writer) error {
 	if _, err := i.run(ctx, "systemctl", "enable", "--now", UpgradePath); err != nil {
 		return err
 	}
-	if err := os.Remove(oldBunPath); err == nil {
-		fmt.Fprintf(out, "removed %s, which no plugin uses now\n", oldBunPath)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
 	detail, err := i.sparrowStep(ctx)
 	if err != nil {
 		return fmt.Errorf("sparrow: %w", err)
@@ -194,8 +181,7 @@ func Refresh(ctx context.Context, sys System, out io.Writer) error {
 }
 
 // upgradeDirs makes the directories a release adds to a server: the
-// upgrade's (root's, and the one where rookery serve asks), the web
-// builds' and the hub's assets, which took the place of its modules. The install and the refresh after an upgrade both make them.
+// upgrade's (root's, and the one where rookery serve asks). The install and the refresh after an upgrade both make them.
 func (i *Installer) upgradeDirs() error {
 	uid, gid, err := i.ids()
 	if err != nil {
@@ -205,9 +191,7 @@ func (i *Installer) upgradeDirs() error {
 		path     string
 		mode     os.FileMode
 		uid, gid int
-	}{{config.UpgradeDir, 0o755, 0, 0}, {config.UpgradeRequestDir, 0o750, uid, gid},
-		{config.WebBuildsDir(config.HubDir(config.DataDir)), 0o750, uid, gid},
-		{config.AssetsDir(config.HubDir(config.DataDir)), 0o750, uid, gid}} {
+	}{{config.UpgradeDir, 0o755, 0, 0}, {config.UpgradeRequestDir, 0o750, uid, gid}} {
 		if _, err := ensureDir(d.path, d.mode, d.uid, d.gid); err != nil {
 			return err
 		}

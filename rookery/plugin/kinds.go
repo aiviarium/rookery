@@ -12,14 +12,14 @@ import (
 var files embed.FS
 
 // Import is the import a definition writes for the kinds.
-const Import = "git+https://github.com/aiviarium/rookery//rookery/plugin@v1"
+const Import = "git+https://github.com/aiviarium/rookery//rookery/plugin@v2"
 
 // Name is the package's name as a definition's nodes name it: the
 // repository and folder of Import.
 const Name = "github.com/aiviarium/rookery/rookery/plugin"
 
 // Major is the major version of the kinds this release carries.
-const Major = 1
+const Major = 2
 
 // FS is the kinds' package, with package.heron at its root.
 func FS() fs.FS { return files }

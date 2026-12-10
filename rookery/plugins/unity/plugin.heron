@@ -1,12 +1,12 @@
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// Unity CLI and editor for rookery machines.
 unity: plugin(
   name = "Unity",
-  version = "0.9.0",
+  version = "0.10.0",
   icon = "gamepad-2",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 ) {
   /// The Unity CLI with its agent skills, and the libraries the editor needs.

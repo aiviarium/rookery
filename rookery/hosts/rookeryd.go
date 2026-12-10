@@ -26,7 +26,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// Updating hosts' rookeryd to the server's own program, from the console
+// Updating hosts' rookeryd to the server's own program, from a client
 // and the CLI, never over SSH (spec: rookery.hosts.updates). rookery.release offers the
 // program; Host.updateRookeryd has a host fetch it, check it and restart
 // on it. The server reads each host's build as it links (Agents) and,

@@ -12,7 +12,7 @@ func TestManagerInstallRefusesIncompatibleRookery(t *testing.T) {
 	ctx := context.Background()
 	st := pluginmanager.NewMemoryStore()
 	m := pluginmanager.New(pluginmanager.Options{Store: st})
-	raw := []byte(`{"id":"future","name":"Future","version":"1.0.0","requires":{"rookery":">=2.0.0","capabilities":["plugin-v2"]},"entry":{"definition":"plugin.heron"}}`)
+	raw := []byte(`{"id":"future","name":"Future","version":"1.0.0","requires":{"rookery":">=3.0.0","capabilities":["plugin-v2"]},"entry":{"definition":"plugin.heron"}}`)
 	man, err := plugindef.ParseManifestSyntax(raw)
 	if err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"text/tabwriter"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/value"
 
@@ -20,6 +21,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
+
+// uploadWait is how long uploading a backup may take.
+const uploadWait = 10 * time.Minute
 
 func runServerBackup(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server backup")
@@ -169,7 +173,7 @@ func runServerBackupUpload(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, FetchWait)
+	ctx, cancel := context.WithTimeout(ctx, uploadWait)
 	defer cancel()
 	h := sha256.New()
 	cc, err := n.Open(ctx, serverFacet, "Server.uploadBackup", in, nil)

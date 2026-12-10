@@ -84,8 +84,5 @@ const (
 // Job is the key of one job's changes.
 func Job(id [16]byte) string { return "job:" + hex.EncodeToString(id[:]) }
 
-// Topic is the key of a topic's changes.
-func Topic(name string) string { return "topic:" + name }
-
 // Inbox is the key of a person's new notifications.
 func Inbox(principal string) string { return "notify:" + principal }

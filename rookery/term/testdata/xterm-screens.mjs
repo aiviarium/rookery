@@ -1,5 +1,5 @@
 // Writes casts/NAME.screens.json for each casts/NAME.cast: the screen xterm.js shows at each marker and at the end,
-// which the emulator's corpus test compares with. xterm.js is the console's emulator, so it is the reference.
+// which the emulator's corpus test compares with. xterm.js is the reference emulator.
 //
 //   cd rookery/term/testdata && npm i --no-save @xterm/headless@6 @xterm/addon-unicode-graphemes && node xterm-screens.mjs
 import fs from 'node:fs'

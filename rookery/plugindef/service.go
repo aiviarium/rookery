@@ -212,7 +212,7 @@ func inFolder(p string) bool {
 
 // ReadInterfaces fills each interface document of an evaluated definition
 // value (rookery.plugins@2 PluginDefinition) from its file in the plugin's
-// folder: plugin.ts names the files, as it may not read them, and the
+// folder: the definition names the files, as it may not read them, and the
 // documents are kept in the definition so they are reviewed with it.
 func ReadInterfaces(t *sval.Types, def any, folder fs.FS) (any, error) {
 	m, err := t.Fields("PluginDefinition", def)

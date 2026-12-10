@@ -4,9 +4,9 @@
 
 Plugin sources pinned by commit, which follow a ref or published releases, take their plugins from a release's archive or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.
 
-- Version: 2.9.0
+- Version: 2.10.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `01d3fa292583db6acd38370d915da3954c2c1c7f6f5f38a3fad77632896ccdfa52`
+- Hash: `0103c23f1ad5f9f913abfa86463b6b04771bc5696687e2b9ae462eb17ffc02837a`
 - Vectors: [vectors/rookery.plugins@2.json](../vectors/rookery.plugins@2.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -273,11 +273,11 @@ struct 136. An installed plugin: its manifest's identity and permissions, and th
 | 7 | `problem` | [Failure](#failure), optional | Why it does not. |
 | 8 | `permissions` | list<string> | What its manifest lets it do, such as machines:apply. |
 | 9 | `definition` | [PluginDefinition](#plugindefinition) | What it contributes, as evaluated and accepted at install. |
-| 10 | `facets` | list<string> | The facets node rookery publishes for it: the one that carries its client half. |
+| 10 | `facets` | list<string> | Removed. |
 | 11 | `installedAt` | timestamp | When it was installed. |
 | 12 | `updatedAt` | timestamp | When it last changed. |
 | 13 | `release` | string, optional | The source's release it was installed from, when the source follows releases. |
-| 14 | `restarts` | uint, optional | How often its server half restarted, in releases that ran one. Always absent now. |
+| 14 | `restarts` | uint | Removed. |
 | 15 | `icon` | string, optional | A Lucide icon name from its manifest, such as container, for clients to draw. |
 
 ### InstallPlugins

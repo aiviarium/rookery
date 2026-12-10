@@ -27,8 +27,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/upgrade"
-	"github.com/aiviarium/rookery/rookery/webbuild"
-	"github.com/aiviarium/rookery/rookery/webfacet"
 )
 
 func script(version string) []byte { return []byte("#!/bin/sh\necho rookery " + version + "\n") }
@@ -280,66 +278,10 @@ func TestServerUpgradesItselfWhenAdminsAllowIt(t *testing.T) {
 	te.Eventually("the server upgrades to the newer release", func() bool { return w.running.Load() == "2.2.0" })
 }
 
-// --no-web leaves the web build alone; without it the upgrade marker says
-// the web build follows the new server.
-func TestServerUpgradeNoWeb(t *testing.T) {
+// An upgrade here as root, without the hub, installs the newest release.
+func TestServerUpgradeHere(t *testing.T) {
 	w := newServerWorld(t)
-	w.unit(t)
-	upgradePoll = 10 * time.Millisecond
-	t.Cleanup(func() { upgradePoll = 2 * time.Second })
-	root := t.TempDir()
-	stateDir := filepath.Join(root, "serve")
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	ch := upgrade.Channel{L: w.l}
-	_, e := hubEnvWith(t, testenv.AdminToken, func(o *serve.Options) {
-		o.Release = release.New("2.0.0", "", t.TempDir())
-		o.ReleaseSource = w.source()
-		o.ReleaseCheckEvery = time.Hour
-		o.Upgrade = &ch
-		o.Web = &webbuild.Store{Dir: filepath.Join(root, "web")}
-		o.StateDir = stateDir
-	})
-	const source = "http://127.0.0.1:1/web.tar.gz"
-	if code, _, errOut := run(t, e, "web", "source", "set", source); code != 0 {
-		t.Fatalf("web source set: %s", errOut)
-	}
-	if _, out, _ := run(t, e, "server", "status"); !strings.Contains(out, "Web build: none from "+source) {
-		t.Fatalf("status: %s", out)
-	}
-	if code, _, errOut := run(t, e, "server", "upgrade", "--no-follow", "--no-web"); code != 0 {
-		t.Fatalf("upgrade --no-web: %s", errOut)
-	}
-	if _, err := os.Stat(webfacet.FollowMarkerPath(stateDir)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a marker after --no-web: %v", err)
-	}
-	// Without --no-web, the next upgrade leaves the marker.
-	if code, _, errOut := run(t, e, "server", "upgrade", "--no-follow", "--to", "2.0.0"); code != 0 {
-		t.Fatalf("upgrade with the web build: %s", errOut)
-	}
-	b, err := os.ReadFile(webfacet.FollowMarkerPath(stateDir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m webfacet.FollowMarker
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
-	if m.Version != "2.0.0" || m.By == "" || m.At.IsZero() {
-		t.Fatalf("the marker: %+v", m)
-	}
-}
-
-// An upgrade here as root, without the hub, leaves the same follow marker
-// unless --no-web is given.
-func TestServerUpgradeHereNoWeb(t *testing.T) {
-	w := newServerWorld(t)
-	dataDir := filepath.Join(t.TempDir(), "data")
-	if err := os.MkdirAll(config.ServeDir(dataDir), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	c := &config.Server{DataDir: dataDir, Release: &config.ReleaseSource{URL: w.mirror.URL}}
+	c := &config.Server{Release: &config.ReleaseSource{URL: w.mirror.URL}}
 	var out, errOut strings.Builder
 	e := &Env{Version: "2.0.0", Stdout: &out, Stderr: &errOut}
 	mod := func(o *upgrade.Options) {
@@ -348,37 +290,19 @@ func TestServerUpgradeHereNoWeb(t *testing.T) {
 		o.HealthTimeout = 300 * time.Millisecond
 		o.HealthEvery = time.Millisecond
 		o.Healthy = func(_ context.Context, version string) error {
-			if version != w.running.Load().(string) {
-				if !w.healthy.Load() {
-					return fmt.Errorf("rookery serve runs %s", w.running.Load().(string))
-				}
-				w.running.Store(version)
-			}
+			w.running.Store(version)
 			return nil
 		}
 		o.Refresh = func(context.Context) error { return nil }
 	}
-	ctx := context.Background()
-	if err := upgradeHereWith(ctx, e, c, w.l, "", true, mod); err != nil {
+	if err := upgradeHereWith(context.Background(), e, c, w.l, "", mod); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(webfacet.FollowMarkerPath(config.ServeDir(dataDir))); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a marker after --no-web: %v", err)
+	if b, _ := os.ReadFile(w.l.Binary); string(b) != string(script("2.1.0")) {
+		t.Fatalf("the program: %s", b)
 	}
-	// Without --no-web, the next upgrade leaves the marker.
-	if err := upgradeHereWith(ctx, e, c, w.l, "2.2.0", false, mod); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(webfacet.FollowMarkerPath(config.ServeDir(dataDir)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m webfacet.FollowMarker
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
-	if m.Version != "2.2.0" || m.By != "root" || m.At.IsZero() {
-		t.Fatalf("the marker: %+v", m)
+	if !strings.Contains(errOut.String(), "done: the server runs 2.1.0") {
+		t.Fatalf("stderr: %s", errOut.String())
 	}
 }
 
@@ -430,7 +354,7 @@ func TestServerUpgradeBlockedByAPlugin(t *testing.T) {
 	w.pluginAPI.Store("9.0.0")
 	w.unit(t)
 	recs := &records{m: map[string]facet.PluginRecord{"shelf": {ID: "shelf", Source: strings.Repeat("0", 32), Version: "1.2.0", Enabled: true,
-		Manifest: []byte(`{"id":"shelf","name":"Shelf","version":"1.2.0","entry":{"definition":"plugin.ts"},"requires":{"rookery":"^1.1.0"}}`)}}}
+		Manifest: []byte(`{"id":"shelf","name":"Shelf","version":"1.2.0","entry":{"definition":"plugin.ts"},"requires":{"rookery":"^2.0.0"}}`)}}}
 	upgradePoll = 10 * time.Millisecond
 	t.Cleanup(func() { upgradePoll = 2 * time.Second })
 	ch := upgrade.Channel{L: w.l}
@@ -441,7 +365,7 @@ func TestServerUpgradeBlockedByAPlugin(t *testing.T) {
 		o.Upgrade = &ch
 		o.PluginRecords = recs
 	})
-	want := "Rookery 2.1.0 has plugin API 9.0.0, and the installed plugin shelf 1.2.0 needs ^1.1.0: it would stop working. Update the plugin's source first, or upgrade with force."
+	want := "Rookery 2.1.0 has plugin API 9.0.0, and the installed plugin shelf 1.2.0 needs ^2.0.0: it would stop working. Update the plugin's source first, or upgrade with force."
 	if code, out, errOut := run(t, e, "server", "check"); code != 0 || !strings.Contains(out, "blocked") || !strings.Contains(out, want) {
 		t.Fatalf("check: %d\n%s\n%s", code, out, errOut)
 	}

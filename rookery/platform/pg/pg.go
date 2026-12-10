@@ -18,7 +18,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/parts"
 	"github.com/aiviarium/rookery/rookery/platform/pg/apps"
 	"github.com/aiviarium/rookery/rookery/platform/pg/blobs"
-	"github.com/aiviarium/rookery/rookery/platform/pg/documentsmove"
 	"github.com/aiviarium/rookery/rookery/platform/pg/entities"
 	"github.com/aiviarium/rookery/rookery/platform/pg/issuesmove"
 	"github.com/aiviarium/rookery/rookery/platform/pg/messagesmove"
@@ -40,16 +39,7 @@ func Storages(pool *pgxpool.Pool, platform api.Facilities, signals data.Signals,
 		},
 		Documents: func(o documents.Options) (*documents.Documents, error) {
 			o.Data = d
-			docs, err := documents.New(o)
-			if err != nil {
-				return nil, err
-			}
-			// The rows of the tables the app had move over on the first
-			// start that finds them.
-			if err := documentsmove.Move(context.Background(), pool, d); err != nil {
-				return nil, err
-			}
-			return docs, nil
+			return documents.New(o)
 		},
 		Issues: func(o issues.Options) (*issues.Issues, error) {
 			o.Data = d

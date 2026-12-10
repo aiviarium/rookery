@@ -1,5 +1,5 @@
 // Package wiring builds rookery serve's options the one way the rookery
-// binary, webdev and the tests in cmd share: Rookery's modules on node
+// binary and the tests in cmd share: Rookery's modules on node
 // rookery, and the plugins' records and manager as rookery.plugins uses
 // them.
 package wiring
