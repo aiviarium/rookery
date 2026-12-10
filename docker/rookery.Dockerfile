@@ -8,7 +8,9 @@
 # The rookery binary comes from the build context, where `make dist` put it
 # as dist/rookery-linux-<arch>; the Sparrow hub is fetched from the release
 # the build argument SPARROW_VERSION names, checked against its SHA256SUMS, as
-# the install does.
+# the install does, or, with SPARROW_VERSION=dist, taken from the build
+# context's dist/sparrow-linux-<arch>, built from the Sparrow checkout that
+# Rookery builds against.
 FROM debian:stable-slim
 
 LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
@@ -42,16 +44,22 @@ RUN useradd --system --home-dir /var/lib/rookery --no-create-home \
       --shell /usr/sbin/nologin --user-group rookery
 
 # The Sparrow hub: the Sparrow release SPARROW_VERSION names (a tag such as
-# v0.21.0), from its GitHub release, checked as the install checks it.
-RUN set -eux; \
+# v0.21.0), from its GitHub release, checked as the install checks it, or
+# dist's for SPARROW_VERSION=dist.
+RUN --mount=type=bind,source=dist,target=/tmp/dist set -eux; \
     test -n "${SPARROW_VERSION}"; \
-    mkdir -p /usr/lib/rookery /tmp/sparrow-dl; \
-    base="https://github.com/aiviarium/sparrow/releases/download/${SPARROW_VERSION}"; \
-    curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" "${base}/sparrow-linux-${TARGETARCH}"; \
-    curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS"; \
-    (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}\$" SHA256SUMS | sha256sum -c -); \
-    install -m 0755 "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" /usr/lib/rookery/sparrow; \
-    rm -rf /tmp/sparrow-dl
+    mkdir -p /usr/lib/rookery; \
+    if [ "${SPARROW_VERSION}" = dist ]; then \
+      install -m 0755 "/tmp/dist/sparrow-linux-${TARGETARCH}" /usr/lib/rookery/sparrow; \
+    else \
+      mkdir -p /tmp/sparrow-dl; \
+      base="https://github.com/aiviarium/sparrow/releases/download/${SPARROW_VERSION}"; \
+      curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" "${base}/sparrow-linux-${TARGETARCH}"; \
+      curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS"; \
+      (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}\$" SHA256SUMS | sha256sum -c -); \
+      install -m 0755 "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" /usr/lib/rookery/sparrow; \
+      rm -rf /tmp/sparrow-dl; \
+    fi
 
 COPY dist/rookery-linux-${TARGETARCH} /usr/local/bin/rookery
 RUN chmod 0755 /usr/local/bin/rookery \

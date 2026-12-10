@@ -32,14 +32,18 @@ mkdir -p "$work"
 dir=$(mktemp -d "$work/e2e-docker.XXXXXX")
 bin="$dir/rookery"
 dist="dist/rookery-linux-$arch"
+sparrow_dist="dist/sparrow-linux-$arch"
 made_dist=0
 [ -e "$dist" ] || made_dist=1
 
-# The edge is on loopback by default. tailscaled may hold 443 on its own
-# addresses, which does not matter; a listener on every address does.
-edge=127.0.0.1
-if ss -lntH 'sport = :443' 2>/dev/null | awk '{print $4}' | grep -qE '^(127\.0\.0\.1|0\.0\.0\.0|\[::\]|\*):443$'; then
-  edge=127.0.0.2
+# The edge is on loopback by default, with its ports 443 and 7443.
+# tailscaled may hold 443 on its own addresses, which does not matter; a
+# listener on every address or on 127.0.0.1, such as a local hub, does.
+# The install names the edge: under localhost on 127.0.0.1, on sslip.io
+# elsewhere, as localhost's names resolve only to 127.0.0.1.
+edge=127.0.0.1 domain=localhost
+if ss -lntuH 2>/dev/null | awk '{print $5}' | grep -qE '^(127\.0\.0\.1|0\.0\.0\.0|\[::\]|\*):(443|7443)$'; then
+  edge=127.0.0.2 domain=127-0-0-2.sslip.io
 fi
 
 cleanup() {
@@ -66,6 +70,7 @@ cleanup() {
   if [ "$made_dist" = 1 ]; then
     rm -f "$dist"
   fi
+  rm -f "$sparrow_dist"
   if [ "$rc" -ne 0 ]; then
     echo "e2e-docker failed (exit $rc)" >&2
   fi
@@ -130,14 +135,16 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
   -o "$dist" ./rookery/cmd/rookery
 cp "$dist" "$bin"
 chmod 0755 "$bin"
-# The hub is the newest Sparrow release.
-sparrow_version=$(curl -fsSLI --max-time 30 -o /dev/null -w '%{url_effective}' https://github.com/aiviarium/sparrow/releases/latest | sed 's#.*/##')
-[ -n "$sparrow_version" ] && [ "$sparrow_version" != latest ] || die "no Sparrow release at https://github.com/aiviarium/sparrow/releases"
-docker build -f docker/rookery.Dockerfile --build-arg "SPARROW_VERSION=$sparrow_version" -t "$server_image" . >/dev/null
+# The hub is built from the Sparrow checkout this one builds against
+# (sparrow.rev), as the server binary is: a Sparrow release may predate
+# what this checkout needs of it.
+GOWORK=${GOWORK:-$(scripts/go-work)} CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w" \
+  -o "$sparrow_dist" github.com/aiviarium/sparrow/go/cmd/sparrow
+docker build -f docker/rookery.Dockerfile --build-arg SPARROW_VERSION=dist -t "$server_image" . >/dev/null
 docker build -f rookery/machine/image/Dockerfile --target machine -t "$machine_image" rookery/machine/image >/dev/null
 
 step "Install the project with its edge on $edge"
-"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+"$bin" server install --docker --dir "$dir" --local-host \
   --edge-address "$edge" --admin-email admin@example.test --yes
 
 step "Check its status"
@@ -188,9 +195,9 @@ rk machine delete box1 || die "box1 could not be removed"
 
 step "Check the edge"
 curl --fail --silent --show-error --cacert "$dir/ca.pem" \
-  --resolve "id.localhost:443:$edge" https://id.localhost/.well-known/openid-configuration -o /dev/null
+  --resolve "id.$domain:443:$edge" "https://id.$domain/.well-known/openid-configuration" -o /dev/null
 curl --fail --silent --show-error --insecure \
-  --resolve "hub.localhost:7443:$edge" https://hub.localhost:7443/sparrow/auth -o /dev/null
+  --resolve "hub.$domain:7443:$edge" "https://hub.$domain:7443/sparrow/auth" -o /dev/null
 
 step "Back up"
 "$bin" server backup --docker "$dir" --out "$dir/b.tar.gz"
@@ -219,12 +226,12 @@ dir=$(mktemp -d "$work/e2e-docker.XXXXXX")
 bin="$dir/rookery"
 cp "$dist" "$bin"
 chmod 0755 "$bin"
-"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+"$bin" server install --docker --dir "$dir" --local-host \
   --edge-address "$edge" --admin-email admin@example.test --yes
 wait_until "the second project to be healthy" 180 status_ok || die "the second project is unhealthy after the install"
 
 step "Install again"
-"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+"$bin" server install --docker --dir "$dir" --local-host \
   --edge-address "$edge" --admin-email admin@example.test --yes
 wait_until "the installed server to be healthy" 180 status_ok || die "the server is unhealthy after a second install"
 
@@ -244,7 +251,7 @@ step "Uninstall, keeping the volumes, and install into the folder again"
 # and folder stay, and an install finds the server as it was.
 "$bin" server uninstall --docker "$dir"
 [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "containers are left after the uninstall"
-"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+"$bin" server install --docker --dir "$dir" --local-host \
   --edge-address "$edge" --admin-email admin@example.test --yes
 wait_until "the server to be healthy after the uninstall" 180 status_ok || die "the server is unhealthy after an uninstall and an install"
 docker compose -f "$dir/compose.yaml" exec -T rookery cat /var/lib/rookery/secrets/seal.key > "$dir/key"

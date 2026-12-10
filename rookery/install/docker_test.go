@@ -205,8 +205,16 @@ func TestDockerSetupArgs(t *testing.T) {
 	}
 }
 
+// installAnswers publishes the hub on a port this machine leaves free: the
+// install checks its ports, and a developer's own hub may hold 7443.
 func installAnswers() Answers {
-	return Answers{HubName: "hub.example.test", AdminEmail: "ada@example.test", EdgeAddress: "127.0.0.1"}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	defer l.Close()
+	return Answers{HubName: "hub.example.test", AdminEmail: "ada@example.test", EdgeAddress: "127.0.0.1",
+		HubPort: l.Addr().(*net.TCPAddr).Port}
 }
 
 func TestInstallDockerCommandOrder(t *testing.T) {
