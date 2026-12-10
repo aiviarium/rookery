@@ -24,6 +24,12 @@ A server runs as one container of one published image, on a machine that has onl
 <must>run the server's setup inside containers of its own image and change nothing on the machine but the project folder and Docker's own state</must>
 </rule>
 
+<rule id="docker_project_taken" refs="system.command_line">
+<if>the project folder holds no project yet while Docker holds containers or volumes of a Compose project of the same name</if>
+<must>refuse before it writes or starts anything, saying to install into that project's folder, remove it with `rookery server uninstall --docker DIR --purge`, or set `COMPOSE_PROJECT_NAME` to install beside it</must>
+<rationale>a second install under the same name would take over the first one's volumes and remove its containers as orphans</rationale>
+</rule>
+
 <rule id="docker_setup_stages" refs="system.server">
 <must>run the setup in three stages, `files` and `config` as one-off runs of the `rookery` service that are removed when they end, and `finish` through the running server, the first two making the files and configuration the volumes keep and the last linking the hub and inviting the first admin</must>
 </rule>

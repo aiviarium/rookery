@@ -890,3 +890,28 @@ func TestDockerOnLoopbackUsesLocalhost(t *testing.T) {
 		}
 	}
 }
+
+// TestInstallDockerRefusesATakenProjectName: a new folder while Docker holds
+// volumes of a project of the same name is refused before anything is
+// written or started, since the install would take that project over.
+func TestInstallDockerRefusesATakenProjectName(t *testing.T) {
+	dir := t.TempDir()
+	sys := &fakeSystem{out: func(name string, args []string) []byte {
+		if name == "docker" && containsAll(args, "volume", "ls") {
+			return []byte("rookery_state\n")
+		}
+		return nil
+	}}
+	err := InstallDocker(context.Background(), DockerOptions{Dir: dir, Answers: installAnswers(), Version: "v0.9.0", System: sys})
+	if err == nil || !strings.Contains(err.Error(), "a Compose project named rookery is already in Docker") {
+		t.Fatalf("err = %v, want the taken project refused", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, dockerCompose)); err == nil {
+		t.Error("the refused install wrote its compose file")
+	}
+	for _, c := range sys.calls {
+		if containsAll(c, "compose") && !containsAll(c, "version") {
+			t.Errorf("the refused install ran %v", c)
+		}
+	}
+}

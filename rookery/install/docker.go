@@ -311,6 +311,36 @@ func localhostEdge(address string) bool {
 }
 
 // dockerProjectRunning reports whether the project's service runs.
+// dockerProjectName is the Compose project's name: COMPOSE_PROJECT_NAME, which
+// Compose puts before the file's own name, or DockerProjectName.
+func dockerProjectName() string {
+	if n := os.Getenv("COMPOSE_PROJECT_NAME"); n != "" {
+		return n
+	}
+	return DockerProjectName
+}
+
+// dockerProjectTaken refuses a folder with no project yet while Docker holds
+// containers or volumes of a project of the same name: another install's,
+// whose volumes this one would take over (rookery.setup.docker_project_taken).
+func dockerProjectTaken(ctx context.Context, sys System, project string) error {
+	if _, err := os.Stat(project); err == nil {
+		return nil
+	}
+	name := dockerProjectName()
+	filter := "label=com.docker.compose.project=" + name
+	for _, args := range [][]string{{"ps", "-aq", "--filter", filter}, {"volume", "ls", "-q", "--filter", filter}} {
+		out, err := sys.Run(ctx, nil, "docker", args...)
+		if err != nil {
+			return fmt.Errorf("asking Docker for the project %s: %w", name, err)
+		}
+		if strings.TrimSpace(string(out)) != "" {
+			return fmt.Errorf("a Compose project named %s is already in Docker, another Rookery install's: install into its folder, remove it with `rookery server uninstall --docker DIR --purge`, or set COMPOSE_PROJECT_NAME to install beside it", name)
+		}
+	}
+	return nil
+}
+
 func dockerProjectRunning(ctx context.Context, sys System, project, service string) bool {
 	if _, err := os.Stat(project); err != nil {
 		return false
@@ -401,6 +431,9 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	}
 	a.Defaults()
 	project := DockerProject(dir)
+	if err := dockerProjectTaken(ctx, o.System, project); err != nil {
+		return err
+	}
 	wasRunning := dockerProjectRunning(ctx, o.System, project, DockerService)
 	if !wasRunning {
 		if p := dockerPortProblems(a.EdgeAddress, a.HubPort); len(p) > 0 {
@@ -1226,10 +1259,7 @@ func UninstallDocker(ctx context.Context, o DockerUninstallOptions) error {
 		if composeHasService(project, "host") {
 			volumes = append(volumes, "host-docker", "host-containerd")
 		}
-		name := DockerProjectName
-		if n := os.Getenv("COMPOSE_PROJECT_NAME"); n != "" {
-			name = n
-		}
+		name := dockerProjectName()
 		for i, v := range volumes {
 			volumes[i] = name + "_" + v
 		}
