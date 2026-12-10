@@ -916,6 +916,29 @@ func TestInstallDockerRefusesATakenProjectName(t *testing.T) {
 	}
 }
 
+// An install into a folder keeps the name its project file has, so that
+// running it again without COMPOSE_PROJECT_NAME never moves the project
+// onto another install's volumes.
+func TestInstallDockerKeepsTheProjectsName(t *testing.T) {
+	t.Setenv("COMPOSE_PROJECT_NAME", "")
+	dir := t.TempDir()
+	project := filepath.Join(dir, dockerCompose)
+	if err := os.WriteFile(project, []byte("name: rookery-studio\nservices: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The install stops at the pull, after it wrote the project file.
+	sys := &fakeSystem{fail: func(name string, args []string) error {
+		if name == "docker" && (containsAll(args, "image", "inspect") || containsAll(args, "pull")) {
+			return errors.New("no image here")
+		}
+		return nil
+	}}
+	_ = InstallDocker(context.Background(), DockerOptions{Dir: dir, Answers: installAnswers(), Version: "v0.9.0", System: sys})
+	if b, err := os.ReadFile(project); err != nil || !strings.HasPrefix(string(b), "name: rookery-studio\n") {
+		t.Fatalf("the project file starts %q (%v)", string(b)[:min(len(b), 30)], err)
+	}
+}
+
 // TestComposeNamesTheProject: the file carries the project's name,
 // COMPOSE_PROJECT_NAME's where it is set, so that later commands find the
 // project without the variable.

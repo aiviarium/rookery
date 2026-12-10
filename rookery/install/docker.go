@@ -314,11 +314,16 @@ func localhostEdge(address string) bool {
 }
 
 // dockerProjectRunning reports whether the project's service runs.
-// dockerProjectName is the Compose project's name: COMPOSE_PROJECT_NAME, which
-// Compose puts before the file's own name, or DockerProjectName.
-func dockerProjectName() string {
+// dockerProjectName is the Compose project's name: COMPOSE_PROJECT_NAME,
+// which Compose puts before the file's own name, else the name the project
+// file already has, else DockerProjectName
+// (rookery.setup.docker.docker_project_kept).
+func dockerProjectName(project string) string {
 	if n := os.Getenv("COMPOSE_PROJECT_NAME"); n != "" {
 		return n
+	}
+	if doc, err := readComposeFile(project); err == nil && doc.Name != "" {
+		return doc.Name
 	}
 	return DockerProjectName
 }
@@ -330,7 +335,7 @@ func dockerProjectTaken(ctx context.Context, sys System, project string) error {
 	if _, err := os.Stat(project); err == nil {
 		return nil
 	}
-	name := dockerProjectName()
+	name := dockerProjectName(project)
 	filter := "label=com.docker.compose.project=" + name
 	for _, args := range [][]string{{"ps", "-aq", "--filter", filter}, {"volume", "ls", "-q", "--filter", filter}} {
 		out, err := sys.Run(ctx, nil, "docker", args...)
@@ -444,7 +449,7 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 		}
 	}
 	tag := DockerTag(o.Version, o.Commit)
-	composeText, err := Compose(DockerCompose{Tag: tag, HubName: a.HubName, IdentityName: a.IdentityName,
+	composeText, err := Compose(DockerCompose{Name: dockerProjectName(project), Tag: tag, HubName: a.HubName, IdentityName: a.IdentityName,
 		Address: addressPrefix(a.Address), Ports: dockerPorts(a.EdgeAddress, a.HubPort), LocalHost: o.LocalHost, Postgres: a.Database == ""})
 	if err != nil {
 		return err
@@ -997,6 +1002,7 @@ func composeHasService(path, name string) bool {
 
 // composeFile is what Rookery reads of a Compose file.
 type composeFile struct {
+	Name     string `yaml:"name"`
 	Services map[string]struct {
 		Image    string   `yaml:"image"`
 		Command  []string `yaml:"command"`
@@ -1022,7 +1028,7 @@ func readComposeFile(path string) (*composeFile, error) {
 // Compose renders the Docker project.
 func Compose(c DockerCompose) (string, error) {
 	if c.Name == "" {
-		c.Name = dockerProjectName()
+		c.Name = dockerProjectName("")
 	}
 	var b strings.Builder
 	if err := dockerComposeTemplate.Execute(&b, c); err != nil {
@@ -1265,7 +1271,7 @@ func UninstallDocker(ctx context.Context, o DockerUninstallOptions) error {
 		if composeHasService(project, "host") {
 			volumes = append(volumes, "host-docker", "host-containerd")
 		}
-		name := dockerProjectName()
+		name := dockerProjectName(project)
 		for i, v := range volumes {
 			volumes[i] = name + "_" + v
 		}

@@ -31,6 +31,11 @@ A server runs as one container of one published image, on a machine that has onl
 <then>an install with `COMPOSE_PROJECT_NAME` writes that name into the project's Compose file, so later commands find the project without the variable</then>
 </rule>
 
+<rule id="docker_project_kept" refs="system.command_line">
+<must>name the project, when installing into a folder or uninstalling one, with `COMPOSE_PROJECT_NAME` where it is set, else the name the folder's Compose file has, else `rookery`</must>
+<rationale>an install run again in its folder without the variable would otherwise rename its project to another install's and take over that one's volumes</rationale>
+</rule>
+
 <rule id="docker_setup_stages" refs="system.server">
 <must>run the setup in three stages, `files` and `config` as one-off runs of the `rookery` service that are removed when they end, and `finish` through the running server, the first two making the files and configuration the volumes keep and the last linking the hub and inviting the first admin</must>
 </rule>
