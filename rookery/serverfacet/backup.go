@@ -264,16 +264,40 @@ func (f *serverFacet) uploadBackup(ctx context.Context, call *session.ServerCall
 // restore asks the upgrade unit to put a backup back, and follows it
 // until the server restarts.
 func (f *serverFacet) restore(ctx context.Context, call *session.ServerCall) (any, error) {
-	return f.restoreCall(ctx, call, false)
+	return f.restoreCall(ctx, call, named(false))
 }
 
 // restoreHere is a restore that keeps this machine's own address fields,
 // for a server whose backup came from another address.
 func (f *serverFacet) restoreHere(ctx context.Context, call *session.ServerCall) (any, error) {
-	return f.restoreCall(ctx, call, true)
+	return f.restoreCall(ctx, call, named(true))
 }
 
-func (f *serverFacet) restoreCall(ctx context.Context, call *session.ServerCall, keepAddress bool) (any, error) {
+// named reads a restore's input that is the backup's name itself.
+func named(keepAddress bool) func(any) (string, bool, bool, error) {
+	return func(in any) (string, bool, bool, error) {
+		name, _ := in.(string)
+		return name, keepAddress, false, nil
+	}
+}
+
+// restoreBackup is a restore that says whether it keeps this machine's
+// address and whether it replaces hosts and users.
+func (f *serverFacet) restoreBackup(ctx context.Context, call *session.ServerCall) (any, error) {
+	return f.restoreCall(ctx, call, func(in any) (string, bool, bool, error) {
+		r, err := f.t.Fields("RestoreBackup", in)
+		if err != nil {
+			return "", false, false, err
+		}
+		keep, _ := r["keepAddress"].(bool)
+		force, _ := r["force"].(bool)
+		return sval.String(r, "name"), keep, force, nil
+	})
+}
+
+// restoreCall starts a restore of the backup its input names: restore and
+// restore_here name it as their input, restore_backup in a struct.
+func (f *serverFacet) restoreCall(ctx context.Context, call *session.ServerCall, read func(in any) (name string, keepAddress, force bool, err error)) (any, error) {
 	who, err := f.d.Who(ctx, call)
 	if err != nil {
 		return nil, err
@@ -285,8 +309,10 @@ func (f *serverFacet) restoreCall(ctx context.Context, call *session.ServerCall,
 	if err != nil {
 		return nil, err
 	}
-	// restore names the backup as its input, not in a struct.
-	name, _ := in.(string)
+	name, keepAddress, force, err := read(in)
+	if err != nil {
+		return nil, err
+	}
 	if name == "" {
 		return nil, invalid("a restore names a backup")
 	}
@@ -297,7 +323,7 @@ func (f *serverFacet) restoreCall(ctx context.Context, call *session.ServerCall,
 		return nil, err
 	}
 	j, err := f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: RestoreKind, Subject: "server://rookery", MaxAttempts: 1, CreatedBy: who.Principal,
-		Params: rk.Values{"name": name, "by": who.Principal, "keepAddress": keepAddress}})
+		Params: rk.Values{"name": name, "by": who.Principal, "keepAddress": keepAddress, "force": force}})
 	if err != nil {
 		return nil, err
 	}
@@ -311,6 +337,7 @@ func (f *serverFacet) restoreJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	name, _ := job.Params["name"].(string)
 	by, _ := job.Params["by"].(string)
 	keepAddress, _ := job.Params["keepAddress"].(bool)
+	force, _ := job.Params["force"].(bool)
 	var ch facet.Restorer
 	if f.d.Restore != nil {
 		ch = f.d.Restore
@@ -325,7 +352,7 @@ func (f *serverFacet) restoreJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	}
 	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
 	id := upgrade.NewID()
-	if err := ch.Ask(upgrade.Request{ID: id, Action: upgrade.ActionRestore, Backup: name, KeepAddress: keepAddress, Job: hex.EncodeToString(job.ID[:]), By: by}); err != nil {
+	if err := ch.Ask(upgrade.Request{ID: id, Action: upgrade.ActionRestore, Backup: name, KeepAddress: keepAddress, Force: force, Job: hex.EncodeToString(job.ID[:]), By: by}); err != nil {
 		return nil, rk.Fail(9, "server.restore_asked", err.Error())
 	}
 	logf(rk.LogInfo, "asked the upgrade unit to restore "+name)

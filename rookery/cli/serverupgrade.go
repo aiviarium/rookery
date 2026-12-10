@@ -193,25 +193,40 @@ func waitUpgrade(ctx context.Context, e *Env, job string, followErr error) error
 	if followErr == nil {
 		fmt.Fprintln(e.Stderr, "waiting for the server to come back on the new program")
 	}
+	return waitUnit(ctx, e, job, followErr, "upgrade", func(u *upgradeState) error {
+		return upgradeResult(e, u.State, u.To, u.Message)
+	})
+}
+
+// waitUnit reads, from the server's status once it is back, how the
+// upgrade unit's work the job asked for came out (what: an upgrade or a
+// restore), and answers result's verdict on it. A job that failed is the
+// answer at once; a stream that was cut, as the server stopped, is not
+// yet one: the unit may still be starting, so the server's status gets a
+// minute to name the job.
+func waitUnit(ctx context.Context, e *Env, job string, followErr error, what string, result func(*upgradeState) error) error {
+	var cut errCut
+	if followErr != nil && !errors.As(followErr, &cut) {
+		return followErr
+	}
 	ctx, cancel := context.WithTimeout(ctx, upgradeWait)
 	defer cancel()
-	tries := 0
+	unnamed := 0
 	for {
 		i, err := serverCall(ctx, e, false, "the server's status", "Server.status", nil)
 		switch {
 		case err == nil && i.Upgrade != nil && i.Upgrade.Job == job && i.Upgrade.isEnded():
-			return upgradeResult(e, i.Upgrade.State, i.Upgrade.To, i.Upgrade.Message)
-		case err == nil && followErr != nil:
-			// The server answers, and holds no upgrade of this job: the
-			// job failed before one started.
-			return followErr
+			return result(i.Upgrade)
+		case err == nil && followErr != nil && (i.Upgrade == nil || i.Upgrade.Job != job):
+			if unnamed++; unnamed > 30 {
+				return followErr
+			}
 		}
-		tries++
-		if ctx.Err() != nil || followErr != nil && tries > 30 {
+		if ctx.Err() != nil {
 			if followErr != nil {
 				return followErr
 			}
-			return errors.New("the server did not report how the upgrade came out in time; `rookery server status` says when it does")
+			return fmt.Errorf("the server did not report how the %s came out in time; `rookery server status` says when it does", what)
 		}
 		select {
 		case <-ctx.Done():

@@ -63,15 +63,17 @@ func runLogin(ctx context.Context, e *Env, args []string) error {
 	return login(ctx, e, c, *device, *noBrowser)
 }
 
-// who names the person an ID token is for, for the message only; the hub
-// checks the access token itself.
+// who names the person an ID token is for, for the message only, or is
+// empty when it holds no name people read; the hub checks the access token
+// itself.
 func who(idToken string) string {
 	parts := strings.Split(idToken, ".")
 	if len(parts) == 3 {
 		if b, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
 			var c map[string]any
 			if json.Unmarshal(b, &c) == nil {
-				for _, k := range []string{"preferred_username", "email", "name", "sub"} {
+				// Not the subject, an id people don't read.
+				for _, k := range []string{"preferred_username", "email", "name"} {
 					if s, ok := c[k].(string); ok && s != "" {
 						return s
 					}
@@ -79,7 +81,7 @@ func who(idToken string) string {
 			}
 		}
 	}
-	return "you"
+	return ""
 }
 
 func runLogout(ctx context.Context, e *Env, args []string) error {

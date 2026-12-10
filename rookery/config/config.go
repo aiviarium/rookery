@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,6 +77,19 @@ func HubDir(data string) string { return filepath.Join(data, hubDir) }
 // ServeDir is rookery serve's directory in a data directory: blobs and
 // the plugins' folders.
 func ServeDir(data string) string { return filepath.Join(data, serveDir) }
+
+// GiveToAccount gives a file to the account rookery serve runs as, where
+// there is one: a machine without it, such as a developer's, keeps the
+// file as it is.
+func GiveToAccount(path string) error {
+	u, err := user.Lookup(Account)
+	if err != nil {
+		return nil
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	return os.Chown(path, uid, gid)
+}
 
 // BackupsDir is the server's backups folder in a data directory: the
 // archives rookery serve keeps, lists and sends, and a restore reads.

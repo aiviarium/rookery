@@ -20,6 +20,7 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/rookery/enrol"
 	"github.com/aiviarium/rookery/rookery/facetcall"
 	"github.com/aiviarium/rookery/rookery/hostadd"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
@@ -146,6 +147,17 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 	}
 	if *asJSON {
 		return printJSON(e.Stdout, inv.v)
+	}
+	if i, err := enrol.ParseInvite(inv.token()); err == nil && i.Local() {
+		// A single machine's hub: no other machine reaches it, and this one
+		// has Rookery (rookery.topology.single_machine_hosts).
+		if *cloudInit {
+			return errors.New("this server's hub listens on loopback only, so the machine it runs on is its one host: join it there with rookery host join, as root")
+		}
+		at, _ := inv.invite()["expiresAt"].(time.Time)
+		fmt.Fprintf(e.Stdout, "Invited %s until %s. This machine joins as root, once:\n\n  sudo rookery host join %s\n",
+			name, at.Local().Format("15:04"), inv.token())
+		return nil
 	}
 	if *cloudInit {
 		ud := str(inv.v["cloudInit"])

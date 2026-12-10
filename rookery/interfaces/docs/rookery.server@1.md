@@ -4,9 +4,9 @@
 
 The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.
 
-- Version: 1.12.0
+- Version: 1.13.0
 - Implemented by: rookery.server on node rookery
-- Hash: `01601c019bebf11cea73730950e77f29ffe228693ee8cb7aa7b5be2ce557bd62ff`
+- Hash: `0177bd255cdb83c9dc0a02acb1dc6bc4273c97a7cb9c0db6c363ab74e6a3580720`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -30,6 +30,7 @@ The server itself.
 | 10 | `move` | [Move](#move) | [MoveResult](#moveresult) | manage | invalid_argument, unavailable | Tells every connected host the new hub address, with this server's current one as its fallback, and answers each host's result and the hosts it could not reach, by name. Hosts that are not connected keep the old address until `rookery host rehome`. Admins only. |
 | 11 | `restoreHere` | string | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, not_found, unavailable | Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. |
 | 12 | `setEdgeAddress` | string | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only. |
+| 15 | `restoreBackup` | [RestoreBackup](#restorebackup) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, not_found, unavailable | Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields when keep_address is set, and over an install that holds hosts or users when force is set: restore and restore_here refuse such an install. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. |
 
 ## Types
 
@@ -205,6 +206,16 @@ struct 144. The server's link to its relay.
 | 3 | `transport` | string, optional | The transport the link runs over: quic, or tls when QUIC fails. |
 | 4 | `version` | string, optional | The relay's version, from when the link came up last. |
 | 5 | `error` | string, optional | The last error of the link, such as why the last dial failed. |
+
+### RestoreBackup
+
+struct 146. A backup to restore, and how.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its file name in the server's backups folder, rookery-backup-<UTC time>.tar.gz. |
+| 1 | `keepAddress` | bool, optional | Keep this machine's own address fields from server.json, as restore_here does. |
+| 2 | `force` | bool, optional | Restore even over an install that holds hosts or users, replacing them. |
 
 ### Backup
 

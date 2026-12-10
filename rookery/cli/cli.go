@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/aiviarium/sparrow/go/status"
+
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/serve"
@@ -160,9 +162,10 @@ func commands() []command {
 		{"server uninstall", "[[USER@]HOST | --docker DIR] [--purge [--yes]]", "stop and remove the server (as root on it, or over SSH) or a Docker install's containers, keeping its data unless --purge", runServerUninstall},
 		{"server backup", "[--out FILE] [--local]", "write a backup of the server (its state and the keys that open it); it holds secrets", runServerBackup},
 		{"server backup upload", "FILE [--local]", "keep a local backup archive in the server's backups folder", runServerBackupUpload},
+		{"server backup download", "NAME [--out FILE] [--local]", "write a backup from the server's backups folder to a local file; it holds secrets", runServerBackupDownload},
 		{"server backup list", "[--json] [--local]", "list the backups in the server's backups folder, newest first", runServerBackupList},
 		{"server restore", "ARCHIVE [--force] [--keep-address]", "restore a backup on this server (root on the server); it checks every file first and puts the old files back if the server does not come up", runServerRestore},
-		{"server restore-here", "NAME [--no-follow] [--local]", "restore a backup from the server's backups folder, keeping this machine's address", runServerRestoreHere},
+		{"server restore-here", "NAME [--force] [--no-follow] [--local]", "restore a backup from the server's backups folder, keeping this machine's address", runServerRestoreHere},
 		{"server first-admin", "", "make the invite for the first administrator while none is active, on the server's local socket (root or the rookery account), and print its link", runServerFirstAdmin},
 		{"server move", "--to URL [--local]", "tell every connected host the server's new hub address, with the current one as fallback", runServerMove},
 		{"server edge", "ADDRESS [--no-follow] [--local]", "set the edge address, where people and hosts reach the hub, and serve the edge there", runServerEdge},
@@ -222,7 +225,7 @@ func Run(ctx context.Context, e *Env, args []string) int {
 				return int(ec)
 			}
 			if err != nil {
-				fmt.Fprintln(e.Stderr, "rookery:", err)
+				fmt.Fprintln(e.Stderr, "rookery:", clean(err))
 				var ue usageError
 				if errors.As(err, &ue) {
 					return 2
@@ -281,4 +284,16 @@ func parse(fs *flag.FlagSet, args []string) error {
 func loadClient() (*config.Client, error) {
 	c, _, err := config.LoadClient()
 	return c, err
+}
+
+// clean is an error's text without Sparrow's protocol prefixes, such as
+// "sparrow: failed_precondition: ", which its status errors and those of
+// the servers it called put before their messages
+// (rookery.topology.clean_cli_messages).
+func clean(err error) string {
+	s := err.Error()
+	for c := status.Code(0); c <= status.MaxCore; c++ {
+		s = strings.ReplaceAll(s, "sparrow: "+c.String()+": ", "")
+	}
+	return s
 }

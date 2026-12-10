@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"time"
 
 	"github.com/aiviarium/sparrow/go/value"
 
@@ -68,13 +67,14 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 func runServerRestoreHere(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server restore-here")
 	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how it came out")
+	force := fs.Bool("force", false, "restore even when this install holds hosts or users, replacing them")
 	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
-	pos, err := leading(fs, args, 1, "server restore-here NAME [--no-follow] [--local]")
+	pos, err := leading(fs, args, 1, "server restore-here NAME [--force] [--no-follow] [--local]")
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usagef("usage: rookery server restore-here NAME [--no-follow] [--local]")
+		return usagef("usage: rookery server restore-here NAME [--force] [--no-follow] [--local]")
 	}
 	name := pos[0]
 	if !backup.Valid(name) {
@@ -89,8 +89,18 @@ func runServerRestoreHere(ctx context.Context, e *Env, args []string) error {
 		n.Close()
 		return err
 	}
+	// restore_here, which a server before restore_backup has too, unless
+	// the restore is forced.
+	method, in := "Server.restoreHere", any(name)
+	if *force {
+		method = "Server.restoreBackup"
+		if in, err = t.Struct("RestoreBackup", map[string]any{"name": name, "keepAddress": true, "force": true}); err != nil {
+			n.Close()
+			return err
+		}
+	}
 	cctx, cancel := context.WithTimeout(ctx, 2*CallTimeout)
-	res, err := n.Call(cctx, serverFacet, "Server.restoreHere", name)
+	res, err := n.Call(cctx, serverFacet, method, in)
 	cancel()
 	if err != nil {
 		n.Close()
@@ -120,39 +130,17 @@ func waitRestoreHere(ctx context.Context, e *Env, job string, followErr error) e
 	if followErr == nil {
 		fmt.Fprintln(e.Stderr, "waiting for the server to come back")
 	}
-	ctx, cancel := context.WithTimeout(ctx, upgradeWait)
-	defer cancel()
-	tries := 0
-	for {
-		i, err := serverCall(ctx, e, false, "the server's status", "Server.status", nil)
-		switch {
-		case err == nil && i.Upgrade != nil && i.Upgrade.Job == job && i.Upgrade.isEnded():
-			switch i.Upgrade.State {
-			case upgrade.Done:
-				fmt.Fprintf(e.Stderr, "done: %s\n", i.Upgrade.Message)
-				return nil
-			case upgrade.RolledBack:
-				return fmt.Errorf("the restore did not hold: %s", i.Upgrade.Message)
-			default:
-				return fmt.Errorf("the restore failed: %s", i.Upgrade.Message)
-			}
-		case err == nil && followErr != nil:
-			// The server answers, and holds no restore of this job: the
-			// job failed before one started.
-			return followErr
+	return waitUnit(ctx, e, job, followErr, "restore", func(u *upgradeState) error {
+		switch u.State {
+		case upgrade.Done:
+			fmt.Fprintf(e.Stderr, "done: %s\n", u.Message)
+			return nil
+		case upgrade.RolledBack:
+			return fmt.Errorf("the restore did not hold: %s", u.Message)
+		default:
+			return fmt.Errorf("the restore failed: %s", u.Message)
 		}
-		tries++
-		if ctx.Err() != nil || followErr != nil && tries > 30 {
-			if followErr != nil {
-				return followErr
-			}
-			return errors.New("the server did not report how the restore came out in time; `rookery server status` says when it does")
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(upgradePoll):
-		}
-	}
+	})
 }
 
 // hubWithServe restarts the hub each time a restore starts rookery serve,

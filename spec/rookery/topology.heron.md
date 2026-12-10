@@ -57,6 +57,10 @@ what to do next when there is something.
 <must_not>put Sparrow's protocol prefixes, stack traces or secrets into an error's message or its error detail</must_not>
 </rule>
 
+<rule id="clean_cli_messages" refs="system.command_line">
+<must_not>print Sparrow's protocol prefixes, such as `sparrow: failed_precondition:`, in the errors it shows, also those of the servers it called</must_not>
+</rule>
+
 <rule id="daemon_error_detail" refs="system.host_daemon">
 <must>give its own errors an error detail as the server does, with no protocol prefix, stack trace or secret in it</must>
 </rule>
@@ -143,7 +147,7 @@ hub `sparrow hub` runs there with none.
 
 <rule id="single_machine_hosts" refs="system.server">
 <while>it runs as a [single-machine install](#topology.shape.single_machine)</while>
-<must>take one host, the machine itself, with an invite that names the local hub's address and pin, and refuse an invite for a second host and a host added over SSH, saying that more hosts need a server install</must>
+<must>take one host, the machine itself, with an invite that names the local hub's address and pin and comes without a join script or cloud-init, which install Rookery on another machine, and refuse an invite for a second host and a host added over SSH, saying that more hosts need a server install</must>
 <rationale>the local hub listens on loopback alone, so only a host daemon on the same machine reaches it</rationale>
 </rule>
 

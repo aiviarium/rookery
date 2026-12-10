@@ -70,7 +70,11 @@ func login(ctx context.Context, e *Env, c config.Client, device, noBrowser bool)
 		return fmt.Errorf("signed in at the identity provider, but the hub refuses the session: %w", err)
 	}
 	defer n.Close()
-	fmt.Fprintf(e.Stdout, "Signed in to %s as %s.\n", c.Hub, who(tok.IDToken))
+	if name := who(tok.IDToken); name != "" {
+		fmt.Fprintf(e.Stdout, "Signed in to %s as %s.\n", c.Hub, name)
+	} else {
+		fmt.Fprintf(e.Stdout, "Signed in to %s.\n", c.Hub)
+	}
 	return nil
 }
 

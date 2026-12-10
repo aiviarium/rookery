@@ -1280,6 +1280,19 @@ rookery server backup list [--json] [--local]
 | `--json` | print JSON |
 | `--local` | use the local socket on the server (root or the rookery account), not the hub |
 
+### `rookery server backup download` {#cli_rookery_server_backup_download}
+
+Write a backup from the server's backups folder to a local file; it holds secrets.
+
+```text
+rookery server backup download NAME [--out FILE] [--local]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+| `--out VALUE` | the file to write it to; it must not exist (default: the backup's name, in this folder) |
+
 ### `rookery server restore` {#cli_rookery_server_restore}
 
 Restore a backup on this server (root on the server); it checks every file first and puts the old files back if the server does not come up.
@@ -1301,11 +1314,12 @@ rookery server restore ARCHIVE [--force] [--keep-address]
 Restore a backup from the server's backups folder, keeping this machine's address.
 
 ```text
-rookery server restore-here NAME [--no-follow] [--local]
+rookery server restore-here NAME [--force] [--no-follow] [--local]
 ```
 
 | Flag | Meaning |
 | --- | --- |
+| `--force` | restore even when this install holds hosts or users, replacing them |
 | `--local` | use the local socket on the server (root or the rookery account), not the hub |
 | `--no-follow` | do not stream the job's log; wait for the server to say how it came out |
 

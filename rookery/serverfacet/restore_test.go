@@ -46,8 +46,9 @@ func (r fakeRun) Progress(context.Context, rk.Progress) error { return nil }
 func (r fakeRun) Step(context.Context, rk.Step) error         { return nil }
 
 // The restore here a move uses keeps this machine's address, where a
-// plain restore does not.
-func TestRestoreHerePassesKeepAddress(t *testing.T) {
+// plain restore does not, and restore_backup asks for either, forced or
+// not.
+func TestRestoresPassKeepAddressAndForce(t *testing.T) {
 	e := testenv.New(t)
 	st := storetest.New(t)
 	dir := t.TempDir()
@@ -75,11 +76,16 @@ func TestRestoreHerePassesKeepAddress(t *testing.T) {
 	if handler == nil {
 		t.Fatal("the restore job is not registered")
 	}
+	forced, err := ty.Struct("RestoreBackup", map[string]any{"name": name, "keepAddress": true, "force": true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
-		method string
-		keep   bool
-	}{{"Server.restore", false}, {"Server.restoreHere", true}} {
-		res, err := c.Call(e.Ctx, serverfacet.Name, tc.method, name)
+		method      string
+		in          any
+		keep, force bool
+	}{{"Server.restore", name, false, false}, {"Server.restoreHere", name, true, false}, {"Server.restoreBackup", forced, true, true}} {
+		res, err := c.Call(e.Ctx, serverfacet.Name, tc.method, tc.in)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.method, err)
 		}
@@ -102,7 +108,7 @@ func TestRestoreHerePassesKeepAddress(t *testing.T) {
 		if _, err := handler.Run(e.Ctx, fakeRun{job: job}); err != nil {
 			t.Fatalf("%s job: %v", tc.method, err)
 		}
-		if fake.asked.Action != upgrade.ActionRestore || fake.asked.Backup != name || fake.asked.KeepAddress != tc.keep {
+		if fake.asked.Action != upgrade.ActionRestore || fake.asked.Backup != name || fake.asked.KeepAddress != tc.keep || fake.asked.Force != tc.force {
 			t.Fatalf("%s asked for %+v", tc.method, fake.asked)
 		}
 	}

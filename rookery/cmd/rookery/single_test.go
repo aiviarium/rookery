@@ -81,8 +81,10 @@ func TestIntegrationSingleMachine(t *testing.T) {
 		t.Fatalf("hosts %q (%v), want none", out, err)
 	}
 	// The machine itself is the one host there can be: its invite names
-	// the local hub, and no other host can join.
-	if out, errOut, code := run("host", "invite", "me"); code != 0 || !strings.Contains(out, "rookery host join rkhost1.") {
+	// the local hub, joins here with no install line, and no other host
+	// can join.
+	if out, errOut, code := run("host", "invite", "me"); code != 0 || !strings.Contains(out, "This machine joins") ||
+		!strings.Contains(out, "sudo rookery host join rkhost1.") || strings.Contains(out, "any Linux machine") {
 		t.Fatalf("host invite for the machine itself: exit %d, %q %q", code, out, errOut)
 	}
 	if _, errOut, code := run("host", "invite", "studio"); code == 0 || !strings.Contains(errOut, "more hosts need a server install") {

@@ -74,7 +74,18 @@ What isn't in it:
 
 - Plugin folders, which Rookery rebuilds from its records.
 
-The archive holds secrets. Keep it off the server, encrypted, and readable by as few people as possible. Restoring is by hand for now: unpack the files and put each where its path says.
+The archive holds secrets. Keep it off the server, encrypted, and readable by as few people as possible.
+
+Without `--out`, the backup stays in the server's backups folder, `/var/lib/rookery/backups`, also one that root makes there with `--local`. Through the hub, as an admin:
+
+```sh
+rookery server backup list                      # the backups folder, newest first
+rookery server backup download NAME             # one of them, to a local file
+rookery server backup upload rookery-backup.tar.gz   # a local one, into the folder
+rookery server restore-here NAME --force        # restore it, over this server's hosts and users
+```
+
+`restore-here` keeps the server's own address and refuses an install that holds hosts or users unless `--force` is given. It checks every file first, and puts the old files back if the server doesn't come up. On the server itself, `sudo rookery server restore ARCHIVE` does the same with a local file.
 
 An upgrade keeps a dump of the database before it switches programs, and puts it back if it rolls back, so the old program doesn't meet a database that a newer one has changed.
 

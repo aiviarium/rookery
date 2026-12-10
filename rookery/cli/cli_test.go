@@ -165,7 +165,11 @@ func TestWho(t *testing.T) {
 	if got := who(tok); got != "ada@example.com" {
 		t.Fatalf("who %q", got)
 	}
-	if who("") != "you" {
+	// {"sub":"0c9f2d"}: a subject alone names no one people know.
+	if got := who("e30.eyJzdWIiOiIwYzlmMmQifQ.c2ln"); got != "" {
+		t.Fatalf("subject only: %q", got)
+	}
+	if who("") != "" {
 		t.Fatal("empty token")
 	}
 }

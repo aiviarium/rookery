@@ -107,6 +107,11 @@ over SSH.
 <must>offer `restore_here` of `rookery.server` as its declaration gives it: at `manage`, it restores one the same way while keeping this machine's own address, for a server moved here from another address</must>
 </rule>
 
+<rule id="rookery_server_server_methods_restore_backup" refs="system.server">
+<must>offer `restore_backup` of `rookery.server` as its declaration gives it: at `manage`, it restores one the same way, keeping this machine's own address when `keep_address` is set, and over an install that holds hosts or users when `force` is set</must>
+<rationale>a restore over the server's own hosts, such as going back to last night's backup, is forced, and needs no shell on the server</rationale>
+</rule>
+
 <rule id="rookery_server_server_methods_set_auto_upgrade" refs="system.server">
 <must>offer `set_auto_upgrade` of `rookery.server` as its declaration gives it: at `manage`, it turns upgrading the server by itself on or off</must>
 </rule>

@@ -36,6 +36,10 @@ sealed values need.
 <then>a backup restored onto another project brings every service up</then>
 </rule>
 
+<rule id="backups_folder_owner" refs="system.server">
+<must>give every backup in the server's backups folder, and the folder, to the account rookery serve runs as, also one that root writes there, so that the server lists, sends and restores it</must>
+</rule>
+
 <rule id="server_restore" refs="system.server">
 <must>restore a server backup only after checking every file against its manifest, and refuse a manifest format other than 1, one from a newer release and, unless forced, an install that already holds hosts or users</must>
 </rule>

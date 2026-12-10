@@ -12,9 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -599,13 +597,7 @@ func (r *restoreRun) own(name, path string) error {
 	if r.o.Chown != nil {
 		return r.o.Chown(path)
 	}
-	u, err := user.Lookup(config.Account)
-	if err != nil {
-		return nil // no rookery account here: root alone reads it
-	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
-	return os.Chown(path, uid, gid)
+	return config.GiveToAccount(path)
 }
 
 // undo puts back what it replaced and starts the server again.

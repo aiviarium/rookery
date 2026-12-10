@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,8 +67,9 @@ func TestServerBackupRefusedForMembers(t *testing.T) {
 	}
 }
 
-// A local archive is uploaded and kept, and the folder lists it.
-func TestServerBackupUploadAndList(t *testing.T) {
+// A local archive is uploaded and kept, the folder lists it, and it comes
+// back down.
+func TestServerBackupUploadListAndDownload(t *testing.T) {
 	dir := t.TempDir()
 	backups := filepath.Join(dir, "backups")
 	_, e := hubEnvWith(t, testenv.AdminToken, func(o *serve.Options) {
@@ -108,10 +111,30 @@ func TestServerBackupUploadAndList(t *testing.T) {
 	if code != 0 || !strings.Contains(out, name) || !strings.Contains(out, "CREATED") {
 		t.Fatalf("text: %d %s", code, out)
 	}
+
+	down := filepath.Join(t.TempDir(), "down.tar.gz")
+	if code, out, errOut = run(t, e, "server", "backup", "download", name, "--out", down); code != 0 || !strings.Contains(out, "wrote "+down) {
+		t.Fatalf("download: %d %s %s", code, out, errOut)
+	}
+	if b, err := os.ReadFile(down); err != nil || string(b) != "archive" {
+		t.Fatalf("the downloaded backup: %q, %v", b, err)
+	}
+	// It is never written over a file.
+	if code, _, errOut = run(t, e, "server", "backup", "download", name, "--out", down); code == 0 || !strings.Contains(errOut, "exists") {
+		t.Fatalf("a download over a file: %d %s", code, errOut)
+	}
+	// A backup that is not there is named so, without Sparrow's protocol
+	// prefix (rookery.topology.clean_cli_messages).
+	const missing = "rookery-backup-20260202T000000Z.tar.gz"
+	if code, _, errOut = run(t, e, "server", "backup", "download", missing, "--out", filepath.Join(t.TempDir(), missing)); code == 0 ||
+		!strings.Contains(errOut, `there is no backup "`+missing+`"`) || strings.Contains(errOut, "sparrow: ") {
+		t.Fatalf("a download of no backup: %d %q", code, errOut)
+	}
 }
 
 // A restore here is asked for through the hub with this machine's address
-// kept, and the command follows it until the server is back.
+// kept, forced with --force, and the command follows it until the server
+// is back.
 func TestServerRestoreHereThroughTheHub(t *testing.T) {
 	dir := t.TempDir()
 	l := upgrade.Layout{Dir: filepath.Join(dir, "upgrade"), RequestDir: filepath.Join(dir, "upgrade", "request"), UnitDir: filepath.Join(dir, "units")}
@@ -159,16 +182,48 @@ func TestServerRestoreHereThroughTheHub(t *testing.T) {
 		ch := upgrade.Channel{L: l}
 		o.Upgrade = &ch
 	})
-	code, _, errOut := run(t, e, "server", "restore-here", name, "--no-follow")
+	code, _, errOut := run(t, e, "server", "restore-here", name, "--force", "--no-follow")
 	if code != 0 || !strings.Contains(errOut, "done: restored "+name) {
 		t.Fatalf("%d\n%s", code, errOut)
 	}
 	select {
 	case req := <-requests:
-		if req.Action != upgrade.ActionRestore || req.Backup != name || !req.KeepAddress {
+		if req.Action != upgrade.ActionRestore || req.Backup != name || !req.KeepAddress || !req.Force {
 			t.Fatalf("the request: %+v", req)
 		}
 	default:
 		t.Fatal("no restore was asked for")
+	}
+}
+
+// A restore whose job stream was cut, as the server stopped, is not over:
+// the server's status gets time to name the job before the cut is the
+// answer.
+func TestRestoreWaitsAfterACutStream(t *testing.T) {
+	dir := t.TempDir()
+	l := upgrade.Layout{Dir: filepath.Join(dir, "upgrade"), RequestDir: filepath.Join(dir, "upgrade", "request"), UnitDir: filepath.Join(dir, "units")}
+	for _, d := range []string{l.RequestDir, l.UnitDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(l.UnitDir, install.UpgradePath), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	upgradePoll = 10 * time.Millisecond
+	t.Cleanup(func() { upgradePoll = 2 * time.Second })
+	_, e := hubEnvWith(t, testenv.AdminToken, func(o *serve.Options) {
+		ch := upgrade.Channel{L: l}
+		o.Upgrade = &ch
+	})
+	const job = "0123456789abcdef0123456789abcdef"
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		b, _ := json.Marshal(upgrade.State{ID: "u1", State: upgrade.Done, From: "test", To: "backup", Job: job, Message: "restored"})
+		_ = os.WriteFile(filepath.Join(l.Dir, "status.json"), b, 0o644)
+	}()
+	e.Stderr = io.Discard
+	if err := waitRestoreHere(context.Background(), e, job, errCut{errors.New("the stream ended")}); err != nil {
+		t.Fatal(err)
 	}
 }

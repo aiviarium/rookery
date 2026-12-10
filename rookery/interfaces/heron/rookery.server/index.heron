@@ -1,4 +1,4 @@
-// rookery.server 1.12.0, generated from its document by heron's
+// rookery.server 1.13.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -22,6 +22,8 @@ server: service {
   restore(name: String): call(JobRef)
   /// Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
   restore_here(name: String): call(JobRef)
+  /// Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields when keep_address is set, and over an install that holds hosts or users when force is set: restore and restore_here refuse such an install. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
+  restore_backup(request: RestoreBackup): call(JobRef)
   /// A backup's bytes from the server's backups folder, as a byte stream, after its record. Admins only. Check it against its manifest.
   download_backup(name: String): call(BackupData)
   /// Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't rookery-backup-\<UTC time\>.tar.gz. Answers the backup it kept. Admins only.
@@ -70,6 +72,16 @@ Backup: type {
   size: u64
   /// When it was made.
   created_at: Timestamp
+}
+
+/// A backup to restore, and how.
+RestoreBackup: type {
+  /// Its file name in the server's backups folder, rookery-backup-\<UTC time\>.tar.gz.
+  name: String
+  /// Keep this machine's own address fields from server.json, as restore_here does.
+  keep_address?: Bool
+  /// Restore even over an install that holds hosts or users, replacing them.
+  force?: Bool
 }
 
 /// A backup's bytes.
@@ -227,7 +239,7 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.12.0", case = camel, doc_key = "doc") {
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.13.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -277,6 +289,10 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.12.0", case 
       annotation("rookery.errors", ["invalid_argument", "failed_precondition", "unavailable"])
       annotation("sparrow.level", "manage")
     }
+    restore_backup = method<unwrap>(15) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "not_found", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
   }
 
   Uri = alias(65)
@@ -301,6 +317,7 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.12.0", case 
   Backup = struct(594)
   BackupData = struct(595)
   BackupPut = struct(596)
+  RestoreBackup = struct(146)
   Move = struct(136)
   HostMoved = struct(137)
   MoveResult = struct(138)
@@ -316,4 +333,4 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.12.0", case 
 /// The server itself: where it is reached, its relay, its backups and its upgrades.
 @display("Server")
 @icon("network")
-rookery_server: sparrow.facet("rookery.server", version = "1.12.0", case = camel, implements = rookery_server_v1) {}
+rookery_server: sparrow.facet("rookery.server", version = "1.13.0", case = camel, implements = rookery_server_v1) {}

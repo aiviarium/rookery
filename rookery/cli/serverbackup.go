@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"text/tabwriter"
@@ -81,32 +82,51 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 	}
 	sum, _ := f["sha256"].([]byte)
 	size, _ := f["size"].(uint64)
-	// Written beside the target, which the archive takes its name by only
-	// once it is whole and its sum matches.
-	dir := ""
-	if *out != "" {
-		dir = filepath.Dir(*out)
-	} else {
+	target, own := *out, func(string) error { return nil }
+	if target == "" {
 		c, err := config.ReadServer(config.ServerFile)
 		if err != nil {
 			return fmt.Errorf("finding the server's backups folder: %w", err)
 		}
-		dir = config.BackupsDir(c.DataDir)
+		dir := config.BackupsDir(c.DataDir)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
+		target = filepath.Join(dir, sval.String(f, "name"))
+		// Root's backup there is the rookery account's too, as the folder
+		// is, so that rookery serve lists, sends and restores it.
+		if os.Geteuid() == 0 {
+			own = config.GiveToAccount
+			if err := own(dir); err != nil {
+				return err
+			}
+		}
 	}
+	if _, err := receive(cc.Reader(uint64(tok)), size, sum, target, own); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "wrote %s (%s, %d bytes, SHA-256 %s)\n", target, sval.String(f, "name"), size, hex.EncodeToString(sum))
+	fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the server itself.")
+	return nil
+}
+
+// receive writes the size bytes of a backup from r to target, through a
+// part file beside it that becomes target only once every byte arrived and,
+// when sum is given, their SHA-256 is sum: a cut stream leaves nothing, and
+// a file there already is never written over. own gives the part file its
+// owner first. It answers the bytes' SHA-256.
+func receive(r io.Reader, size uint64, sum []byte, target string, own func(string) error) ([]byte, error) {
 	var rnd [6]byte
 	_, _ = rand.Read(rnd[:])
-	tmp := filepath.Join(dir, "."+hex.EncodeToString(rnd[:])+".part")
+	tmp := filepath.Join(filepath.Dir(target), "."+hex.EncodeToString(rnd[:])+".part")
 	w, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.Remove(tmp)
 	h := sha256.New()
 	// One byte more than promised, so a longer stream shows.
-	got, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(cc.Reader(uint64(tok)), int64(size)+1))
+	got, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(r, int64(size)+1))
 	if err == nil {
 		err = w.Sync()
 	}
@@ -114,20 +134,89 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 		err = cerr
 	}
 	if err != nil {
-		return fmt.Errorf("receiving the backup: %w", err)
+		return nil, fmt.Errorf("receiving the backup: %w", err)
 	}
-	if uint64(got) != size || !bytes.Equal(h.Sum(nil), sum) {
-		return fmt.Errorf("the backup received (%d bytes, SHA-256 %x) is not the one the server named (%d bytes, %x); nothing was written", got, h.Sum(nil)[:6], size, sum[:min(6, len(sum))])
+	if uint64(got) != size || sum != nil && !bytes.Equal(h.Sum(nil), sum) {
+		return nil, fmt.Errorf("the backup received (%d bytes, SHA-256 %x) is not the one the server named (%d bytes, %x); nothing was written", got, h.Sum(nil)[:6], size, sum[:min(6, len(sum))])
+	}
+	if err := own(tmp); err != nil {
+		return nil, err
+	}
+	// A link, not a rename: it fails when the file appeared meanwhile.
+	if err := os.Link(tmp, target); errors.Is(err, fs.ErrExist) {
+		return nil, fmt.Errorf("%s exists, and a backup is never written over: one was taken the same second, so take this one again", target)
+	} else if err != nil {
+		return nil, fmt.Errorf("writing %s: %w", target, err)
+	}
+	return h.Sum(nil), nil
+}
+
+// runServerBackupDownload writes a backup from the server's backups folder
+// to a local file.
+func runServerBackupDownload(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server backup download")
+	out := fs.String("out", "", "the file to write it to; it must not exist (default: the backup's name, in this folder)")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	pos, err := leading(fs, args, 1, "server backup download NAME [--out FILE] [--local]")
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usagef("usage: rookery server backup download NAME [--out FILE] [--local]")
+	}
+	name := pos[0]
+	if !backup.Valid(name) {
+		return usagef("%s is not a backup's name: a backup is rookery-backup-<UTC time>.tar.gz", name)
 	}
 	target := *out
 	if target == "" {
-		target = filepath.Join(dir, sval.String(f, "name"))
+		target = name
 	}
-	// A link, not a rename: it fails when the file appeared meanwhile.
-	if err := os.Link(tmp, target); err != nil {
-		return fmt.Errorf("writing %s: %w", target, err)
+	if _, err := os.Lstat(target); err == nil {
+		return fmt.Errorf("%s exists: a backup is never written over a file; name another", target)
 	}
-	fmt.Fprintf(e.Stdout, "wrote %s (%s, %d bytes, SHA-256 %s)\n", target, sval.String(f, "name"), size, hex.EncodeToString(sum))
+	n, err := connect(ctx, e, *local)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, serverFacet, *local)
+	if err != nil {
+		return err
+	}
+	in, err := t.Struct("DownloadBackupInput", map[string]any{"name": name})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, uploadWait)
+	defer cancel()
+	cc, err := n.Open(ctx, serverFacet, "Server.downloadBackup", in, nil)
+	if err != nil {
+		return callError("download the backup", err)
+	}
+	res, err := cc.Response(ctx)
+	if err != nil {
+		return callError("download the backup", err)
+	}
+	f, err := t.Fields("BackupData", res)
+	if err != nil {
+		return err
+	}
+	tok, ok := f["data"].(value.Token)
+	b, _ := f["backup"].(value.Struct)
+	if !ok || b == nil {
+		return errors.New("the server sent no byte stream")
+	}
+	bf, err := t.Fields("Backup", b)
+	if err != nil {
+		return err
+	}
+	size := sval.Uint(bf, "size")
+	sum, err := receive(cc.Reader(uint64(tok)), size, nil, target, func(string) error { return nil })
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "wrote %s (%s, %d bytes, SHA-256 %s)\n", target, name, size, hex.EncodeToString(sum))
 	fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the server itself.")
 	return nil
 }

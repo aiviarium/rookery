@@ -236,11 +236,11 @@ func timeOf(v any) time.Time {
 func callError(what string, err error) error {
 	switch session.Code(err) {
 	case status.PermissionDenied:
-		return fmt.Errorf("cannot %s: permission denied (%v); ask an admin for a role in the Rookery project", what, err)
+		return fmt.Errorf("cannot %s: permission denied (%w); ask an admin for a role in the Rookery project", what, err)
 	case status.Unavailable, status.DeadlineExceeded:
-		return fmt.Errorf("cannot %s: rookery serve did not answer (%v); check `rookery server status` on the server", what, err)
+		return fmt.Errorf("cannot %s: rookery serve did not answer (%w); check `rookery server status` on the server", what, err)
 	case status.Unauthenticated:
-		return fmt.Errorf("cannot %s: the sign-in ran out (%v); run `rookery login`", what, err)
+		return fmt.Errorf("cannot %s: the sign-in ran out (%w); run `rookery login`", what, err)
 	}
 	return fmt.Errorf("cannot %s: %w", what, err)
 }

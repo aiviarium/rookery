@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"time"
@@ -45,6 +46,17 @@ type Invite struct {
 	Name string `json:"name,omitempty"`
 	// Token is the hub's one-time enrolment token for the host's node.
 	Token string `json:"token"`
+}
+
+// Local says the invite's hub listens on loopback, as a single machine's
+// does: only the machine it is on joins with it.
+func (i *Invite) Local() bool {
+	u, err := url.Parse(i.Hub)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 // Node is the node the invite enrols.

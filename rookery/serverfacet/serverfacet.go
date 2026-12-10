@@ -77,6 +77,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Server.uploadBackup":   wired(f.uploadBackup),
 		"Server.restore":        wired(f.restore),
 		"Server.restoreHere":    wired(f.restoreHere),
+		"Server.restoreBackup":  wired(f.restoreBackup),
 		"Server.move":           wired(f.move),
 		"Server.problems":       wired(f.problems),
 		"Server.setEdgeAddress": wired(f.setEdgeAddress),

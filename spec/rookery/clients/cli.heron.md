@@ -26,5 +26,5 @@
 </rule>
 
 <rule id="local_flag" refs="system.command_line">
-<must>take `--local` on `host list` and `host invite`; `user list`, `user invite`, `user deactivate`, `user reactivate`, `user remove` and `user reset`; `server check`, `server auto-upgrade`, `server backup`, `server backup upload`, `server backup list`, `server restore-here` and `server move`; `apply`, `rollout`, `job watch`, `profile show`, `profile history`, `profile restore`, `profile set` and `profile features`, and reach the server's local socket with it instead of the hub, as `rookery --local` does for any command</must>
+<must>take `--local` on `host list` and `host invite`; `user list`, `user invite`, `user deactivate`, `user reactivate`, `user remove` and `user reset`; `server check`, `server auto-upgrade`, `server backup`, `server backup upload`, `server backup download`, `server backup list`, `server restore-here` and `server move`; `apply`, `rollout`, `job watch`, `profile show`, `profile history`, `profile restore`, `profile set` and `profile features`, and reach the server's local socket with it instead of the hub, as `rookery --local` does for any command</must>
 </rule>

@@ -283,6 +283,11 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	iv := h.t.MustStruct("Invite", map[string]any{"id": value.UUID(x.ID), "kind": h.t.Enum("InviteKind.host"), "token": token,
 		"expiresAt": exp, "uses": uint64(1)})
 	out := map[string]any{"host": h.info(ctx, x, c), "invite": iv}
+	if h.d.Single {
+		// Only the machine itself, where Rookery is, reaches the hub
+		// (rookery.topology.single_machine_hosts).
+		return h.t.Struct("HostInvited", out)
+	}
 	if ud, err := seed.HostUserData(x.Name, token); err == nil {
 		out["cloudInit"] = ud
 	}
