@@ -27,7 +27,8 @@ type Caller struct {
 
 // Who is the caller of a call on a facet that checks names and levels
 // itself. A plugin's host half serving no one is its own namespace; the
-// others are named by a principal of the hub: user:<sub> or node:<id>.
+// others are named by a principal of the hub: user:<sub>, node:<id>, or
+// key:<fingerprint> for a program acting for itself.
 func (d Deps) Who(ctx context.Context, call *session.ServerCall) (Caller, error) {
 	a := d.Caller(ctx, call)
 	if a.Trusted() {
@@ -36,7 +37,7 @@ func (d Deps) Who(ctx context.Context, call *session.ServerCall) (Caller, error)
 	if a.ForPlugin() && a.Principal == "" {
 		return Caller{Actor: a}, nil
 	}
-	if !strings.HasPrefix(a.Principal, "user:") && !strings.HasPrefix(a.Principal, "node:") {
+	if !strings.HasPrefix(a.Principal, "user:") && !strings.HasPrefix(a.Principal, "node:") && !strings.HasPrefix(a.Principal, "key:") {
 		return Caller{}, session.Errorf(status.Unauthenticated, "the call names no principal")
 	}
 	return Caller{Actor: a, Admin: IsAdmin(a)}, nil
@@ -53,6 +54,9 @@ func (c Caller) Namespace() string {
 	}
 	if id, ok := strings.CutPrefix(c.Principal, "node:"); ok {
 		return id
+	}
+	if fp, ok := strings.CutPrefix(c.Principal, "key:"); ok {
+		return "key." + fp
 	}
 	return rk.UserNamespace(c.Principal)
 }

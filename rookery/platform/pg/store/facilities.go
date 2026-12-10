@@ -512,6 +512,14 @@ func (x access) Revoke(ctx context.Context, resource, principal string) error {
 	return err
 }
 
+func (x access) Named(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := dbtx.On(ctx, x.s.pool).Query(ctx, `SELECT DISTINCT principal COLLATE "C" FROM rookery.grants WHERE starts_with(principal, $1) ORDER BY 1`, prefix)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // ancestors is the SQL of a resource ($1) and the ones it is in, with
 // their depth.
 const ancestors = `WITH RECURSIVE up(resource, depth) AS (

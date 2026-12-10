@@ -83,12 +83,12 @@ func accessGrantChecked(t *testing.T, f api.Facilities) {
 	if _, err := a.Grant(c, api.ResourceGrant{Resource: "host", Principal: "user:a", Level: api.LevelUse}); err == nil {
 		t.Fatal("a bad resource was accepted")
 	}
-	for _, bad := range []string{"a", "user:", "plugin:", "plugin:Lint", "plugin:rookery"} {
+	for _, bad := range []string{"a", "user:", "key:", "plugin:", "plugin:Lint", "plugin:rookery"} {
 		if _, err := a.Grant(c, api.ResourceGrant{Resource: "host://principals", Principal: bad, Level: api.LevelUse}); !errors.Is(err, api.ErrInvalid) {
 			t.Fatalf("the principal %q: %v", bad, err)
 		}
 	}
-	for _, good := range []string{"plugin:lint", "peer:hub-b/user:eve", "group:ops", "node:n1", "*"} {
+	for _, good := range []string{"plugin:lint", "peer:hub-b/user:eve", "group:ops", "node:n1", "key:0a1b2c", "*"} {
 		if _, err := a.Grant(c, api.ResourceGrant{Resource: "host://principals", Principal: good, Level: api.LevelUse}); err != nil {
 			t.Fatalf("the principal %q: %v", good, err)
 		}

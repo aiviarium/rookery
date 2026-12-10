@@ -14,6 +14,7 @@ import (
 	"github.com/aiviarium/sparrow/go/adminiface"
 	"github.com/aiviarium/sparrow/go/names"
 
+	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -214,7 +215,11 @@ func Desired(ctx context.Context, p rk.State, issuerID, administrator string) (*
 	if err != nil {
 		return nil, err
 	}
-	gs, err := grants(slices.Concat(BuiltinGrants(issuerID), AdministratorGrants(administrator), stored, hostGrants))
+	named, err := NamedGrants(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	gs, err := grants(slices.Concat(BuiltinGrants(issuerID), AdministratorGrants(administrator), stored, hostGrants, named))
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +227,37 @@ func Desired(ctx context.Context, p rk.State, issuerID, administrator string) (*
 	// (an administrator's from before the slice) stays out.
 	cfg.Grants = slices.DeleteFunc(gs, func(g admin.Grant) bool { return !names.TargetInScope(Scope, g.Target) })
 	return cfg, nil
+}
+
+// NamedGrants are the hub grants of the guests and programs that grants on
+// resources name (rookery.hub.ownership.guests_and_programs): a guest and
+// its peer use the facets a guest calls, and a program the platform's
+// facets. Each of those facets checks what its caller may touch.
+func NamedGrants(ctx context.Context, p rk.State) ([]rk.Grant, error) {
+	var out []rk.Grant
+	guests, err := p.Access().Named(ctx, "peer:")
+	if err != nil {
+		return nil, fmt.Errorf("the guests grants name: %w", err)
+	}
+	for _, g := range guests {
+		hub, _, ok := api.GuestOf(g)
+		if !ok {
+			continue
+		}
+		for _, f := range api.GuestFacets() {
+			out = append(out, rk.Grant{Principal: g, Facet: f, Level: "use"}, rk.Grant{Principal: "node:" + hub, Facet: f, Level: "use"})
+		}
+	}
+	keys, err := p.Access().Named(ctx, "key:")
+	if err != nil {
+		return nil, fmt.Errorf("the programs grants name: %w", err)
+	}
+	for _, k := range keys {
+		for _, f := range PlatformFacets {
+			out = append(out, rk.Grant{Principal: k, Facet: f, Level: "use"})
+		}
+	}
+	return out, nil
 }
 
 // HostGrants are the hub grants of each host's node, from the grants on

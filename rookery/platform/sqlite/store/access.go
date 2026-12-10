@@ -61,6 +61,23 @@ func (x access) Revoke(ctx context.Context, resource, principal string) error {
 	return nil
 }
 
+func (x access) Named(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := dbtx.On(ctx, x.s.w).QueryContext(ctx, "SELECT DISTINCT principal FROM grants WHERE substr(principal, 1, length(?1)) = ?1 ORDER BY principal", prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 const ancestors = `WITH RECURSIVE up(resource, depth) AS (
 		SELECT ?, 0
 		UNION ALL

@@ -70,6 +70,28 @@ func TestGuests(t *testing.T) {
 	wantCode(t, "a peer's node", err, status.Unauthenticated)
 }
 
+// A program acting for itself, key:<fingerprint>, as a hub that mounts
+// this one signs in: it reaches what grants to its key give, as no person
+// and no administrator.
+func TestKeyPrincipal(t *testing.T) {
+	e, _ := newDataEnv(t)
+	const program = "key:0a1b2c3d"
+	spaces := func() []any {
+		return sval.List(map[string]any{"l": e.must(program, "rookery.spaces", "Spaces.list", nil)}, "l")
+	}
+	s := e.fields("rookery.spaces", "SpaceInfo", e.must(ada, "rookery.spaces", "Spaces.create",
+		e.ty("rookery.spaces").MustStruct("CreateSpace", map[string]any{"name": "Launch", "kind": "board"})))
+	if l := spaces(); len(l) != 0 {
+		t.Fatalf("a key no grant names lists %v, as an administrator would", l)
+	}
+	if _, err := e.p.Access().Grant(e.ctx, api.ResourceGrant{Resource: "space://" + hexOf(t, s["id"]), Principal: program, Level: api.LevelView, CreatedBy: ada}); err != nil {
+		t.Fatal(err)
+	}
+	if l := spaces(); len(l) != 1 {
+		t.Fatalf("a key granted one space lists %v", l)
+	}
+}
+
 func hexOf(t *testing.T, v any) string {
 	t.Helper()
 	switch x := v.(type) {

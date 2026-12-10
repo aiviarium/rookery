@@ -61,6 +61,10 @@ func (d *Data) resolve(ctx context.Context, a api.Actor, ns string) (who, error)
 			w.own, w.all = true, true
 			return w, nil
 		}
+	case strings.HasPrefix(a.Principal, "key:"):
+		// A program acting for itself reaches what grants to its key
+		// give.
+		w.principal = a.Principal
 	default:
 		// A guest from another hub reaches what grants to its
 		// principal give, and is never an administrator.

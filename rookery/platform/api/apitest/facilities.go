@@ -665,7 +665,17 @@ func access(t *testing.T, f api.Facilities) {
 	if gs, _ := a.Grants(c, "space://s"); len(gs.Grants) != 2 || gs.Grants[1].Principal != "node:lint" {
 		t.Fatalf("the space's grants: %+v", gs)
 	}
+	// The principals of a kind that grants name, as each once.
+	_, err = a.Grant(c, api.ResourceGrant{Resource: "host://h1", Principal: "node:lint", Level: api.LevelView})
+	must(t, err)
+	if named, err := a.Named(c, "node:"); err != nil || fmt.Sprint(named) != "[node:lint]" {
+		t.Fatalf("the nodes grants name: %v %v", named, err)
+	}
+	must(t, a.Revoke(c, "host://h1", "node:lint"))
 	must(t, a.Revoke(c, "space://s", "node:lint"))
+	if named, err := a.Named(c, "node:"); err != nil || len(named) != 0 {
+		t.Fatalf("the nodes grants name, after the last is revoked: %v %v", named, err)
+	}
 	must(t, a.Revoke(c, "host://h1", "*"))
 	is(t, a.Revoke(c, "host://h1", "*"), api.ErrNotFound, "revoking twice")
 	// Deleting a group takes its grants away.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -636,6 +637,9 @@ type Access interface {
 	// Forget removes a resource's grants, owner and parent, as when it is
 	// removed.
 	Forget(ctx context.Context, resource string) error
+	// Named returns the principals starting with prefix that a grant
+	// names, sorted.
+	Named(ctx context.Context, prefix string) ([]string, error)
 }
 
 // ---- audit
@@ -778,9 +782,37 @@ func GuestOf(principal string) (hub, sub string, ok bool) {
 	return hub, sub, true
 }
 
+// GuestMethods are what a guest from another hub may call, as
+// <facet>/<method>: finding people, the spaces they were let into and the
+// settings there.
+var GuestMethods = map[string]bool{
+	"rookery.users/Users.search":           true,
+	"rookery.directory/Directory.lookup":   true,
+	"rookery.directory/Directory.search":   true,
+	"rookery.directory/Directory.avatar":   true,
+	"rookery.spaces/Spaces.list":           true,
+	"rookery.spaces/Spaces.get":            true,
+	"rookery.settings/Settings.get":        true,
+	"rookery.settings/Settings.list":       true,
+	"rookery.settings/Settings.namespaces": true,
+}
+
+// GuestFacets are the facets of GuestMethods, sorted.
+func GuestFacets() []string {
+	var out []string
+	for m := range GuestMethods {
+		f, _, _ := strings.Cut(m, "/")
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // CheckPrincipal checks that p is one of the forms of a principal:
-// user:<sub>, group:<name>, node:<id>, plugin:<id>, peer:<hub>/user:<sub>
-// or *.
+// user:<sub>, group:<name>, node:<id>, key:<fingerprint>, plugin:<id>,
+// peer:<hub>/user:<sub> or *.
 func CheckPrincipal(p string) error {
 	if _, _, guest := GuestOf(p); p == "*" || guest {
 		return nil
@@ -789,10 +821,10 @@ func CheckPrincipal(p string) error {
 	switch {
 	case ok && kind == "plugin" && pluginID.MatchString(id) && id != "rookery":
 		return nil
-	case ok && id != "" && (kind == "user" || kind == "group" || kind == "node"):
+	case ok && id != "" && (kind == "user" || kind == "group" || kind == "node" || kind == "key"):
 		return nil
 	}
-	return fmt.Errorf("%q is not a principal such as user:<sub>, group:<name>, node:<id>, plugin:<id>, peer:<hub>/user:<sub> or *: %w", p, ErrInvalid)
+	return fmt.Errorf("%q is not a principal such as user:<sub>, group:<name>, node:<id>, key:<fingerprint>, plugin:<id>, peer:<hub>/user:<sub> or *: %w", p, ErrInvalid)
 }
 
 // pluginID is a plugin's id: lower-case letters, digits and -, starting

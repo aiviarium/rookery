@@ -151,23 +151,9 @@ type caller struct {
 	api.Actor
 	admin bool
 	// guest: a person a peer hub vouches for (api.GuestOf), who calls only
-	// guestMethods.
+	// api.GuestMethods and has no personal settings layers
+	// (caller.ownPrincipal).
 	guest bool
-}
-
-// guestMethods are what a guest from another hub may call: finding
-// people, the spaces they were let into and the settings there. A guest
-// has no personal settings layers (caller.ownPrincipal).
-var guestMethods = map[string]bool{
-	"rookery.users/Users.search":           true,
-	"rookery.directory/Directory.lookup":   true,
-	"rookery.directory/Directory.search":   true,
-	"rookery.directory/Directory.avatar":   true,
-	"rookery.spaces/Spaces.list":           true,
-	"rookery.spaces/Spaces.get":            true,
-	"rookery.settings/Settings.get":        true,
-	"rookery.settings/Settings.list":       true,
-	"rookery.settings/Settings.namespaces": true,
 }
 
 func (b base) bind(def *interfaces.Def, name string, hs map[string]handler) (*node.Facet, error) {
@@ -178,7 +164,7 @@ func (b base) bind(def *interfaces.Def, name string, hs map[string]handler) (*no
 			if err != nil {
 				return nil, wire(err)
 			}
-			if who.guest && !guestMethods[name+"/"+n] {
+			if who.guest && !api.GuestMethods[name+"/"+n] {
 				return nil, session.Errorf(status.PermissionDenied, "a guest from another hub does not call %s %s", name, n)
 			}
 			out, err := h(ctx, call, who)
@@ -205,7 +191,9 @@ func (b base) who(ctx context.Context, call *session.ServerCall) (caller, error)
 			return caller{}, session.Errorf(status.PermissionDenied, "%s is disabled", a.Principal)
 		}
 		b.indexPerson(ctx, u)
-	case strings.HasPrefix(a.Principal, "node:"):
+	case strings.HasPrefix(a.Principal, "node:"), strings.HasPrefix(a.Principal, "key:"):
+		// A node, or a program acting for itself: no person, and what
+		// grants to it give.
 	default:
 		if _, _, ok := api.GuestOf(a.Principal); ok {
 			// The peer hub's groups mean nothing here.
@@ -231,6 +219,9 @@ func (c caller) namespace() string {
 	}
 	if id, ok := strings.CutPrefix(c.Principal, "node:"); ok {
 		return id
+	}
+	if fp, ok := strings.CutPrefix(c.Principal, "key:"); ok {
+		return "key." + fp
 	}
 	return api.UserNamespace(c.Principal)
 }

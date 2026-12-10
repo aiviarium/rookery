@@ -307,6 +307,44 @@ func TestHostGrants(t *testing.T) {
 	}
 }
 
+// A guest of a peer hub and a program with a key, each named by a grant on
+// a space, get the hub grants to reach what that grant gives, and lose
+// them with it.
+func TestNamedGrants(t *testing.T) {
+	e := testenv.New(t)
+	p := e.State
+	ctx := context.Background()
+	if err := p.HubLinks().Put(ctx, hubctl.NewLink(hubctl.RookeryNode)); err != nil {
+		t.Fatal(err)
+	}
+	const guest, program = "peer:hub-b/user:g1", "key:0a1b2c3d"
+	for _, who := range []string{guest, program} {
+		if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: "space://launch", Principal: who, Level: rk.LevelView}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gs := grantsOf(t, desired(t, e))
+	for _, w := range []struct{ p, f string }{{guest, "rookery.spaces"}, {"node:hub-b", "rookery.spaces"}, {guest, "rookery.users"},
+		{program, "rookery.spaces"}, {program, "rookery.data"}} {
+		if !hasGrant(gs, w.p, w.f) {
+			t.Fatalf("no grant of %s on %s in %v", w.p, w.f, gs)
+		}
+	}
+	if hasGrant(gs, guest, "rookery.data") {
+		t.Fatalf("a guest may call rookery.data: %v", gs)
+	}
+	for _, who := range []string{guest, program} {
+		if err := p.Access().Revoke(ctx, "space://launch", who); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, g := range grantsOf(t, desired(t, e)) {
+		if g.Principal == guest || g.Principal == program || g.Principal == "node:hub-b" {
+			t.Fatalf("a grant of %s stays after the last grant naming it: %v", g.Principal, g)
+		}
+	}
+}
+
 // The roles' levels everywhere come from the blanket grants.
 func TestRoleLevel(t *testing.T) {
 	ops := names.IssuerGroup(testenv.Issuer, "ops")

@@ -1061,6 +1061,19 @@ func (x fakeAccess) Revoke(_ context.Context, resource, principal string) error 
 	return nil
 }
 
+func (x fakeAccess) Named(_ context.Context, prefix string) ([]string, error) {
+	x.b.mu.Lock()
+	defer x.b.mu.Unlock()
+	var out []string
+	for k := range x.b.grants {
+		if strings.HasPrefix(k[1], prefix) && !slices.Contains(out, k[1]) {
+			out = append(out, k[1])
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
 func (x fakeAccess) on(resource string) []api.ResourceGrant {
 	var out []api.ResourceGrant
 	for k, g := range x.b.grants {
