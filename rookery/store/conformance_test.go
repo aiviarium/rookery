@@ -793,7 +793,7 @@ func TestAccess(t *testing.T) {
 		_, err = a.Grant(c, rk.ResourceGrant{Resource: "host://h1", Principal: "group:ops", Level: rk.LevelManage})
 		must(t, err)
 		level := func(p, r string) rk.Level {
-			l, err := a.Level(c, p, r)
+			l, err := a.Level(c, p, nil, r)
 			must(t, err)
 			return l
 		}
@@ -811,17 +811,17 @@ func TestAccess(t *testing.T) {
 		if level("user:bob", "host://h2") != rk.LevelManage || level("user:ada", "host://h2") != rk.LevelNone {
 			t.Fatal("the owner manages")
 		}
-		got, err := a.Filter(c, "user:ada", []string{"host://h2", "host://h1", "host://h3"}, rk.LevelUse)
+		got, err := a.Filter(c, "user:ada", nil, []string{"host://h2", "host://h1", "host://h3"}, rk.LevelUse)
 		must(t, err)
 		if fmt.Sprint(got) != "[host://h1]" {
 			t.Fatalf("filter: %v", got)
 		}
-		got, err = a.Filter(c, "node:rookery", []string{"host://h2", "host://h9"}, rk.LevelManage)
+		got, err = a.Filter(c, "node:rookery", nil, []string{"host://h2", "host://h9"}, rk.LevelManage)
 		must(t, err)
 		if len(got) != 2 {
 			t.Fatalf("filter for Rookery: %v", got)
 		}
-		_, err = a.Filter(c, "user:ada", make([]string, 1001), rk.LevelUse)
+		_, err = a.Filter(c, "user:ada", nil, make([]string, 1001), rk.LevelUse)
 		is(t, err, rk.ErrInvalid, "too many resources")
 		gs, err := a.Grants(c, "host://h1")
 		must(t, err)

@@ -171,10 +171,11 @@ func (m *Messages) Get(ctx context.Context, id [16]byte) (Conversation, error) {
 
 // Level is a principal's level on a conversation: on a channel, theirs on
 // its space; on a direct or group conversation, use for its members,
-// manage for who made a group, and none for anyone else.
+// manage for who made a group, and none for anyone else. The principal
+// stands alone, with no call to forward groups of its own.
 func (m *Messages) Level(ctx context.Context, principal string, c Conversation) (api.Level, error) {
 	if c.Kind == KindChannel {
-		return m.o.Platform.Access().Level(ctx, principal, SpaceURI(*c.Space))
+		return m.o.Platform.Access().Level(ctx, principal, nil, SpaceURI(*c.Space))
 	}
 	switch {
 	case !c.Member(principal):

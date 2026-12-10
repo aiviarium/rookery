@@ -44,7 +44,7 @@ func TestUsersPrivacyForMembers(t *testing.T) {
 	if adaView["name"] != "Ada Lovelace" || adaView["handle"] != "ada" || adaView["principal"] != ada {
 		t.Fatalf("member search public fields: %v", adaView)
 	}
-	if adaView["email"] != nil || adaView["login"] != nil || adaView["lastSeenAt"] != nil || len(sval.List(adaView, "groups")) != 0 {
+	if adaView["email"] != nil || adaView["login"] != nil || adaView["lastSeenAt"] != nil {
 		t.Fatalf("member search leaked private fields: %v", adaView)
 	}
 
@@ -62,24 +62,28 @@ func TestUsersPrivacyForMembers(t *testing.T) {
 	}
 	for _, item := range listed {
 		u := e.fields(users, "User", item)
-		if u["principal"] == ada && (u["email"] != nil || u["login"] != nil || u["lastSeenAt"] != nil || len(sval.List(u, "groups")) != 0) {
+		if u["principal"] == ada && (u["email"] != nil || u["login"] != nil || u["lastSeenAt"] != nil) {
 			t.Fatalf("member list leaked ada's private fields: %v", u)
 		}
 	}
 
-	// Get and Groups.members omit private fields for a member.
+	// Get omits private fields for a member.
 	adaGot := e.fields(users, "User", e.must(mo, users, "Users.get", adaView["id"]))
-	if adaGot["email"] != nil || adaGot["login"] != nil || adaGot["lastSeenAt"] != nil || len(sval.List(adaGot, "groups")) != 0 {
+	if adaGot["email"] != nil || adaGot["login"] != nil || adaGot["lastSeenAt"] != nil {
 		t.Fatalf("member get leaked private fields: %v", adaGot)
 	}
-	gs := e.must(mo, users, "Groups.groups", nil).([]any)
-	adminsID := e.fields(users, "Group", gs[0])["id"]
-	members := e.must(mo, users, "Groups.members", adminsID).([]any)
+	// A group's members come with a principal and a name, nothing private.
+	const groups = "rookery.groups"
+	gs := e.must(mo, groups, "Groups.list", nil).([]any)
+	if admins := e.fields(groups, "Group", gs[0]); len(gs) != 1 || admins["principal"] != "group:admins" {
+		t.Fatalf("groups: %v", gs)
+	}
+	members := e.must(mo, groups, "Groups.members", "group:admins").([]any)
 	if len(members) != 1 {
 		t.Fatalf("admins members: %v", members)
 	}
-	if m := e.fields(users, "User", members[0]); m["email"] != nil || m["login"] != nil || m["lastSeenAt"] != nil || len(sval.List(m, "groups")) != 0 {
-		t.Fatalf("member Groups.members leaked private fields: %v", m)
+	if m := e.fields(groups, "Member", members[0]); m["principal"] != ada || m["name"] != "Ada Lovelace" || m["via"] != "group:admins" {
+		t.Fatalf("Groups.members: %v", m)
 	}
 
 	// An admin still searches by email and sees full fields and disabled users.

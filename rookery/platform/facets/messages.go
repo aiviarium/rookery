@@ -294,7 +294,7 @@ func (f *messagesFacet) viewable(ctx context.Context, c caller, want [][16]byte)
 	for n, id := range all {
 		uris[n] = messages.SpaceURI(id)
 	}
-	ok, err := f.d.Platform.Access().Filter(ctx, c.by(), uris, api.LevelView)
+	ok, err := f.d.Platform.Access().Filter(ctx, c.by(), c.Groups, uris, api.LevelView)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,7 +15,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/internal/dyn"
 	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
-	"github.com/aiviarium/rookery/rookery/platform/internal/names"
 	"github.com/aiviarium/rookery/rookery/platform/internal/signal"
 	"github.com/aiviarium/rookery/rookery/platform/jobs"
 	"github.com/aiviarium/rookery/rookery/platform/pg/dbtx"
@@ -30,6 +29,7 @@ func (s *Store) Secrets() api.Secrets { return secrets{s} }
 func (s *Store) Access() api.Access   { return access{s} }
 func (s *Store) Audit() api.Audit     { return audit{s} }
 func (s *Store) Users() api.Users     { return users{s} }
+func (s *Store) Groups() api.Groups   { return groups{s} }
 
 func valueArg(v api.Value) (string, error) {
 	b, err := dyn.Marshal(v)
@@ -559,37 +559,37 @@ const levelSQL = ancestors + `
 	SELECT CASE WHEN EXISTS (SELECT 1 FROM rookery.owners o JOIN up ON o.resource = up.resource WHERE o.principal = $3) THEN 3
 	       ELSE coalesce((SELECT max(g.level) FROM rookery.grants g JOIN up ON g.resource = up.resource WHERE g.principal = ANY($2)), 0) END`
 
-func (x access) principals(ctx context.Context, principal string) (ps []string, all bool, err error) {
+// principals is the principal set of a call, and whether it holds every
+// level: the platform itself, and the administrators.
+func (x access) principals(ctx context.Context, principal string, forwarded []string) (ps []string, all bool, err error) {
 	if principal == api.System.Principal {
 		return nil, true, nil
 	}
-	ps, err = users(x).PrincipalsOf(ctx, principal)
+	ps, err = groups(x).PrincipalsOf(ctx, principal, forwarded)
 	if err != nil {
 		return nil, false, err
 	}
-	for _, p := range ps {
-		if p == "group:"+api.AdminsGroup {
-			return ps, true, nil
-		}
-	}
-	return ps, false, nil
+	return ps, slices.Contains(ps, "group:"+api.AdminsGroup) || api.InAdminGroup(principal, forwarded), nil
 }
 
-func (x access) Level(ctx context.Context, principal, resource string) (api.Level, error) {
-	ps, all, err := x.principals(ctx, principal)
-	if err != nil || all {
-		return api.LevelManage, err
+func (x access) Level(ctx context.Context, principal string, forwarded []string, resource string) (api.Level, error) {
+	ps, all, err := x.principals(ctx, principal, forwarded)
+	if err != nil {
+		return api.LevelNone, err
+	}
+	if all {
+		return api.LevelManage, nil
 	}
 	var l int32
 	err = dbtx.On(ctx, x.s.pool).QueryRow(ctx, levelSQL, resource, ps, principal).Scan(&l)
 	return api.Level(l), err
 }
 
-func (x access) Filter(ctx context.Context, principal string, resources []string, level api.Level) ([]string, error) {
+func (x access) Filter(ctx context.Context, principal string, forwarded []string, resources []string, level api.Level) ([]string, error) {
 	if len(resources) > 1000 {
 		return nil, fmt.Errorf("filter at most 1000 resources: %w", api.ErrInvalid)
 	}
-	ps, all, err := x.principals(ctx, principal)
+	ps, all, err := x.principals(ctx, principal, forwarded)
 	if err != nil {
 		return nil, err
 	}
@@ -800,15 +800,11 @@ func (x audit) Changed(ctx context.Context) <-chan struct{} {
 type users struct{ s *Store }
 
 const userCols = `u.id, u.principal, u.name, coalesce(u.login, ''), coalesce(u.email, ''), u.disabled, u.created_at, u.last_seen_at,
-	coalesce(u.handle, ''), u.pronouns, u.avatar,
-	coalesce((SELECT array_agg(m.group_id ORDER BY m.group_id) FROM rookery.group_members m WHERE m.user_id = u.id), '{}')`
+	coalesce(u.handle, ''), u.pronouns, u.avatar`
 
 func scanUser(row pgx.Row) (api.User, error) {
 	var u api.User
-	err := row.Scan(&u.ID, &u.Principal, &u.Name, &u.Login, &u.Email, &u.Disabled, &u.CreatedAt, &u.LastSeenAt, &u.Handle, &u.Pronouns, &u.Avatar, &u.Groups)
-	if u.Groups == nil {
-		u.Groups = [][16]byte{}
-	}
+	err := row.Scan(&u.ID, &u.Principal, &u.Name, &u.Login, &u.Email, &u.Disabled, &u.CreatedAt, &u.LastSeenAt, &u.Handle, &u.Pronouns, &u.Avatar)
 	return u, err
 }
 
@@ -825,9 +821,6 @@ func collectUsers(rows pgx.Rows, err error) ([]api.User, error) {
 
 const seenEvery = time.Minute
 
-// adminsLock serializes the first person joining admins.
-const adminsLock int64 = 0x726f6f6b61646d6e // "rookadmn"
-
 func (x users) Seen(ctx context.Context, principal string) (api.User, error) {
 	kind, sub, ok := strings.Cut(principal, ":")
 	if !ok || kind != "user" || sub == "" {
@@ -841,7 +834,7 @@ func (x users) Seen(ctx context.Context, principal string) (api.User, error) {
 		principal, secs(seenEvery)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = dbtx.Begin(ctx, x.s.pool, func(ctx context.Context, tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", adminsLock); err != nil {
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", groupsLock); err != nil {
 				return err
 			}
 			t, err := tx.Exec(ctx, `INSERT INTO rookery.users (id, principal, name, last_seen_at) VALUES ($1, $2, $3, now())
@@ -850,9 +843,8 @@ func (x users) Seen(ctx context.Context, principal string) (api.User, error) {
 				return err
 			}
 			fresh = true
-			_, err = tx.Exec(ctx, `INSERT INTO rookery.group_members (group_id, user_id)
-				SELECT g.id, u.id FROM rookery.groups g, rookery.users u
-				WHERE g.name = 'admins' AND g.builtin AND u.principal = $1
+			_, err = tx.Exec(ctx, `INSERT INTO rookery.group_members (group_id, member)
+				SELECT g.id, $1 FROM rookery.groups g WHERE g.name = 'admins' AND g.builtin
 				  AND NOT EXISTS (SELECT 1 FROM rookery.group_members m WHERE m.group_id = g.id)`, principal)
 			return err
 		})
@@ -1048,158 +1040,15 @@ func (x users) Search(ctx context.Context, text string, limit int) ([]api.User, 
 }
 
 func (x users) SetDisabled(ctx context.Context, id [16]byte, disabled bool) (api.User, error) {
-	err := dbtx.Begin(ctx, x.s.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", adminsLock); err != nil {
-			return err
-		}
-		var was, admin bool
-		err := tx.QueryRow(ctx, `SELECT u.disabled, EXISTS (SELECT 1 FROM rookery.group_members m JOIN rookery.groups g ON g.id = m.group_id
-				WHERE m.user_id = u.id AND g.name = 'admins' AND g.builtin)
-			FROM rookery.users u WHERE u.id = $1`, id).Scan(&was, &admin)
-		if errors.Is(err, pgx.ErrNoRows) {
+	err := keepAdmins(ctx, groups(x), func(ctx context.Context, tx pgx.Tx) error {
+		t, err := tx.Exec(ctx, "UPDATE rookery.users SET disabled = $2 WHERE id = $1", id, disabled)
+		if err == nil && t.RowsAffected() == 0 {
 			return fmt.Errorf("person %s: %w", ids.Hex(id), api.ErrNotFound)
 		}
-		if err != nil {
-			return err
-		}
-		if disabled && !was && admin {
-			var enabled int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM rookery.group_members m JOIN rookery.groups g ON g.id = m.group_id
-				JOIN rookery.users u ON u.id = m.user_id WHERE g.name = 'admins' AND g.builtin AND NOT u.disabled`).Scan(&enabled); err != nil {
-				return err
-			}
-			if enabled <= 1 {
-				return fmt.Errorf("they are the last administrator: %w", api.ErrPrecondition)
-			}
-		}
-		_, err = tx.Exec(ctx, "UPDATE rookery.users SET disabled = $2 WHERE id = $1", id, disabled)
 		return err
 	})
 	if err != nil {
 		return api.User{}, err
 	}
 	return x.Get(ctx, id)
-}
-
-func (x users) IsAdmin(ctx context.Context, principal string) (bool, error) {
-	var ok bool
-	err := dbtx.On(ctx, x.s.pool).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rookery.users u JOIN rookery.group_members m ON m.user_id = u.id
-		JOIN rookery.groups g ON g.id = m.group_id WHERE u.principal = $1 AND NOT u.disabled AND g.name = 'admins' AND g.builtin)`, principal).Scan(&ok)
-	return ok, err
-}
-
-func (x users) PrincipalsOf(ctx context.Context, principal string) ([]string, error) {
-	rows, err := dbtx.On(ctx, x.s.pool).Query(ctx, `SELECT 'group:' || g.name FROM rookery.users u JOIN rookery.group_members m ON m.user_id = u.id
-		JOIN rookery.groups g ON g.id = m.group_id WHERE u.principal = $1 AND NOT u.disabled`, principal)
-	if err != nil {
-		return nil, err
-	}
-	groups, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
-	}
-	out := []string{principal}
-	if strings.HasPrefix(principal, "user:") || strings.HasPrefix(principal, "node:") {
-		out = append(out, "*")
-	}
-	out = append(out, groups...)
-	sort.Strings(out[1:])
-	return out, nil
-}
-
-const groupCols = `g.id, g.name, g.description, g.builtin, (SELECT count(*) FROM rookery.group_members m WHERE m.group_id = g.id)`
-
-func scanGroup(row pgx.Row) (api.Group, error) {
-	var g api.Group
-	var n int64
-	err := row.Scan(&g.ID, &g.Name, &g.Description, &g.Builtin, &n)
-	g.Members, g.Principal = int(n), "group:"+g.Name
-	return g, err
-}
-
-func (x users) Groups(ctx context.Context) ([]api.Group, error) {
-	rows, err := dbtx.On(ctx, x.s.pool).Query(ctx, "SELECT "+groupCols+` FROM rookery.groups g ORDER BY g.name COLLATE "C"`)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (api.Group, error) { return scanGroup(r) })
-}
-
-func (x users) CreateGroup(ctx context.Context, name, description string) (api.Group, error) {
-	if err := names.Group(name); err != nil {
-		return api.Group{}, err
-	}
-	g, err := scanGroup(dbtx.On(ctx, x.s.pool).QueryRow(ctx, `INSERT INTO rookery.groups AS g (id, name, description) VALUES ($1, $2, $3)
-		RETURNING `+groupCols, ids.New(), name, description))
-	if isUnique(err) {
-		return g, fmt.Errorf("group %s: %w", name, api.ErrExists)
-	}
-	return g, err
-}
-
-func (x users) DeleteGroup(ctx context.Context, id [16]byte) error {
-	return dbtx.Begin(ctx, x.s.pool, func(ctx context.Context, tx pgx.Tx) error {
-		var name string
-		var builtin bool
-		err := tx.QueryRow(ctx, "SELECT name, builtin FROM rookery.groups WHERE id = $1", id).Scan(&name, &builtin)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if builtin {
-			return fmt.Errorf("group %s is built in: %w", name, api.ErrPrecondition)
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM rookery.grants WHERE principal = $1", "group:"+name); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, "DELETE FROM rookery.groups WHERE id = $1", id)
-		return err
-	})
-}
-
-func (x users) AddMember(ctx context.Context, group, user [16]byte) error {
-	_, err := dbtx.On(ctx, x.s.pool).Exec(ctx, "INSERT INTO rookery.group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", group, user)
-	if isForeignKey(err) {
-		return fmt.Errorf("the group or the person: %w", api.ErrNotFound)
-	}
-	return err
-}
-
-func (x users) RemoveMember(ctx context.Context, group, user [16]byte) error {
-	return dbtx.Begin(ctx, x.s.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", adminsLock); err != nil {
-			return err
-		}
-		var admins, member bool
-		var count int
-		err := tx.QueryRow(ctx, `SELECT g.name = 'admins' AND g.builtin,
-				EXISTS (SELECT 1 FROM rookery.group_members m WHERE m.group_id = g.id AND m.user_id = $2),
-				(SELECT count(*) FROM rookery.group_members m WHERE m.group_id = g.id)
-			FROM rookery.groups g WHERE g.id = $1`, group, user).Scan(&admins, &member, &count)
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && !member {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if admins && count <= 1 {
-			return fmt.Errorf("they are the last administrator: %w", api.ErrPrecondition)
-		}
-		_, err = tx.Exec(ctx, "DELETE FROM rookery.group_members WHERE group_id = $1 AND user_id = $2", group, user)
-		return err
-	})
-}
-
-func (x users) Members(ctx context.Context, group [16]byte) ([]api.User, error) {
-	var ok bool
-	if err := dbtx.On(ctx, x.s.pool).QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM rookery.groups WHERE id = $1)", group).Scan(&ok); err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, fmt.Errorf("group %s: %w", ids.Hex(group), api.ErrNotFound)
-	}
-	return collectUsers(dbtx.On(ctx, x.s.pool).Query(ctx, `SELECT `+userCols+` FROM rookery.users u
-		WHERE EXISTS (SELECT 1 FROM rookery.group_members m WHERE m.group_id = $1 AND m.user_id = u.id) ORDER BY u.id`, group))
 }

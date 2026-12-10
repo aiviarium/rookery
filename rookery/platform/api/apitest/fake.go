@@ -16,7 +16,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/events"
 	"github.com/aiviarium/rookery/rookery/platform/internal/dyn"
 	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
-	"github.com/aiviarium/rookery/rookery/platform/internal/names"
 	"github.com/aiviarium/rookery/rookery/platform/internal/signal"
 	"github.com/aiviarium/rookery/rookery/platform/jobs"
 )
@@ -29,20 +28,21 @@ type FakeBackend struct {
 	mu  sync.Mutex
 	sig *signal.Broker
 
-	jobs     map[[16]byte]*fakeJob
-	leases   map[string]*api.FencedLease
-	inbox    map[[16]byte]*api.Notification
-	prefs    map[[2]string]api.NotifyPreference
-	stored   map[string]*api.Entry
-	secrets  map[api.SecretKey]fakeSecret
-	grants   map[[2]string]api.ResourceGrant
-	owners   map[string]string
-	parents  map[string]string
-	audit    []api.AuditEntry
-	users    map[[16]byte]*api.User
-	groups   map[[16]byte]*api.Group
-	members  map[[2][16]byte]bool
-	adminsID [16]byte
+	jobs    map[[16]byte]*fakeJob
+	leases  map[string]*api.FencedLease
+	inbox   map[[16]byte]*api.Notification
+	prefs   map[[2]string]api.NotifyPreference
+	stored  map[string]*api.Entry
+	secrets map[api.SecretKey]fakeSecret
+	grants  map[[2]string]api.ResourceGrant
+	owners  map[string]string
+	parents map[string]string
+	audit   []api.AuditEntry
+	users   map[[16]byte]*api.User
+	groups  map[string]*api.Group
+	// members are the rows of the groups: a group's principal, then the
+	// principal of its member.
+	members map[[2]string]bool
 
 	// JobOptions tune the worker of each handle (tests shorten them).
 	JobOptions jobs.Options
@@ -54,9 +54,8 @@ func NewFake() *FakeBackend {
 		inbox: map[[16]byte]*api.Notification{},
 		prefs: map[[2]string]api.NotifyPreference{}, stored: map[string]*api.Entry{}, secrets: map[api.SecretKey]fakeSecret{}, grants: map[[2]string]api.ResourceGrant{},
 		owners: map[string]string{}, parents: map[string]string{}, users: map[[16]byte]*api.User{},
-		groups: map[[16]byte]*api.Group{}, members: map[[2][16]byte]bool{}}
-	b.adminsID = ids.New()
-	b.groups[b.adminsID] = &api.Group{ID: b.adminsID, Principal: "group:" + api.AdminsGroup, Name: api.AdminsGroup,
+		groups: map[string]*api.Group{}, members: map[[2]string]bool{}}
+	b.groups[adminsPrincipal] = &api.Group{Principal: adminsPrincipal, Name: api.AdminsGroup,
 		Description: "People who manage the installation.", Builtin: true}
 	return b
 }
@@ -88,6 +87,7 @@ func (f *Fake) Secrets() api.Secrets { return fakeSecrets{f.b} }
 func (f *Fake) Access() api.Access   { return fakeAccess{f.b} }
 func (f *Fake) Audit() api.Audit     { return fakeAudit{f.b} }
 func (f *Fake) Users() api.Users     { return fakeUsers{f.b} }
+func (f *Fake) Groups() api.Groups   { return fakeGroups{f.b} }
 
 func cloneV(v api.Value) api.Value {
 	c, err := dyn.Clone(v)
@@ -1121,12 +1121,12 @@ func (x fakeAccess) Grants(_ context.Context, resource string) (api.ResourceGran
 	return out, nil
 }
 
-func (x fakeAccess) level(principal, resource string) api.Level {
+func (x fakeAccess) level(principal string, forwarded []string, resource string) api.Level {
 	if principal == api.System.Principal {
 		return api.LevelManage
 	}
-	ps := fakeUsers(x).principalsOf(principal)
-	if has(ps, "group:"+api.AdminsGroup) {
+	ps := x.b.principalSet(principal, forwarded)
+	if has(ps, adminsPrincipal) || api.InAdminGroup(principal, forwarded) {
 		return api.LevelManage
 	}
 	best := api.LevelNone
@@ -1143,13 +1143,13 @@ func (x fakeAccess) level(principal, resource string) api.Level {
 	return best
 }
 
-func (x fakeAccess) Level(_ context.Context, principal, resource string) (api.Level, error) {
+func (x fakeAccess) Level(_ context.Context, principal string, forwarded []string, resource string) (api.Level, error) {
 	x.b.mu.Lock()
 	defer x.b.mu.Unlock()
-	return x.level(principal, resource), nil
+	return x.level(principal, forwarded, resource), nil
 }
 
-func (x fakeAccess) Filter(_ context.Context, principal string, resources []string, level api.Level) ([]string, error) {
+func (x fakeAccess) Filter(_ context.Context, principal string, forwarded []string, resources []string, level api.Level) ([]string, error) {
 	if len(resources) > 1000 {
 		return nil, fmt.Errorf("filter at most 1000 resources: %w", api.ErrInvalid)
 	}
@@ -1157,7 +1157,7 @@ func (x fakeAccess) Filter(_ context.Context, principal string, resources []stri
 	defer x.b.mu.Unlock()
 	out := []string{}
 	for _, r := range resources {
-		if x.level(principal, r) >= level {
+		if x.level(principal, forwarded, r) >= level {
 			out = append(out, r)
 		}
 	}
@@ -1310,17 +1310,7 @@ func (x fakeAudit) Changed(ctx context.Context) <-chan struct{} {
 
 type fakeUsers struct{ b *FakeBackend }
 
-func (x fakeUsers) view(u *api.User) api.User {
-	c := *u
-	c.Groups = [][16]byte{}
-	for k := range x.b.members {
-		if k[1] == u.ID {
-			c.Groups = append(c.Groups, k[0])
-		}
-	}
-	sort.Slice(c.Groups, func(a, b int) bool { return string(c.Groups[a][:]) < string(c.Groups[b][:]) })
-	return c
-}
+func (x fakeUsers) view(u *api.User) api.User { return *u }
 
 func (x fakeUsers) byPrincipal(p string) *api.User {
 	for _, u := range x.b.users {
@@ -1329,16 +1319,6 @@ func (x fakeUsers) byPrincipal(p string) *api.User {
 		}
 	}
 	return nil
-}
-
-func (x fakeUsers) admins() int {
-	n := 0
-	for k := range x.b.members {
-		if k[0] == x.b.adminsID {
-			n++
-		}
-	}
-	return n
 }
 
 // SeenEvery is how often a person's last-seen time is written.
@@ -1357,8 +1337,8 @@ func (x fakeUsers) Seen(_ context.Context, principal string) (api.User, error) {
 	if u == nil {
 		u = &api.User{ID: ids.New(), Principal: principal, Name: sub, CreatedAt: now, LastSeenAt: timep(now)}
 		x.b.users[u.ID] = u
-		if x.admins() == 0 {
-			x.b.members[[2][16]byte{x.b.adminsID, u.ID}] = true
+		if !x.b.hasMembers(adminsPrincipal) {
+			x.b.members[[2]string{adminsPrincipal, principal}] = true
 		}
 	} else if u.LastSeenAt == nil || now.Sub(*u.LastSeenAt) > seenEvery {
 		u.LastSeenAt = timep(now)
@@ -1541,154 +1521,10 @@ func (x fakeUsers) SetDisabled(_ context.Context, id [16]byte, disabled bool) (a
 	if u == nil {
 		return api.User{}, fmt.Errorf("person %s: %w", ids.Hex(id), api.ErrNotFound)
 	}
-	if disabled && !u.Disabled && x.b.members[[2][16]byte{x.b.adminsID, id}] {
-		enabled := 0
-		for k := range x.b.members {
-			if k[0] == x.b.adminsID && !x.b.users[k[1]].Disabled {
-				enabled++
-			}
-		}
-		if enabled <= 1 {
-			return api.User{}, fmt.Errorf("they are the last administrator: %w", api.ErrPrecondition)
-		}
-	}
+	before, was := x.b.liveAdmins(), u.Disabled
 	u.Disabled = disabled
+	if err := x.b.keepAdmins(before, func() { u.Disabled = was }); err != nil {
+		return api.User{}, err
+	}
 	return x.view(u), nil
-}
-
-func (x fakeUsers) IsAdmin(_ context.Context, principal string) (bool, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	u := x.byPrincipal(principal)
-	return u != nil && !u.Disabled && x.b.members[[2][16]byte{x.b.adminsID, u.ID}], nil
-}
-
-func (x fakeUsers) principalsOf(principal string) []string {
-	out := []string{principal}
-	if u := x.byPrincipal(principal); u != nil && !u.Disabled {
-		for k := range x.b.members {
-			if k[1] == u.ID {
-				out = append(out, x.b.groups[k[0]].Principal)
-			}
-		}
-	}
-	if strings.HasPrefix(principal, "user:") || strings.HasPrefix(principal, "node:") {
-		out = append(out, "*")
-	}
-	sort.Strings(out[1:])
-	return out
-}
-
-func (x fakeUsers) PrincipalsOf(_ context.Context, principal string) ([]string, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	return x.principalsOf(principal), nil
-}
-
-func (x fakeUsers) group(g *api.Group) api.Group {
-	c := *g
-	c.Members = 0
-	for k := range x.b.members {
-		if k[0] == g.ID {
-			c.Members++
-		}
-	}
-	return c
-}
-
-func (x fakeUsers) Groups(_ context.Context) ([]api.Group, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	out := []api.Group{}
-	for _, g := range x.b.groups {
-		out = append(out, x.group(g))
-	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
-	return out, nil
-}
-
-// CheckGroupName checks a group's name: lowercase letters, digits, - and
-// _, up to 63.
-func CheckGroupName(name string) error { return names.Group(name) }
-
-func (x fakeUsers) CreateGroup(_ context.Context, name, description string) (api.Group, error) {
-	if err := CheckGroupName(name); err != nil {
-		return api.Group{}, err
-	}
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	for _, g := range x.b.groups {
-		if g.Name == name {
-			return api.Group{}, fmt.Errorf("group %s: %w", name, api.ErrExists)
-		}
-	}
-	g := &api.Group{ID: ids.New(), Principal: "group:" + name, Name: name, Description: description}
-	x.b.groups[g.ID] = g
-	return *g, nil
-}
-
-func (x fakeUsers) DeleteGroup(_ context.Context, id [16]byte) error {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	g := x.b.groups[id]
-	if g == nil {
-		return nil
-	}
-	if g.Builtin {
-		return fmt.Errorf("group %s is built in: %w", g.Name, api.ErrPrecondition)
-	}
-	delete(x.b.groups, id)
-	for k := range x.b.members {
-		if k[0] == id {
-			delete(x.b.members, k)
-		}
-	}
-	for k := range x.b.grants {
-		if k[1] == g.Principal {
-			delete(x.b.grants, k)
-		}
-	}
-	return nil
-}
-
-func (x fakeUsers) AddMember(_ context.Context, group, user [16]byte) error {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	if x.b.groups[group] == nil {
-		return fmt.Errorf("group %s: %w", ids.Hex(group), api.ErrNotFound)
-	}
-	if x.b.users[user] == nil {
-		return fmt.Errorf("person %s: %w", ids.Hex(user), api.ErrNotFound)
-	}
-	x.b.members[[2][16]byte{group, user}] = true
-	return nil
-}
-
-func (x fakeUsers) RemoveMember(_ context.Context, group, user [16]byte) error {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	k := [2][16]byte{group, user}
-	if !x.b.members[k] {
-		return nil
-	}
-	if group == x.b.adminsID && x.admins() <= 1 {
-		return fmt.Errorf("they are the last administrator: %w", api.ErrPrecondition)
-	}
-	delete(x.b.members, k)
-	return nil
-}
-
-func (x fakeUsers) Members(_ context.Context, group [16]byte) ([]api.User, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	if x.b.groups[group] == nil {
-		return nil, fmt.Errorf("group %s: %w", ids.Hex(group), api.ErrNotFound)
-	}
-	out := []api.User{}
-	for _, u := range x.sorted() {
-		if x.b.members[[2][16]byte{group, u.ID}] {
-			out = append(out, x.view(u))
-		}
-	}
-	return out, nil
 }

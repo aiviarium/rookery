@@ -301,7 +301,8 @@ func (d *Documents) mentioned(ctx context.Context, id [16]byte, title, by string
 		if err != nil || u.Disabled || u.Principal == by {
 			continue
 		}
-		if lvl, err := d.fac.Access().Level(ctx, u.Principal, URI(id)); err != nil || lvl < api.LevelView {
+		// The mentioned person's own groups, with no call to forward more.
+		if lvl, err := d.fac.Access().Level(ctx, u.Principal, nil, URI(id)); err != nil || lvl < api.LevelView {
 			continue
 		}
 		head := "You were mentioned in " + title

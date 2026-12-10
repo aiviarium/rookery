@@ -39,19 +39,6 @@ func buildDirectory(d Deps) (*node.Facet, error) {
 // directoryTypes are the pictures sparrow.directory carries.
 var directoryTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true}
 
-// groupNames maps the groups' ids to their principals.
-func (f *directoryFacet) groupNames(ctx context.Context) (map[[16]byte]string, []api.Group, error) {
-	gs, err := f.d.Platform.Users().Groups(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	m := make(map[[16]byte]string, len(gs))
-	for _, g := range gs {
-		m[g.ID] = g.Principal
-	}
-	return m, gs, nil
-}
-
 // avatarHash is a person's picture as the directory names it, or nil.
 func (f *directoryFacet) avatarHash(ctx context.Context, u api.User) []byte {
 	if u.Avatar == nil || f.d.Blobs == nil {
@@ -64,7 +51,7 @@ func (f *directoryFacet) avatarHash(ctx context.Context, u api.User) []byte {
 	return append([]byte{directoryiface.AvatarHashFirst}, b.SHA256...)
 }
 
-func (f *directoryFacet) personOut(ctx context.Context, u api.User, groups map[[16]byte]string) value.Struct {
+func (f *directoryFacet) personOut(ctx context.Context, u api.User) (value.Struct, error) {
 	name := u.Name
 	if name == "" {
 		name = u.Handle
@@ -76,14 +63,16 @@ func (f *directoryFacet) personOut(ctx context.Context, u api.User, groups map[[
 	if h := f.avatarHash(ctx, u); h != nil {
 		m["avatar"] = h
 	}
-	gs := []any{}
-	for _, id := range u.Groups {
-		if p, ok := groups[id]; ok {
-			gs = append(gs, p)
-		}
+	held, err := f.d.Platform.Groups().Of(ctx, u.Principal)
+	if err != nil {
+		return value.Struct{}, err
+	}
+	gs := make([]any, len(held))
+	for i, g := range held {
+		gs[i] = g.Principal
 	}
 	m["groups"] = gs
-	return f.mustStruct("DirectoryEntry", m)
+	return f.mustStruct("DirectoryEntry", m), nil
 }
 
 func (f *directoryFacet) groupOut(g api.Group) value.Struct {
@@ -98,11 +87,7 @@ func (f *directoryFacet) self(ctx context.Context, _ *session.ServerCall, c call
 	if err != nil {
 		return nil, err
 	}
-	groups, _, err := f.groupNames(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return f.personOut(ctx, u, groups), nil
+	return f.personOut(ctx, u)
 }
 
 func (f *directoryFacet) lookup(ctx context.Context, call *session.ServerCall, _ caller) (any, error) {
@@ -113,10 +98,6 @@ func (f *directoryFacet) lookup(ctx context.Context, call *session.ServerCall, _
 	asked := strings_(listOf(in))
 	if len(asked) > directoryiface.MaxLookup {
 		return nil, invalid("a lookup asks for at most %d principals", directoryiface.MaxLookup)
-	}
-	groups, gs, err := f.groupNames(ctx)
-	if err != nil {
-		return nil, err
 	}
 	out := []any{}
 	seen := map[string]bool{}
@@ -134,13 +115,20 @@ func (f *directoryFacet) lookup(ctx context.Context, call *session.ServerCall, _
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, f.personOut(ctx, u, groups))
-		case strings.HasPrefix(p, "group:"):
-			for _, g := range gs {
-				if g.Principal == p {
-					out = append(out, f.groupOut(g))
-				}
+			e, err := f.personOut(ctx, u)
+			if err != nil {
+				return nil, err
 			}
+			out = append(out, e)
+		case strings.HasPrefix(p, "group:"):
+			g, _, err := f.d.Platform.Groups().Get(ctx, p)
+			if errors.Is(err, api.ErrNotFound) || errors.Is(err, api.ErrInvalid) {
+				continue // none that Rookery keeps
+			}
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, f.groupOut(g))
 		}
 	}
 	return out, nil
@@ -168,10 +156,6 @@ func (f *directoryFacet) search(ctx context.Context, call *session.ServerCall, _
 		kinds[k] = true
 	}
 	all := len(kinds) == 0
-	groups, gs, err := f.groupNames(ctx)
-	if err != nil {
-		return nil, err
-	}
 	out := []any{}
 	if all || kinds["user"] {
 		us, err := f.d.Platform.Users().Search(ctx, text, limit)
@@ -179,12 +163,21 @@ func (f *directoryFacet) search(ctx context.Context, call *session.ServerCall, _
 			return nil, err
 		}
 		for _, u := range us {
-			if !u.Disabled {
-				out = append(out, f.personOut(ctx, u, groups))
+			if u.Disabled {
+				continue
 			}
+			e, err := f.personOut(ctx, u)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, e)
 		}
 	}
 	if all || kinds["group"] {
+		gs, err := f.d.Platform.Groups().List(ctx)
+		if err != nil {
+			return nil, err
+		}
 		low := strings.ToLower(text)
 		for _, g := range gs {
 			if len(out) >= limit {

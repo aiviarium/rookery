@@ -339,7 +339,7 @@ func entityAccess(t *testing.T, b Backend) {
 	must(t, err)
 	_, err = e.Register(c, "", entities.Record{URI: "note://child", Title: "child", Parent: "note://parent"})
 	must(t, err)
-	level, err := acc.Level(c, "user:ada", "note://child")
+	level, err := acc.Level(c, "user:ada", nil, "note://child")
 	must(t, err)
 	if level != api.LevelManage {
 		t.Fatalf("the parent's owner does not manage the child: %v", level)
@@ -347,7 +347,7 @@ func entityAccess(t *testing.T, b Backend) {
 	// A private entity has no parent to inherit from.
 	_, err = e.Register(c, "", entities.Record{URI: "note://private", Title: "private", Parent: "note://parent", Owner: "user:bob", Private: true})
 	must(t, err)
-	level, err = acc.Level(c, "user:ada", "note://private")
+	level, err = acc.Level(c, "user:ada", nil, "note://private")
 	must(t, err)
 	if level != api.LevelNone {
 		t.Fatalf("a private entity inherited its parent's level: %v", level)

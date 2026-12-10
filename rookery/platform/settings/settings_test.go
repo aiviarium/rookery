@@ -196,12 +196,12 @@ func TestChain(t *testing.T) {
 		settings.Declaration{Key: "notes.cores", Title: "Cores", Type: "integer", Scopes: []settings.Scope{"global"}})); err != nil {
 		t.Fatal(err)
 	}
-	team, project, sub := [16]byte{0xa}, [16]byte{0xb}, [16]byte{0xc}
+	top, project, sub := [16]byte{0xa}, [16]byte{0xb}, [16]byte{0xc}
 	for _, sp := range []struct {
 		id     [16]byte
 		slug   string
 		parent *[16]byte
-	}{{team, "team", nil}, {project, "project", &team}, {sub, "sub", &project}} {
+	}{{top, "top", nil}, {project, "project", &top}, {sub, "sub", &project}} {
 		if _, err := pool.Exec(ctx, "INSERT INTO rookery.spaces (id, slug, name, kind, owner, parent) VALUES ($1, $2, $2, 'project', 'user:root', $3)",
 			sp.id, sp.slug, sp.parent); err != nil {
 			t.Fatal(err)
@@ -236,11 +236,11 @@ func TestChain(t *testing.T) {
 		}
 		return r
 	}
-	// The space nearest wins over the team; the person over both; the
+	// The space nearest wins over the outermost; the person over both; the
 	// person in the project over the person.
-	set(settings.At{Scope: settings.ScopeSpace, Space: team}, 20, false)
-	if r := get(ada); r.Value != int64(20) || r.FromAt.Space != team {
-		t.Fatalf("team: %+v", r)
+	set(settings.At{Scope: settings.ScopeSpace, Space: top}, 20, false)
+	if r := get(ada); r.Value != int64(20) || r.FromAt.Space != top {
+		t.Fatalf("top: %+v", r)
 	}
 	set(settings.At{Scope: settings.ScopeSpace, Space: project}, 21, false)
 	set(settings.At{Scope: settings.ScopeUser, Principal: "user:ada"}, 22, false)
@@ -255,15 +255,15 @@ func TestChain(t *testing.T) {
 	if r := get(settings.Target{Principal: "user:ada", Space: &project}); r.Value != int64(22) {
 		t.Fatalf("in the project: %+v", r)
 	}
-	// A lock in the project holds over the people below it; the team's
-	// lock holds over the project's.
+	// A lock in the project holds over the people below it; the outermost
+	// space's lock holds over the project's.
 	set(settings.At{Scope: settings.ScopeSpace, Space: project}, 21, true)
 	if r := get(ada); r.Value != int64(21) || !r.Locked {
 		t.Fatalf("project lock: %+v", r)
 	}
-	set(settings.At{Scope: settings.ScopeSpace, Space: team}, 20, true)
-	if r := get(ada); r.Value != int64(20) || r.FromAt.Space != team {
-		t.Fatalf("team lock: %+v", r)
+	set(settings.At{Scope: settings.ScopeSpace, Space: top}, 20, true)
+	if r := get(ada); r.Value != int64(20) || r.FromAt.Space != top {
+		t.Fatalf("top lock: %+v", r)
 	}
 	// People's values cannot be locked, a value is set only where its
 	// declaration allows, and there is no machine scope.

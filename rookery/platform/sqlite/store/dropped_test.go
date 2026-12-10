@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/platform/sqlite/migrations"
-	"github.com/aiviarium/rookery/rookery/platform/sqlite/store"
 )
 
 // The migration that dropped issues and code sources removes their tables
@@ -70,10 +69,10 @@ func TestMigrationDropsIssuesAndSources(t *testing.T) {
 		exec("INSERT INTO setting_decls (namespace, key, decl) VALUES ('rookery', ?, x'7b7d')", key)
 		exec("INSERT INTO setting_values (namespace, key, scope, value, updated_by, updated_at) VALUES ('rookery', ?, 'global', x'5b5d', 'user:ada', 0)", key)
 	}
-	exec("DELETE FROM schema_migrations WHERE version = ?", ms[len(ms)-1].Version)
-
-	if n, err := store.Migrate(ctx, db); err != nil || n != 1 {
-		t.Fatalf("migrating: %d %v", n, err)
+	for _, m := range ms {
+		if m.Name == "drop_issues_sources" {
+			exec(m.SQL)
+		}
 	}
 
 	if n := count(`SELECT count(*) FROM sqlite_master WHERE name IN ('p_issues__issues', 'p_issues__issues__fts', 'repositories', 'change_requests',

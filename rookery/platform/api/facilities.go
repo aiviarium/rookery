@@ -129,7 +129,7 @@ func (a Actor) Trusted() bool {
 
 // Facilities are the platform's parts that the domain, apps and other
 // callers share: jobs and leases, events, notifications, stored
-// values, secrets, grants on resources, the audit record, and people and
+// values, secrets, grants on resources, the audit record, people and
 // groups.
 type Facilities interface {
 	Jobs() Jobs
@@ -141,6 +141,7 @@ type Facilities interface {
 	Access() Access
 	Audit() Audit
 	Users() Users
+	Groups() Groups
 }
 
 // ---- jobs
@@ -624,11 +625,13 @@ type Access interface {
 	// Revoke takes a grant away; ErrNotFound when there was none.
 	Revoke(ctx context.Context, resource, principal string) error
 	Grants(ctx context.Context, resource string) (ResourceGrants, error)
-	// Level is the level a principal holds on a resource.
-	Level(ctx context.Context, principal, resource string) (Level, error)
-	// Filter returns those of resources the principal holds at least
-	// level on, in their order.
-	Filter(ctx context.Context, principal string, resources []string, level Level) ([]string, error)
+	// Level is the level a call holds on a resource: that of its principal
+	// set, which Groups.PrincipalsOf gives from the principal and the
+	// groups the hub forwarded with the call.
+	Level(ctx context.Context, principal string, forwarded []string, resource string) (Level, error)
+	// Filter returns those of resources the call holds at least level on,
+	// by the same principal set, in their order.
+	Filter(ctx context.Context, principal string, forwarded []string, resources []string, level Level) ([]string, error)
 	// SetOwner makes a principal the owner of a resource ("" clears it).
 	SetOwner(ctx context.Context, resource, principal string) error
 	// SetParent puts a resource in another, whose grants it inherits
@@ -698,7 +701,6 @@ type User struct {
 	Login      string
 	Email      string
 	Disabled   bool
-	Groups     [][16]byte
 	CreatedAt  time.Time
 	LastSeenAt *time.Time
 	// Handle is what @mentions call them, lowercase and unique; empty
@@ -738,28 +740,45 @@ type Profile struct {
 	Email string
 }
 
-// Group is a group of people that grants can name.
+// Group is a named set of members that grants can name.
 type Group struct {
-	ID          [16]byte
 	Principal   string // group:<name>
 	Name        string
 	Description string
 	Builtin     bool
-	Members     int
+	// Members is how many it holds directly, not counting a disabled
+	// person.
+	Members int
+}
+
+// Member is something a group holds, and the group that holds it directly.
+type Member struct {
+	// Principal is user:<sub>, peer:<hub>/user:<sub>, group:<name> or
+	// group:<name>@<issuer>.
+	Principal string
+	// Name is a person's name; empty for the other kinds.
+	Name string
+	// Via is the principal of the group that holds it directly.
+	Via string
 }
 
 // AdminsGroup is the built-in group whose members hold manage on the
 // installation.
 const AdminsGroup = "admins"
 
+// MaxNesting is how many levels of groups a membership and a principal set
+// follow.
+const MaxNesting = 16
+
 // IsAdmin is the one rule for who administers the platform: a person in the
-// identity provider's admin group (AdminGroup), or in the built-in admins group, which
-// serves installations without one and the first person seen.
-func IsAdmin(ctx context.Context, users Users, a Actor) (bool, error) {
+// identity provider's admin group (AdminGroup), or in the built-in admins
+// group, which serves installations without one and the first person seen,
+// directly or through nesting.
+func IsAdmin(ctx context.Context, groups Groups, a Actor) (bool, error) {
 	if InAdminGroup(a.Principal, a.Groups) {
 		return true, nil
 	}
-	return users.IsAdmin(ctx, a.Principal)
+	return groups.IsAdmin(ctx, a.Principal, a.Groups)
 }
 
 // GuestOf reads a federated guest's principal, peer:<hub>/user:<sub>:
@@ -844,7 +863,7 @@ type UserPage struct {
 	Next  string
 }
 
-// Users are the people who call the platform, and its groups.
+// Users are the people who call the platform.
 type Users interface {
 	// Seen records a call from a person: it makes their row on the first
 	// one and keeps when they were last seen. While admins has no member,
@@ -872,20 +891,49 @@ type Users interface {
 	// IsAvatar reports whether a blob is someone's picture, which
 	// everyone on the server may see.
 	IsAvatar(ctx context.Context, blob [16]byte) (bool, error)
-	// IsAdmin reports whether a principal is a member of admins.
-	IsAdmin(ctx context.Context, principal string) (bool, error)
-	// PrincipalsOf is the principals a principal acts as: itself, its
-	// groups and *.
-	PrincipalsOf(ctx context.Context, principal string) ([]string, error)
+}
 
-	Groups(ctx context.Context) ([]Group, error)
-	CreateGroup(ctx context.Context, name, description string) (Group, error)
-	// DeleteGroup removes a group and the grants that name it;
-	// ErrPrecondition for a built-in group.
-	DeleteGroup(ctx context.Context, id [16]byte) error
-	AddMember(ctx context.Context, group, user [16]byte) error
-	// RemoveMember takes a person out of a group; ErrPrecondition for the
-	// last administrator.
-	RemoveMember(ctx context.Context, group, user [16]byte) error
-	Members(ctx context.Context, group [16]byte) ([]User, error)
+// Groups are named sets of members that grants name. A member is a person,
+// a guest, another group or a group the identity provider holds, which
+// the hub forwards with a call and Rookery keeps no members of. Groups
+// nest, so a grant to a group reaches everyone in the groups inside it,
+// up to MaxNesting levels. A group is addressed by its principal,
+// group:<name>.
+type Groups interface {
+	// List answers the groups, by name.
+	List(ctx context.Context) ([]Group, error)
+	// Get answers a group with its direct members; ErrNotFound for none.
+	Get(ctx context.Context, group string) (Group, []Member, error)
+	// Members answers everyone in a group, directly or through nesting,
+	// each with the group that holds it, by principal; ErrNotFound for no
+	// such group.
+	Members(ctx context.Context, group string) ([]Member, error)
+	// Of answers the groups that hold a principal, directly or through
+	// nesting, by name.
+	Of(ctx context.Context, principal string) ([]Group, error)
+	// Create makes a group; ErrExists for a name taken, ErrInvalid for a
+	// bad one.
+	Create(ctx context.Context, name, description string) (Group, error)
+	// Delete removes a group with its memberships, those it has and those
+	// it is a member by, and the grants that name it; ErrPrecondition for
+	// a built-in group or when no administrator would be left. A group
+	// that is not there is no error.
+	Delete(ctx context.Context, group string) error
+	// AddMember puts a member in a group; adding one that is in is no
+	// error. ErrNotFound for a group, person or group member there is
+	// none of, ErrInvalid for a member of no kind a group holds, for a
+	// group that the identity provider holds, or one that would put a
+	// group inside itself.
+	AddMember(ctx context.Context, group, member string) error
+	// RemoveMember takes a member out of a group; ErrPrecondition when no
+	// administrator who is not disabled would be left.
+	RemoveMember(ctx context.Context, group, member string) error
+	// PrincipalsOf is the principal set of a call: the principal, the
+	// groups the hub forwarded with it, every group that holds one of
+	// them, directly or through nesting, and * for a person or a node.
+	// A disabled person is in no group.
+	PrincipalsOf(ctx context.Context, principal string, forwarded []string) ([]string, error)
+	// IsAdmin reports whether the principal set holds the built-in admins
+	// group.
+	IsAdmin(ctx context.Context, principal string, forwarded []string) (bool, error)
 }

@@ -111,22 +111,20 @@ func PluginMay(a rk.Actor, facet, method string) error {
 	return session.Errorf(status.PermissionDenied, "a plugin does not call %s", facet)
 }
 
-// AccessLevel is a caller's level on a resource: the highest of what the
-// grants give the principal, each group the hub forwarded and *.
+// AccessLevel is a caller's level on a resource: that of its principal set,
+// the principal, the groups the hub forwarded and the groups that hold
+// either, and what grants to * gives any caller, a key or a plugin too.
 func (d Deps) AccessLevel(ctx context.Context, a rk.Actor, resource string) (rk.Level, error) {
-	who := make([]string, 0, len(a.Groups)+2)
-	if a.Principal != "" {
-		who = append(who, a.Principal)
-	}
-	who = append(who, a.Groups...)
-	who = append(who, "*")
 	l := rk.LevelNone
-	for _, p := range who {
-		g, err := d.State.Access().Level(ctx, p, resource)
-		if err != nil {
-			return rk.LevelNone, fmt.Errorf("level of %s on %s: %w", p, resource, err)
+	if a.Principal != "" {
+		var err error
+		if l, err = d.State.Access().Level(ctx, a.Principal, a.Groups, resource); err != nil {
+			return rk.LevelNone, fmt.Errorf("level of %s on %s: %w", a.Principal, resource, err)
 		}
-		l = max(l, g)
 	}
-	return l, nil
+	all, err := d.State.Access().Level(ctx, "*", nil, resource)
+	if err != nil {
+		return rk.LevelNone, fmt.Errorf("level of * on %s: %w", resource, err)
+	}
+	return max(l, all), nil
 }

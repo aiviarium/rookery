@@ -177,3 +177,63 @@ func TestNoHostState(t *testing.T) {
 		}
 	}
 }
+
+// A database from before groups held members by principal keeps its
+// memberships, and the built-in team kind of space is gone.
+func TestGroupsMigrationKeepsMemberships(t *testing.T) {
+	ctx := context.Background()
+	url := pgtest.Empty(t)
+	pool := pgtest.Pool(t, url)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	// An empty database, migrated as far as the one before groups.
+	exec(`CREATE SCHEMA rookery;
+		CREATE TABLE rookery.schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`)
+	ms, err := migrations.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.Name == "groups" {
+			break
+		}
+		exec(m.SQL)
+		exec("INSERT INTO rookery.schema_migrations (version, name) VALUES ($1, $2)", m.Version, m.Name)
+	}
+	ada, bob, ops := [16]byte{1: 1}, [16]byte{1: 2}, [16]byte{1: 3}
+	exec("INSERT INTO rookery.users (id, principal, name) VALUES ($1, 'user:ada', 'ada'), ($2, 'user:bob', 'bob')", ada, bob)
+	exec("INSERT INTO rookery.groups (id, name, description, builtin) VALUES ($1, 'ops', '', false)", ops)
+	exec("INSERT INTO rookery.group_members (group_id, user_id) SELECT id, $1 FROM rookery.groups WHERE name = 'admins'", ada)
+	exec("INSERT INTO rookery.group_members (group_id, user_id) VALUES ($1, $2), ($1, $3)", ops, ada, bob)
+	teams := func() (n int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM rookery.space_kinds WHERE kind = 'team'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if teams() != 1 {
+		t.Fatal("the team kind is not there to be removed")
+	}
+	if n, err := store.Migrate(ctx, pool); err != nil || n < 1 {
+		t.Fatalf("migrating: %d %v", n, err)
+	}
+	if teams() != 0 {
+		t.Fatal("the team kind of space is still there")
+	}
+
+	s := open(t, url, newKey(t))
+	if _, direct, err := s.Groups().Get(ctx, "group:ops"); err != nil || len(direct) != 2 || direct[0].Principal != "user:ada" || direct[1].Principal != "user:bob" {
+		t.Fatalf("ops after the migration: %+v %v", direct, err)
+	}
+	if ok, err := s.Groups().IsAdmin(ctx, "user:ada", nil); err != nil || !ok {
+		t.Fatalf("an administrator after the migration: %v %v", ok, err)
+	}
+	if ok, _ := s.Groups().IsAdmin(ctx, "user:bob", nil); ok {
+		t.Fatal("bob became an administrator")
+	}
+}

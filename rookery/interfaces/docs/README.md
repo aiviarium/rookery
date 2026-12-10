@@ -36,4 +36,5 @@ The reference of every interface, generated from the definitions. See [../README
 | [rookery.blobs@1](rookery.blobs@1.md) | 1.0.0 | rookery.blobs on node rookery | Files kept by id and hash, sent and read as byte streams. |
 | [rookery.events@1](rookery.events@1.md) | 1.0.0 | rookery.events on node rookery | Events delivered at most once to whoever listens now. |
 | [rookery.notify@1](rookery.notify@1.md) | 1.0.0 | rookery.notify on node rookery | Notifications in a person's inbox, answers, preferences, and a stream of new ones. |
-| [rookery.users@1](rookery.users@1.md) | 1.0.0 | rookery.users on node rookery | The people who sign in, and the groups grants can name. |
+| [rookery.users@1](rookery.users@1.md) | 1.1.0 | rookery.users on node rookery | The people who sign in. |
+| [rookery.groups@1](rookery.groups@1.md) | 1.0.0 | rookery.groups on node rookery | The groups grants can name, each a set of people, guests, other groups and groups the identity provider holds: made, deleted and changed by administrators, nested up to 16 levels, and read as who is in a group and which groups hold a principal. |

@@ -15,8 +15,9 @@ everyone signed in. A plugin's id is at most 40 lower-case letters, digits and `
 </term>
 
 <term id="principal_set" aliases={["principal set"]}>
-The principals a call acts as: its acting principal, each group the hub forwards with the call,
-and `*` when the acting principal is a person or a node.
+The principals a call acts as: its acting principal, its groups, both the ones the hub forwards
+and Rookery's own that hold it, and `*` when the acting principal is a person or a node, as
+[groups](#storage.groups.principal_set_expanded) gives them.
 </term>
 
 <term id="level">
@@ -36,7 +37,8 @@ space whose grants it inherits.
 
 <term id="administrators">
 The callers whose [principal set](#storage.access.principal_set) holds the group `group:admin`,
-as the hub forwards it, and Rookery's own work.
+as the hub forwards it, or the built-in group [admins](#storage.groups.admins), and Rookery's own
+work.
 </term>
 
 <rule id="grant_replaces" refs="system.backend">
@@ -61,11 +63,6 @@ as the hub forwards it, and Rookery's own work.
 
 <rule id="administrators_manage" refs="system.backend">
 <must>give the [administrators](#storage.access.administrators) `manage` on every resource</must>
-</rule>
-
-<rule id="groups_from_caller" refs="system.backend">
-<must>take the groups of a [principal set](#storage.access.principal_set) from the call, and keep no membership of groups of its own</must>
-<rationale>The hub forwards each caller's groups, and an app's fine-grained grants use the forwarded principal and groups.</rationale>
 </rule>
 
 <rule id="one_owner" refs="system.backend">

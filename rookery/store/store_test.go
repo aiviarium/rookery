@@ -69,10 +69,10 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	if v, err := b.Secrets().Get(c, rk.SecretKey{Namespace: "rookery", Name: "ca"}); err != nil || string(v) != "secret-text-in-the-clear" {
 		t.Fatalf("secret: %q %v", v, err)
 	}
-	if l, _ := b.Access().Level(c, "user:ada", "host://ab"); l != rk.LevelUse {
+	if l, _ := b.Access().Level(c, "user:ada", nil, "host://ab"); l != rk.LevelUse {
 		t.Fatalf("access: %v", l)
 	}
-	if l, _ := b.Access().Level(c, "user:bob", "host://ab"); l != rk.LevelManage {
+	if l, _ := b.Access().Level(c, "user:bob", nil, "host://ab"); l != rk.LevelManage {
 		t.Fatalf("owner: %v", l)
 	}
 	if h, _ := b.Audit().Head(c); h != seq {

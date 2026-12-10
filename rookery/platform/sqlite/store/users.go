@@ -11,7 +11,6 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
-	"github.com/aiviarium/rookery/rookery/platform/internal/names"
 	"github.com/aiviarium/rookery/rookery/platform/internal/signal"
 	"github.com/aiviarium/rookery/rookery/platform/sqlite/dbtx"
 )
@@ -40,30 +39,9 @@ func scanUser(row scanner) (api.User, error) {
 	return u, nil
 }
 
-// withGroups fills a user's groups.
-func (x users) withGroups(ctx context.Context, u api.User) (api.User, error) {
-	rows, err := dbtx.On(ctx, x.s.w).QueryContext(ctx, "SELECT group_id FROM group_members WHERE user_id = ? ORDER BY group_id", idArg(u.ID))
-	if err != nil {
-		return u, err
-	}
-	defer rows.Close()
-	u.Groups = [][16]byte{}
-	for rows.Next() {
-		var g []byte
-		if err := rows.Scan(&g); err != nil {
-			return u, err
-		}
-		u.Groups = append(u.Groups, idOf(g))
-	}
-	return u, rows.Err()
-}
-
 func (x users) one(ctx context.Context, where string, arg any, what string) (api.User, error) {
 	u, err := scanUser(dbtx.On(ctx, x.s.w).QueryRowContext(ctx, "SELECT "+userCols+" FROM users WHERE "+where, arg))
-	if err != nil {
-		return u, notFound(err, what)
-	}
-	return x.withGroups(ctx, u)
+	return u, notFound(err, what)
 }
 
 func collectUsers(rows *sql.Rows, err error) ([]api.User, error) {
@@ -103,11 +81,15 @@ func (x users) Seen(ctx context.Context, principal string) (api.User, error) {
 				return err
 			}
 			if n, _ := t.RowsAffected(); n > 0 {
-				_, err := tx.ExecContext(ctx, `INSERT INTO group_members (group_id, user_id)
-					SELECT g.id, u.id FROM groups g, users u
-					WHERE g.name = 'admins' AND g.builtin AND u.principal = ?
+				t, err := tx.ExecContext(ctx, `INSERT INTO group_members (group_id, member)
+					SELECT g.id, ? FROM groups g WHERE g.name = 'admins' AND g.builtin
 					  AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id)`, principal)
-				return err
+				if err != nil {
+					return err
+				}
+				if n, _ := t.RowsAffected(); n > 0 {
+					dbtx.AfterCommit(ctx, func() { x.s.signal(signal.Access) })
+				}
 			}
 			return nil
 		})
@@ -346,179 +328,18 @@ func (x users) Search(ctx context.Context, text string, limit int) ([]api.User, 
 }
 
 func (x users) SetDisabled(ctx context.Context, id [16]byte, disabled bool) (api.User, error) {
-	err := dbtx.Begin(ctx, x.s.w, func(ctx context.Context, tx *sql.Tx) error {
-		var was, admin bool
-		err := tx.QueryRowContext(ctx, `SELECT u.disabled, EXISTS (SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id
-				WHERE m.user_id = u.id AND g.name = 'admins' AND g.builtin)
-			FROM users u WHERE u.id = ?`, idArg(id)).Scan(&was, &admin)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("person %s: %w", ids.Hex(id), api.ErrNotFound)
-		}
+	err := keepAdmins(ctx, groups(x), func(ctx context.Context, tx *sql.Tx) error {
+		t, err := tx.ExecContext(ctx, "UPDATE users SET disabled = ? WHERE id = ?", boolValue(disabled), idArg(id))
 		if err != nil {
 			return err
 		}
-		if disabled && !was && admin {
-			var enabled int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM group_members m JOIN groups g ON g.id = m.group_id
-				JOIN users u ON u.id = m.user_id WHERE g.name = 'admins' AND g.builtin AND NOT u.disabled`).Scan(&enabled); err != nil {
-				return err
-			}
-			if enabled <= 1 {
-				return fmt.Errorf("they are the last administrator: %w", api.ErrPrecondition)
-			}
+		if n, _ := t.RowsAffected(); n == 0 {
+			return fmt.Errorf("person %s: %w", ids.Hex(id), api.ErrNotFound)
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE users SET disabled = ? WHERE id = ?", boolValue(disabled), idArg(id))
-		return err
+		return nil
 	})
 	if err != nil {
 		return api.User{}, err
 	}
 	return x.Get(ctx, id)
-}
-
-func (x users) IsAdmin(ctx context.Context, principal string) (bool, error) {
-	var ok bool
-	err := dbtx.On(ctx, x.s.w).QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users u JOIN group_members m ON m.user_id = u.id
-		JOIN groups g ON g.id = m.group_id WHERE u.principal = ? AND NOT u.disabled AND g.name = 'admins' AND g.builtin)`, principal).Scan(&ok)
-	return ok, err
-}
-
-func (x users) PrincipalsOf(ctx context.Context, principal string) ([]string, error) {
-	rows, err := dbtx.On(ctx, x.s.w).QueryContext(ctx, `SELECT 'group:' || g.name FROM users u JOIN group_members m ON m.user_id = u.id
-		JOIN groups g ON g.id = m.group_id WHERE u.principal = ? AND NOT u.disabled`, principal)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var groups []string
-	for rows.Next() {
-		var g string
-		if err := rows.Scan(&g); err != nil {
-			return nil, err
-		}
-		groups = append(groups, g)
-	}
-	out := []string{principal}
-	if strings.HasPrefix(principal, "user:") || strings.HasPrefix(principal, "node:") {
-		out = append(out, "*")
-	}
-	out = append(out, groups...)
-	sort.Strings(out[1:])
-	return out, rows.Err()
-}
-
-const groupCols = `g.id, g.name, g.description, g.builtin, (SELECT count(*) FROM group_members m WHERE m.group_id = g.id)`
-
-func scanGroup(row scanner) (api.Group, error) {
-	var g api.Group
-	var id []byte
-	var n int64
-	err := row.Scan(&id, &g.Name, &g.Description, &g.Builtin, &n)
-	g.ID, g.Members, g.Principal = idOf(id), int(n), "group:"+g.Name
-	return g, err
-}
-
-func (x users) Groups(ctx context.Context) ([]api.Group, error) {
-	rows, err := dbtx.On(ctx, x.s.w).QueryContext(ctx, "SELECT "+groupCols+" FROM groups g ORDER BY g.name")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []api.Group{}
-	for rows.Next() {
-		g, err := scanGroup(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, g)
-	}
-	return out, rows.Err()
-}
-
-func (x users) CreateGroup(ctx context.Context, name, description string) (api.Group, error) {
-	if err := names.Group(name); err != nil {
-		return api.Group{}, err
-	}
-	id := ids.New()
-	if _, err := dbtx.On(ctx, x.s.w).ExecContext(ctx, `INSERT INTO groups (id, name, description, created_at) VALUES (?, ?, ?, ?)`,
-		idArg(id), name, description, now()); err != nil {
-		if IsUnique(err) {
-			return api.Group{}, fmt.Errorf("group %s: %w", name, api.ErrExists)
-		}
-		return api.Group{}, err
-	}
-	return scanGroup(dbtx.On(ctx, x.s.w).QueryRowContext(ctx, "SELECT "+groupCols+" FROM groups g WHERE g.id = ?", idArg(id)))
-}
-
-func (x users) DeleteGroup(ctx context.Context, id [16]byte) error {
-	return dbtx.Begin(ctx, x.s.w, func(ctx context.Context, tx *sql.Tx) error {
-		var name string
-		var builtin bool
-		err := tx.QueryRowContext(ctx, "SELECT name, builtin FROM groups WHERE id = ?", idArg(id)).Scan(&name, &builtin)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if builtin {
-			return fmt.Errorf("group %s is built in: %w", name, api.ErrPrecondition)
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM grants WHERE principal = ?", "group:"+name); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM groups WHERE id = ?", idArg(id))
-		if err == nil {
-			dbtx.AfterCommit(ctx, func() { x.s.signal(signal.Access) })
-		}
-		return err
-	})
-}
-
-func (x users) AddMember(ctx context.Context, group, user [16]byte) error {
-	_, err := dbtx.On(ctx, x.s.w).ExecContext(ctx, "INSERT INTO group_members (group_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING", idArg(group), idArg(user))
-	if IsForeignKey(err) {
-		return fmt.Errorf("the group or the person: %w", api.ErrNotFound)
-	}
-	if err == nil {
-		dbtx.AfterCommit(ctx, func() { x.s.signal(signal.Access) })
-	}
-	return err
-}
-
-func (x users) RemoveMember(ctx context.Context, group, user [16]byte) error {
-	return dbtx.Begin(ctx, x.s.w, func(ctx context.Context, tx *sql.Tx) error {
-		var admins, member bool
-		var count int
-		err := tx.QueryRowContext(ctx, `SELECT g.name = 'admins' AND g.builtin,
-				EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = ?),
-				(SELECT count(*) FROM group_members m WHERE m.group_id = g.id)
-			FROM groups g WHERE g.id = ?`, idArg(user), idArg(group)).Scan(&admins, &member, &count)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && !member {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if admins && count <= 1 {
-			return fmt.Errorf("they are the last administrator: %w", api.ErrPrecondition)
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM group_members WHERE group_id = ? AND user_id = ?", idArg(group), idArg(user))
-		if err == nil {
-			dbtx.AfterCommit(ctx, func() { x.s.signal(signal.Access) })
-		}
-		return err
-	})
-}
-
-func (x users) Members(ctx context.Context, group [16]byte) ([]api.User, error) {
-	var ok bool
-	if err := dbtx.On(ctx, x.s.w).QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM groups WHERE id = ?)", idArg(group)).Scan(&ok); err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, fmt.Errorf("group %s: %w", ids.Hex(group), api.ErrNotFound)
-	}
-	return collectUsers(dbtx.On(ctx, x.s.w).QueryContext(ctx, "SELECT "+userCols+` FROM users
-		WHERE EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = ? AND m.user_id = users.id) ORDER BY id`, idArg(group)))
 }

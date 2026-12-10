@@ -35,11 +35,21 @@ import (
 // app is its node, node:<id>, which owns its namespace.
 
 // testCaller reads the actor from the call's principal, as a hub passes
-// it on.
+// it on. Eve is of the identity provider's group eng, which the hub
+// forwards with her calls.
 func testCaller(_ context.Context, call *session.ServerCall) api.Actor {
 	pr, _ := call.Principal()
+	if pr == eve {
+		return api.Actor{Principal: pr, Groups: []string{eng}}
+	}
 	return api.Actor{Principal: pr}
 }
+
+const (
+	eve = "user:eve@" + testIssuer
+	fay = "user:fay@" + testIssuer
+	eng = "group:eng@" + testIssuer
+)
 
 // notesDeclared are the settings the app notes declares.
 func notesDeclared() []settings.Declaration {
@@ -323,6 +333,47 @@ func TestClientValuesFacet(t *testing.T) {
 	}
 	wantCode(t, "mo resetting the shared one", reset(mo, "space", sp), status.PermissionDenied)
 	wantCode(t, "a global value", set(ada, "global", nil, "all"), status.InvalidArgument)
+}
+
+// A call's access is its principal set's: a grant to a group the identity
+// provider holds reaches the callers the hub forwards it for, as does a
+// grant to a group of Rookery's that holds it, and no one else.
+func TestForwardedGroupAccess(t *testing.T) {
+	e, _ := newFacEnv(t)
+	st := e.ty("rookery.settings")
+	space := [16]byte{9}
+	where := st.MustStruct("SettingKey", map[string]any{"namespace": "rookery", "key": "client.atlas.home", "space": value.UUID(space)})
+	reads := func(as string) bool {
+		_, err := e.call(as, "rookery.settings", "Settings.get", where)
+		return err == nil
+	}
+	grant := func(principal string) {
+		t.Helper()
+		if _, err := e.p.Access().Grant(e.ctx, api.ResourceGrant{Resource: facets.SpaceURI(space), Principal: principal, Level: api.LevelView, CreatedBy: ada}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reads(eve) || reads(fay) {
+		t.Fatal("a space is read before any grant")
+	}
+	grant(eng)
+	if !reads(eve) || reads(fay) {
+		t.Fatalf("a grant to the provider's group: eve %v, fay %v", reads(eve), reads(fay))
+	}
+	if err := e.p.Access().Revoke(e.ctx, facets.SpaceURI(space), eng); err != nil {
+		t.Fatal(err)
+	}
+	crew, err := e.p.Groups().Create(e.ctx, "crew", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.p.Groups().AddMember(e.ctx, crew.Principal, eng); err != nil {
+		t.Fatal(err)
+	}
+	grant(crew.Principal)
+	if !reads(eve) || reads(fay) {
+		t.Fatalf("a grant to a group of Rookery's that holds it: eve %v, fay %v", reads(eve), reads(fay))
+	}
 }
 
 func TestBlobsFacet(t *testing.T) {

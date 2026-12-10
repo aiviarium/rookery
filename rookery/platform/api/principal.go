@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/url"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/names"
@@ -69,4 +71,29 @@ func NodeApp(principal string) (app string, ok bool) {
 func IsNodeOf(principal, app string) bool {
 	owner, ok := NodeApp(principal)
 	return ok && owner == app
+}
+
+// IsForwardedGroup reports whether p is a group the identity provider
+// holds, which the hub forwards with a call: group:<name>@<issuer>.
+func IsForwardedGroup(p string) bool {
+	_, ok := names.IssuerOf(p)
+	return ok && strings.HasPrefix(p, "group:")
+}
+
+// ForwardedGroups are those of groups that the identity provider holds. A
+// call's other groups are no group of its issuer's, and mean nothing.
+func ForwardedGroups(groups []string) []string {
+	return slices.DeleteFunc(slices.Clone(groups), func(g string) bool { return !IsForwardedGroup(g) })
+}
+
+// PrincipalSet is a call's principal set: the principal, then each of
+// found (the groups that hold it, and the forwarded groups) and * for a
+// person or a node, sorted and each once.
+func PrincipalSet(principal string, found []string) []string {
+	rest := slices.DeleteFunc(slices.Clone(found), func(p string) bool { return p == principal })
+	if strings.HasPrefix(principal, "user:") || strings.HasPrefix(principal, "node:") {
+		rest = append(rest, "*")
+	}
+	sort.Strings(rest)
+	return append([]string{principal}, slices.Compact(rest)...)
 }

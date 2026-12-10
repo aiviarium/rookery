@@ -79,7 +79,7 @@ type Deps struct {
 }
 
 // Names of the facilities' facets Build always makes, in its order.
-var Names = []string{"rookery.directory", "rookery.events", "rookery.notify", "rookery.storage", "rookery.users"}
+var Names = []string{"rookery.directory", "rookery.events", "rookery.groups", "rookery.notify", "rookery.storage", "rookery.users"}
 
 // builders make every facet, by name. The facilities' are always made; a
 // part's builder returns nil, nil when its part is not in Deps.
@@ -94,6 +94,7 @@ var builders = []struct {
 	{"rookery.documents", buildDocuments},
 	{"rookery.entities", buildEntities},
 	{"rookery.events", buildEvents},
+	{"rookery.groups", buildGroups},
 	{"rookery.messages", buildMessages},
 	{"rookery.notify", buildNotify},
 	{"rookery.settings", buildSettings},
@@ -199,7 +200,7 @@ func (b base) who(ctx context.Context, call *session.ServerCall) (caller, error)
 			return caller{Actor: a, admin: true}, nil
 		}
 	}
-	admin, err := api.IsAdmin(ctx, b.d.Platform.Users(), a)
+	admin, err := api.IsAdmin(ctx, b.d.Platform.Groups(), a)
 	return caller{Actor: a, admin: admin}, err
 }
 
@@ -246,7 +247,7 @@ func (b base) level(ctx context.Context, c caller, resource string) (api.Level, 
 	if c.admin {
 		return api.LevelManage, nil
 	}
-	return b.d.Platform.Access().Level(ctx, c.Principal, resource)
+	return b.d.Platform.Access().Level(ctx, c.Principal, c.Groups, resource)
 }
 
 // need refuses a caller without a level on a resource.
@@ -361,14 +362,6 @@ func uuidIn(v any) ([16]byte, bool) {
 		return x, true
 	}
 	return [16]byte{}, false
-}
-
-func uuidsOut(ids [][16]byte) []any {
-	out := make([]any, len(ids))
-	for i, id := range ids {
-		out[i] = value.UUID(id)
-	}
-	return out
 }
 
 func strings_(l []any) []string {

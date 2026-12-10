@@ -980,7 +980,7 @@ func TestMessagesInboxFanout(t *testing.T) {
 			}
 			var okSpaces [][16]byte
 			for _, sp := range all {
-				l, err := e.st.Access().Level(ctx, who, messages.SpaceURI(sp))
+				l, err := e.st.Access().Level(ctx, who, nil, messages.SpaceURI(sp))
 				if err != nil {
 					return nil, err
 				}
@@ -992,7 +992,7 @@ func TestMessagesInboxFanout(t *testing.T) {
 		}
 		spaceLevel := func(ctx context.Context, sp [16]byte) (api.Level, error) {
 			spaceCalls.Add(1)
-			return e.st.Access().Level(ctx, who, messages.SpaceURI(sp))
+			return e.st.Access().Level(ctx, who, nil, messages.SpaceURI(sp))
 		}
 		first := true
 		wg.Add(1)

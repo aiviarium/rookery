@@ -33,7 +33,9 @@ func RunFacilities(t *testing.T, backing FacilitiesBacking) {
 	t.Run("Access", func(t *testing.T) { t.Parallel(); access(t, backing(t)()) })
 	t.Run("Audit", func(t *testing.T) { t.Parallel(); audit(t, backing(t)()) })
 	t.Run("Users", func(t *testing.T) { t.Parallel(); users(t, backing(t)()) })
+	t.Run("Groups", func(t *testing.T) { t.Parallel(); groups(t, backing(t)()) })
 	t.Run("rules", func(t *testing.T) { t.Parallel(); runFacilityRules(t, backing(t)()) })
+	t.Run("group rules", func(t *testing.T) { t.Parallel(); runGroupRules(t, backing) })
 }
 
 func is(t *testing.T, err, want error, what string) {
@@ -607,9 +609,9 @@ func access(t *testing.T, f api.Facilities) {
 	must(t, err)
 	ada, err := u.Seen(c, "user:ada")
 	must(t, err)
-	ops, err := u.CreateGroup(c, "ops", "")
+	_, err = f.Groups().Create(c, "ops", "")
 	must(t, err)
-	must(t, u.AddMember(c, ops.ID, ada.ID))
+	must(t, f.Groups().AddMember(c, "group:ops", ada.Principal))
 	_, err = a.Grant(c, api.ResourceGrant{Resource: "host", Principal: "user:ada", Level: api.LevelUse})
 	is(t, err, api.ErrInvalid, "a bad resource")
 	_, err = a.Grant(c, api.ResourceGrant{Resource: "host://h1", Principal: "ada", Level: api.LevelUse})
@@ -626,7 +628,7 @@ func access(t *testing.T, f api.Facilities) {
 	must(t, a.SetParent(c, "host://h1", "space://s"))
 	is(t, a.SetParent(c, "space://s", "host://h1"), api.ErrInvalid, "a cycle")
 	level := func(p, r string) api.Level {
-		l, err := a.Level(c, p, r)
+		l, err := a.Level(c, p, nil, r)
 		must(t, err)
 		return l
 	}
@@ -639,7 +641,7 @@ func access(t *testing.T, f api.Facilities) {
 	if level("user:bob", "host://h2") != api.LevelManage {
 		t.Fatal("the owner manages")
 	}
-	got, err := a.Filter(c, "user:ada", []string{"host://h2", "host://h1", "space://s"}, api.LevelUse)
+	got, err := a.Filter(c, "user:ada", nil, []string{"host://h2", "host://h1", "space://s"}, api.LevelUse)
 	must(t, err)
 	if fmt.Sprint(got) != "[host://h1 space://s]" {
 		t.Fatalf("filter: %v", got)
@@ -679,7 +681,7 @@ func access(t *testing.T, f api.Facilities) {
 	must(t, a.Revoke(c, "host://h1", "*"))
 	is(t, a.Revoke(c, "host://h1", "*"), api.ErrNotFound, "revoking twice")
 	// Deleting a group takes its grants away.
-	must(t, u.DeleteGroup(c, ops.ID))
+	must(t, f.Groups().Delete(c, "group:ops"))
 	if level("user:ada", "host://h1") != api.LevelNone {
 		t.Fatal("a deleted group's grant stays")
 	}
@@ -743,20 +745,20 @@ func audit(t *testing.T, f api.Facilities) {
 
 func users(t *testing.T, f api.Facilities) {
 	c := ctx(t)
-	u := f.Users()
+	u, g := f.Users(), f.Groups()
 	_, err := u.Seen(c, "node:x")
 	is(t, err, api.ErrInvalid, "a node is not a person")
 	first, err := u.Seen(c, "user:first")
 	must(t, err)
-	if first.Name != "first" || first.LastSeenAt == nil || len(first.Groups) != 1 {
+	if first.Name != "first" || first.LastSeenAt == nil {
 		t.Fatalf("the first person: %+v", first)
 	}
-	if ok, _ := u.IsAdmin(c, "user:first"); !ok {
+	if ok, _ := g.IsAdmin(c, "user:first", nil); !ok {
 		t.Fatal("the first person is not an administrator")
 	}
 	second, err := u.Seen(c, "user:second")
 	must(t, err)
-	if ok, _ := u.IsAdmin(c, "user:second"); ok || len(second.Groups) != 0 {
+	if ok, _ := g.IsAdmin(c, "user:second", nil); ok {
 		t.Fatal("the second person is an administrator")
 	}
 	again, err := u.Seen(c, "user:first")
@@ -783,7 +785,7 @@ func users(t *testing.T, f api.Facilities) {
 	}
 	invited, err := u.Record(c, "user:invited", api.Profile{Name: "Invited", Email: "inv@example.com"})
 	must(t, err)
-	if invited.LastSeenAt != nil || len(invited.Groups) != 0 {
+	if invited.LastSeenAt != nil {
 		t.Fatalf("invited: %+v", invited)
 	}
 	if seen, _ := u.Seen(c, "user:invited"); seen.ID != invited.ID || seen.Name != "Invited" || seen.LastSeenAt == nil {
@@ -794,42 +796,15 @@ func users(t *testing.T, f api.Facilities) {
 	if r, _ := u.Search(c, "SEC", 0); len(r) != 1 || r[0].ID != second.ID {
 		t.Fatalf("search: %+v", r)
 	}
-	gs, err := u.Groups(c)
-	must(t, err)
-	if len(gs) != 1 || gs[0].Name != api.AdminsGroup || !gs[0].Builtin || gs[0].Members != 1 || gs[0].Principal != "group:admins" {
-		t.Fatalf("groups: %+v", gs)
-	}
-	admins := gs[0].ID
-	is(t, u.DeleteGroup(c, admins), api.ErrPrecondition, "deleting admins")
-	is(t, u.RemoveMember(c, admins, first.ID), api.ErrPrecondition, "removing the last administrator")
 	_, err = u.SetDisabled(c, first.ID, true)
 	is(t, err, api.ErrPrecondition, "disabling the last administrator")
-	_, err = u.CreateGroup(c, "Bad Name", "")
-	is(t, err, api.ErrInvalid, "a bad group name")
-	ops, err := u.CreateGroup(c, "ops", "operators")
-	must(t, err)
-	_, err = u.CreateGroup(c, "ops", "")
-	is(t, err, api.ErrExists, "a second ops")
-	must(t, u.AddMember(c, ops.ID, second.ID))
-	must(t, u.AddMember(c, ops.ID, second.ID))
-	is(t, u.AddMember(c, ops.ID, [16]byte{9}), api.ErrNotFound, "a missing member")
-	ps, err := u.PrincipalsOf(c, "user:second")
-	must(t, err)
-	if fmt.Sprint(ps) != "[user:second * group:ops]" {
-		t.Fatalf("principals: %v", ps)
-	}
-	ms, err := u.Members(c, ops.ID)
-	must(t, err)
-	if len(ms) != 1 || ms[0].ID != second.ID {
-		t.Fatalf("members: %+v", ms)
-	}
-	must(t, u.AddMember(c, admins, second.ID))
+	must(t, g.AddMember(c, "group:admins", "user:second"))
 	d, err := u.SetDisabled(c, first.ID, true)
 	must(t, err)
 	if !d.Disabled {
 		t.Fatal("not disabled")
 	}
-	if ok, _ := u.IsAdmin(c, "user:first"); ok {
+	if ok, _ := g.IsAdmin(c, "user:first", nil); ok {
 		t.Fatal("a disabled administrator is an administrator")
 	}
 	page, err := u.List(c, api.UserQuery{})
@@ -841,8 +816,6 @@ func users(t *testing.T, f api.Facilities) {
 	if len(page.Users) != 1 || page.Next == "" {
 		t.Fatalf("page: %+v", page)
 	}
-	must(t, u.RemoveMember(c, ops.ID, second.ID))
-	must(t, u.DeleteGroup(c, ops.ID))
 	// Someone recorded before they sign in keeps their record: asking
 	// again changes nothing, and their first sign-in finds it.
 	_, err = u.Ensure(c, "group:ops", api.Profile{})
@@ -858,4 +831,57 @@ func users(t *testing.T, f api.Facilities) {
 	if seen, err := u.Seen(c, "user:pat@idp.example"); err != nil || seen.ID != pat.ID {
 		t.Fatalf("first sign-in: %+v %v", seen, err)
 	}
+}
+
+func groups(t *testing.T, f api.Facilities) {
+	c := ctx(t)
+	u, g := f.Users(), f.Groups()
+	first, err := u.Seen(c, "user:first")
+	must(t, err)
+	second, err := u.Seen(c, "user:second")
+	must(t, err)
+	gs, err := g.List(c)
+	must(t, err)
+	if len(gs) != 1 || gs[0].Name != api.AdminsGroup || !gs[0].Builtin || gs[0].Members != 1 || gs[0].Principal != "group:admins" {
+		t.Fatalf("groups: %+v", gs)
+	}
+	if of, err := g.Of(c, "user:first"); err != nil || len(of) != 1 || of[0].Name != api.AdminsGroup {
+		t.Fatalf("the first person's groups: %+v %v", of, err)
+	}
+	is(t, g.Delete(c, "group:admins"), api.ErrPrecondition, "deleting admins")
+	is(t, g.RemoveMember(c, "group:admins", first.Principal), api.ErrPrecondition, "removing the last administrator")
+	_, err = g.Create(c, "Bad Name", "")
+	is(t, err, api.ErrInvalid, "a bad group name")
+	ops, err := g.Create(c, "ops", "operators")
+	must(t, err)
+	if ops.Principal != "group:ops" || ops.Description != "operators" || ops.Builtin || ops.Members != 0 {
+		t.Fatalf("created: %+v", ops)
+	}
+	_, err = g.Create(c, "ops", "")
+	is(t, err, api.ErrExists, "a second ops")
+	must(t, g.AddMember(c, ops.Principal, second.Principal))
+	must(t, g.AddMember(c, ops.Principal, second.Principal))
+	is(t, g.AddMember(c, ops.Principal, "user:nobody"), api.ErrNotFound, "a person with no record")
+	is(t, g.AddMember(c, ops.Principal, "group:nope"), api.ErrNotFound, "a group that is not there")
+	is(t, g.AddMember(c, "group:nope", second.Principal), api.ErrNotFound, "a missing group")
+	ps, err := g.PrincipalsOf(c, "user:second", nil)
+	must(t, err)
+	if fmt.Sprint(ps) != "[user:second * group:ops]" {
+		t.Fatalf("principals: %v", ps)
+	}
+	got, direct, err := g.Get(c, ops.Principal)
+	must(t, err)
+	if got.Members != 1 || len(direct) != 1 || direct[0].Principal != second.Principal || direct[0].Name != "second" || direct[0].Via != ops.Principal {
+		t.Fatalf("group: %+v, members: %+v", got, direct)
+	}
+	_, _, err = g.Get(c, "group:nope")
+	is(t, err, api.ErrNotFound, "a missing group")
+	_, err = g.Members(c, "group:nope")
+	is(t, err, api.ErrNotFound, "the members of a missing group")
+	must(t, g.RemoveMember(c, ops.Principal, second.Principal))
+	must(t, g.RemoveMember(c, ops.Principal, second.Principal))
+	must(t, g.Delete(c, ops.Principal))
+	must(t, g.Delete(c, ops.Principal))
+	_, _, err = g.Get(c, ops.Principal)
+	is(t, err, api.ErrNotFound, "a deleted group")
 }

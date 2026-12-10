@@ -157,8 +157,8 @@ func TestImplementsInterfaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defs := map[string]*interfaces.Def{"rookery.directory": interfaces.Directory, "rookery.events": interfaces.Events, "rookery.notify": interfaces.Notify,
-		"rookery.storage": interfaces.Storage, "rookery.users": interfaces.Users}
+	defs := map[string]*interfaces.Def{"rookery.directory": interfaces.Directory, "rookery.events": interfaces.Events, "rookery.groups": interfaces.Groups,
+		"rookery.notify": interfaces.Notify, "rookery.storage": interfaces.Storage, "rookery.users": interfaces.Users}
 	if len(fs) != len(defs) || len(fs) != len(facets.Names) {
 		t.Fatalf("%d facets", len(fs))
 	}
@@ -274,19 +274,21 @@ func TestNotifyStorageAudit(t *testing.T) {
 func TestUsersAndAccess(t *testing.T) {
 	e := newEnv(t)
 	e.seen()
-	ut := e.ty("rookery.users")
-	_, err := e.call(mo, "rookery.users", "Groups.createGroup", ut.MustStruct("CreateGroup", map[string]any{"name": "ops"}))
+	ut, gt := e.ty("rookery.users"), e.ty("rookery.groups")
+	_, err := e.call(mo, "rookery.groups", "Groups.create", gt.MustStruct("CreateGroup", map[string]any{"name": "ops"}))
 	wantCode(t, "a person making a group", err, status.PermissionDenied)
-	g := e.fields("rookery.users", "Group", e.must(ada, "rookery.users", "Groups.createGroup", ut.MustStruct("CreateGroup", map[string]any{"name": "ops"})))
+	g := e.fields("rookery.groups", "Group", e.must(ada, "rookery.groups", "Groups.create", gt.MustStruct("CreateGroup", map[string]any{"name": "ops"})))
 	me := e.fields("rookery.users", "Me", e.must(mo, "rookery.users", "Users.me", nil))
 	moID := e.fields("rookery.users", "User", me["user"])["id"]
-	e.must(ada, "rookery.users", "Groups.addMember", ut.MustStruct("Membership", map[string]any{"group": g["id"], "user": moID}))
+	_, err = e.call(mo, "rookery.groups", "Groups.addMember", gt.MustStruct("Membership", map[string]any{"group": g["principal"], "member": mo}))
+	wantCode(t, "a person adding a member", err, status.PermissionDenied)
+	e.must(ada, "rookery.groups", "Groups.addMember", gt.MustStruct("Membership", map[string]any{"group": g["principal"], "member": mo}))
 
 	// A group's grant reaches its members.
 	if _, err := e.p.Access().Grant(e.ctx, api.ResourceGrant{Resource: "host://0a", Principal: "group:ops", Level: api.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := e.p.Access().Level(e.ctx, mo, "host://0a"); err != nil || l != api.LevelUse {
+	if l, err := e.p.Access().Level(e.ctx, mo, nil, "host://0a"); err != nil || l != api.LevelUse {
 		t.Fatalf("mo's level through group:ops: %v %v", l, err)
 	}
 
@@ -299,6 +301,6 @@ func TestUsersAndAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := len(ap.Entries); n != 3 {
-		t.Fatalf("%d entries of the users facet, want 3 (group, member, disable)", n)
+		t.Fatalf("%d entries of the users and groups facets, want 3 (group, member, disable)", n)
 	}
 }

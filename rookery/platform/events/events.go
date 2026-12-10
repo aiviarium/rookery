@@ -94,7 +94,7 @@ func (b *Bus) reaches(ctx context.Context, a api.Audience, who api.Actor) bool {
 		if b.Access == nil {
 			return false
 		}
-		l, err := b.Access().Level(ctx, who.Principal, a.Space)
+		l, err := b.Access().Level(ctx, who.Principal, who.Groups, a.Space)
 		return err == nil && l >= api.LevelView
 	}
 	return true

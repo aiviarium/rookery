@@ -26,7 +26,7 @@ Where a read happens: who asks, which space they are in, if any, and which host,
 
 <rule id="locks" refs="system.server">
 <must>let any layer up to and including `space` lock its value, end the chain at the outermost lock, and refuse writes to the layers after it</must>
-<then>a server lock beats a project lock, and a team enforces its rules over a person's preference</then>
+<then>a server lock beats a project lock, and a space enforces its rules over a person's preference</then>
 </rule>
 
 <rule id="merge_modes" refs="system.server">

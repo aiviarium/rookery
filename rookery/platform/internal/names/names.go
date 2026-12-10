@@ -27,3 +27,44 @@ func Group(name string) error {
 	}
 	return nil
 }
+
+// Kind is what a principal is as a member of a group.
+type Kind int
+
+// The kinds of member a group holds.
+const (
+	// Person is user:<sub>.
+	Person Kind = iota + 1
+	// Guest is peer:<hub>/user:<sub>.
+	Guest
+	// Rookery is group:<name>, a group Rookery keeps.
+	Rookery
+	// Forwarded is group:<name>@<issuer>, a group the identity provider
+	// holds and the hub forwards with a call.
+	Forwarded
+)
+
+// Member tells what principal p is as a member of a group, or refuses it
+// as invalid when it is none of the four kinds.
+func Member(p string) (Kind, error) {
+	if _, _, ok := api.GuestOf(p); ok {
+		return Guest, nil
+	}
+	switch kind, id, _ := strings.Cut(p, ":"); kind {
+	case "user":
+		if id != "" {
+			return Person, nil
+		}
+	case "group":
+		if api.IsForwardedGroup(p) {
+			return Forwarded, nil
+		}
+		if Group(id) == nil {
+			return Rookery, nil
+		}
+	}
+	return 0, fmt.Errorf("%q is not a member a group holds: user:<sub>, peer:<hub>/user:<sub>, group:<name> or group:<name>@<issuer>: %w", p, api.ErrInvalid)
+}
+
+// GroupName is the name of a group Rookery keeps, from its principal.
+func GroupName(principal string) string { return strings.TrimPrefix(principal, "group:") }

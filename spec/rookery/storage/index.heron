@@ -1,6 +1,7 @@
 include(
   "./backend.heron.md",
   "./access.heron.md",
+  "./groups.heron.md",
   "./collections/",
   "./entities.heron.md",
   "./jobs.heron.md",
@@ -29,7 +30,8 @@ collections: feature(collections.queryable_rows) {}
 @display("Other facilities")
 other_facilities: nongoal {{
   Leases, a store of revisioned values by key, a namespace's secrets, an audit record,
-  notifications and people. None of them is a primitive, and this contract doesn't cover them.
+  notifications and people's records. None of them is a primitive, and this contract doesn't
+  cover them.
 }}
 
 @display("Removed facilities")

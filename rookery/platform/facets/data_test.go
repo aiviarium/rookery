@@ -162,8 +162,8 @@ func TestDataFacet(t *testing.T) {
 		t.Fatalf("mo's spaces %v", l)
 	}
 	kinds := e.must(mo, "rookery.spaces", "Spaces.kinds", nil).([]any)
-	// The board app's board, then the platform's own project and team.
-	if len(kinds) != 3 || e.fields("rookery.spaces", "SpaceKind", kinds[0])["kind"] != "board" ||
+	// The board app's board, then the platform's own project.
+	if len(kinds) != 2 || e.fields("rookery.spaces", "SpaceKind", kinds[0])["kind"] != "board" ||
 		e.fields("rookery.spaces", "SpaceKind", kinds[1])["kind"] != "project" {
 		t.Fatalf("kinds %v", kinds)
 	}

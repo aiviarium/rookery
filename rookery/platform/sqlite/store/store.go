@@ -225,6 +225,7 @@ func (s *Store) Secrets() api.Secrets { return secrets{s} }
 func (s *Store) Access() api.Access   { return access{s} }
 func (s *Store) Audit() api.Audit     { return audit{s} }
 func (s *Store) Users() api.Users     { return users{s} }
+func (s *Store) Groups() api.Groups   { return groups{s} }
 
 // now is the current time in Unix microseconds, the database's unit.
 func now() int64 { return time.Now().UTC().UnixMicro() }

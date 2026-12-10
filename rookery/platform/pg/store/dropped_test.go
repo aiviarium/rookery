@@ -33,8 +33,12 @@ func TestMigrationDropsIssuesAndSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec("CREATE SCHEMA rookery")
-	last := ms[len(ms)-1]
-	for _, m := range ms[:len(ms)-1] {
+	var dropping migrations.Migration
+	for _, m := range ms {
+		if m.Name == "drop_issues_sources" {
+			dropping = m
+			break
+		}
 		exec(m.SQL)
 	}
 	// The database as it was: a repository, one collection of the issues
@@ -65,7 +69,7 @@ func TestMigrationDropsIssuesAndSources(t *testing.T) {
 		exec(q)
 	}
 
-	exec(last.SQL)
+	exec(dropping.SQL)
 
 	if n := count(`SELECT (SELECT count(*) FROM pg_namespace WHERE nspname = 'p_issues') + count(*) FROM pg_tables WHERE schemaname = 'rookery'
 		AND (tablename LIKE 'issue%' OR tablename LIKE 'source_%' OR tablename LIKE 'change_re%' OR tablename IN ('repositories', 'change_comments', 'space_sources'))`); n != 0 {

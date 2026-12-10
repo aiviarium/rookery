@@ -69,12 +69,13 @@ func (d *Data) resolve(ctx context.Context, a api.Actor, ns string) (who, error)
 		// A guest from another hub reaches what grants to its
 		// principal give, and is never an administrator.
 		if _, _, ok := api.GuestOf(a.Principal); ok {
-			w.principal = a.Principal
+			// The peer hub's groups mean nothing here.
+			w.principal, w.Groups = a.Principal, nil
 			return w, nil
 		}
 		return w, fmt.Errorf("the call names no principal: %w", api.ErrDenied)
 	}
-	admin, err := api.IsAdmin(ctx, d.o.Platform.Users(), a)
+	admin, err := api.IsAdmin(ctx, d.o.Platform.Groups(), a)
 	if err != nil {
 		return w, err
 	}
@@ -106,7 +107,7 @@ func (d *Data) spacesAt(ctx context.Context, w who, ids [][16]byte, l api.Level)
 		uris[i] = SpaceURI(id)
 		byURI[uris[i]] = id
 	}
-	ok, err := d.o.Platform.Access().Filter(ctx, w.principal, uris, l)
+	ok, err := d.o.Platform.Access().Filter(ctx, w.principal, w.Groups, uris, l)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +123,7 @@ func (d *Data) levelOn(ctx context.Context, w who, resource string) (api.Level, 
 	if w.all {
 		return api.LevelManage, nil
 	}
-	return d.o.Platform.Access().Level(ctx, w.principal, resource)
+	return d.o.Platform.Access().Level(ctx, w.principal, w.Groups, resource)
 }
 
 // checkCollection refuses a caller a collection is not for.
@@ -207,7 +208,7 @@ func (d *Data) scopeSQL(ctx context.Context, c *Collection, w who, spaces [][16]
 	if lv >= l {
 		return "TRUE", nil
 	}
-	ps, err := d.o.Platform.Users().PrincipalsOf(ctx, w.principal)
+	ps, err := d.o.Platform.Groups().PrincipalsOf(ctx, w.principal, w.Groups)
 	if err != nil {
 		return "", err
 	}

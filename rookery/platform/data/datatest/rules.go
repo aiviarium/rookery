@@ -36,7 +36,7 @@ func writeRules(t *testing.T, backing Backing) {
 		e := setup(t, backing(t))
 		docs := data.Ref{Namespace: "tasks", Name: "docs"}
 		doc := must[data.Row](t)(e.d.Insert(e.ctx, e.ann, data.Insert{Collection: docs, Values: api.Values{"title": "handbook"}}, ""))
-		if lv := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:ann", rowURI("tasks", "docs", doc.ID))); lv != api.LevelManage {
+		if lv := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:ann", nil, rowURI("tasks", "docs", doc.ID))); lv != api.LevelManage {
 			t.Fatalf("the writer of a global row is not its owner: %v", lv)
 		}
 	})
@@ -188,7 +188,7 @@ func writeRules(t *testing.T, backing Backing) {
 			t.Fatal(err)
 		}
 		must[data.Row](t)(e.d.Delete(e.ctx, e.ann, data.Delete{Collection: docs, ID: r.ID, Purge: true}))
-		if l := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:bob", uri)); l != api.LevelNone {
+		if l := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:bob", nil, uri)); l != api.LevelNone {
 			t.Fatalf("a purged row kept its grant: %v", l)
 		}
 	})
@@ -265,7 +265,7 @@ func writeRules(t *testing.T, backing Backing) {
 	t.Run("storage.collections.writes.row_resource", func(t *testing.T) {
 		e := setup(t, backing(t))
 		r := e.insert(t, e.ann, api.Values{"title": "a"})
-		if l := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:ann", spaceURI(e.space))); l != api.LevelManage {
+		if l := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:ann", nil, spaceURI(e.space))); l != api.LevelManage {
 			t.Fatalf("ann's level on her space: %v", l)
 		}
 		notes := data.Ref{Namespace: "tasks", Name: "notes"}
@@ -275,7 +275,7 @@ func writeRules(t *testing.T, backing Backing) {
 		}
 		docs := data.Ref{Namespace: "tasks", Name: "docs"}
 		doc := must[data.Row](t)(e.d.Insert(e.ctx, e.ann, data.Insert{Collection: docs, Values: api.Values{"title": "x"}}, ""))
-		if l := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:ann", rowURI("tasks", "docs", doc.ID))); l != api.LevelManage {
+		if l := must[api.Level](t)(e.st.Access().Level(e.ctx, "user:ann", nil, rowURI("tasks", "docs", doc.ID))); l != api.LevelManage {
 			t.Fatalf("the global row's owner: %v", l)
 		}
 		_ = r
@@ -401,6 +401,74 @@ func writeRules(t *testing.T, backing Backing) {
 	})
 }
 
+// readableThroughSet checks that a caller reads what any principal of its set
+// is granted: a group the hub forwards with the call, and a group of
+// Rookery's that holds it, however deep, for the rows of a space and for a
+// global row alike.
+func readableThroughSet(t *testing.T, e *env) {
+	t.Helper()
+	const idp, eng = "login.example.test", "group:eng@login.example.test"
+	zed := api.Actor{Principal: "user:zed@" + idp, Groups: []string{eng}}
+	notForwarded := api.Actor{Principal: zed.Principal}
+	otherGroup := api.Actor{Principal: zed.Principal, Groups: []string{"group:ops@" + idp}}
+	docs := data.Ref{Namespace: "tasks", Name: "docs"}
+	doc := must[data.Row](t)(e.d.Insert(e.ctx, e.ann, data.Insert{Collection: docs, Values: api.Values{"title": "a"}}, ""))
+	e.insert(t, e.ann, api.Values{"title": "a"})
+	// Once an administrator narrows the container, record grants count.
+	if err := e.st.Access().Revoke(e.ctx, data.AppURI("tasks"), "*"); err != nil {
+		t.Fatal(err)
+	}
+	crew, err := e.st.Groups().Create(e.ctx, "crew", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, err := e.st.Groups().Create(e.ctx, "outer", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range [][2]string{{crew.Principal, eng}, {outer.Principal, crew.Principal}} {
+		if err := e.st.Groups().AddMember(e.ctx, m[0], m[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := func(a api.Actor, ref data.Ref) bool {
+		p, err := e.d.Find(e.ctx, a, data.Query{Collection: ref})
+		if errors.Is(err, api.ErrDenied) {
+			return false
+		}
+		return len(must[data.Page](t)(p, err).Rows) > 0
+	}
+	for _, x := range []struct {
+		what     string
+		ref      data.Ref
+		resource string
+	}{
+		{"the rows of a space", e.tasksRef, spaceURI(e.space)},
+		{"a global row", docs, rowURI("tasks", "docs", doc.ID)},
+	} {
+		if reads(zed, x.ref) {
+			t.Fatalf("%s: read before any grant", x.what)
+		}
+		for _, grantee := range []string{eng, crew.Principal, outer.Principal} {
+			if _, err := e.st.Access().Grant(e.ctx, api.ResourceGrant{Resource: x.resource, Principal: grantee, Level: api.LevelView}); err != nil {
+				t.Fatal(err)
+			}
+			if !reads(zed, x.ref) {
+				t.Fatalf("%s: not read through a grant to %s", x.what, grantee)
+			}
+			if reads(notForwarded, x.ref) || reads(otherGroup, x.ref) {
+				t.Fatalf("%s: read through a grant to %s without the group forwarded", x.what, grantee)
+			}
+			if err := e.st.Access().Revoke(e.ctx, x.resource, grantee); err != nil {
+				t.Fatal(err)
+			}
+			if reads(zed, x.ref) {
+				t.Fatalf("%s: read after the grant to %s was revoked", x.what, grantee)
+			}
+		}
+	}
+}
+
 func readRules(t *testing.T, backing Backing) {
 	t.Run("storage.collections.reads.readable_rows", func(t *testing.T) {
 		e := setup(t, backing(t))
@@ -408,6 +476,7 @@ func readRules(t *testing.T, backing Backing) {
 		if p := must[data.Page](t)(e.d.Find(e.ctx, e.bob, data.Query{Collection: e.tasksRef})); len(p.Rows) != 0 {
 			t.Fatalf("bob read ann's rows: %+v", p.Rows)
 		}
+		readableThroughSet(t, e)
 	})
 	t.Run("storage.collections.reads.trash_apart", func(t *testing.T) {
 		e := setup(t, backing(t))
@@ -1287,20 +1356,6 @@ func backendRules(t *testing.T, backing Backing) {
 		e := setup(t, backing(t))
 		_, err := e.d.Insert(e.ctx, e.ann, data.Insert{Collection: e.tasksRef, Space: &e.space, Values: api.Values{"title": "a\x00b"}}, "")
 		is(t, err, api.ErrInvalid, "a NUL in text")
-	})
-	t.Run("storage.access.groups_from_caller", func(t *testing.T) {
-		e := setup(t, backing(t))
-		if _, err := e.st.Access().Grant(e.ctx, api.ResourceGrant{Resource: spaceURI(e.space), Principal: "group:ops", Level: api.LevelUse}); err != nil {
-			t.Fatal(err)
-		}
-		withGroup := api.Actor{Principal: "user:ann", Groups: []string{"group:ops"}}
-		if p := must[data.Page](t)(e.d.Find(e.ctx, withGroup, data.Query{Collection: e.tasksRef})); len(p.Rows) != 0 {
-			t.Fatalf("the group's grant reached: %+v", p.Rows)
-		}
-		e.insert(t, e.ann, api.Values{"title": "a"})
-		if p := must[data.Page](t)(e.d.Find(e.ctx, withGroup, data.Query{Collection: e.tasksRef})); len(p.Rows) != 1 {
-			t.Fatalf("the group's grant did not reach: %+v", p.Rows)
-		}
 	})
 	t.Run("storage.access.spaces_kept", func(t *testing.T) {
 		e := setup(t, backing(t))

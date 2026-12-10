@@ -188,8 +188,9 @@ daemon's facets the third.
 | `rookery.events`        | Events delivered at most once to whoever listens now                              |
 | `rookery.settings`      | Declared settings, resolved through layered scopes                                |
 | `rookery.storage`       | Values by key with revisions, for a namespace's own state                         |
-| `rookery.users`         | The people who sign in, and the groups grants name                                |
-| `rookery.spaces`        | Spaces: personal, team and project spaces, and the kinds apps declare             |
+| `rookery.users`         | The people who sign in                                                            |
+| `rookery.groups`        | Groups of people, nested, that grants name                                        |
+| `rookery.spaces`        | Spaces: personal and project spaces, and the kinds apps declare                   |
 | `rookery.notify`        | Each person's inbox of notifications, answers and preferences                     |
 | `rookery.documents`     | Markdown documents and pages, with versions                                       |
 | `rookery.messages`      | Channels and conversations: threads, reactions, mentions, read state and retention |

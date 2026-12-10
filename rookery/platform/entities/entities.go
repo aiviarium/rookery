@@ -155,6 +155,9 @@ type Record struct {
 type Viewer struct {
 	// Principal is checked against Access: user:… or node:….
 	Principal string
+	// Groups are the groups the hub forwarded with the call; Access
+	// counts them with the principal.
+	Groups []string
 	// Admin sees everything.
 	Admin bool
 	// Namespace's own entities are always seen.
@@ -346,7 +349,7 @@ func (e *Entities) visible(ctx context.Context, v Viewer, es []Entity) ([]Entity
 	}
 	ok := map[string]bool{}
 	if len(check) > 0 && v.Principal != "" {
-		got, err := e.o.Platform.Access().Filter(ctx, v.Principal, check, api.LevelView)
+		got, err := e.o.Platform.Access().Filter(ctx, v.Principal, v.Groups, check, api.LevelView)
 		if err != nil {
 			return nil, err
 		}

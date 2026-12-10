@@ -40,11 +40,11 @@ func buildEntities(d Deps) (*node.Facet, error) {
 func (c caller) viewer() entities.Viewer {
 	switch {
 	case c.admin:
-		return entities.Viewer{Admin: true, Principal: c.Principal}
+		return entities.Viewer{Admin: true, Principal: c.Principal, Groups: c.Groups}
 	case strings.HasPrefix(c.Principal, "node:"):
-		return entities.Viewer{Principal: c.Principal, Namespace: c.namespace()}
+		return entities.Viewer{Principal: c.Principal, Groups: c.Groups, Namespace: c.namespace()}
 	}
-	return entities.Viewer{Principal: c.Principal}
+	return entities.Viewer{Principal: c.Principal, Groups: c.Groups}
 }
 
 func (f *entitiesFacet) infoOut(x entities.Entity) value.Struct {

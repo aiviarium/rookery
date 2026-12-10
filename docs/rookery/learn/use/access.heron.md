@@ -55,7 +55,7 @@ Someone a peer hub vouches for calls as `peer:<hub>/user:<sub>`. Rookery treats 
 
 | A guest | |
 | --- | --- |
-| Gets in | Through a grant to that principal on a project or team, made in its Members view like any other |
+| Gets in | Through a grant to that principal, or to a group it is in, on a project or another space, made in its Members view like any other |
 | Finds | The people of the spaces they can view, and nobody else |
 | Calls | People search, their spaces and the settings there. Rookery refuses everything else |
 | Settings | The values of the server and their spaces, with no personal layers |

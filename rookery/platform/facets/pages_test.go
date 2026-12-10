@@ -26,14 +26,14 @@ import (
 
 // pagesEnv serves rookery.documents, rookery.spaces and rookery.entities on
 // a store. ada is the administrator; mo a person who sees what grants
-// give; the team PLAT holds the project ROOK.
+// give; the project PLAT holds the project ROOK.
 type pagesEnv struct {
 	*env
 	st      *store.Store
 	ents    *entities.Entities
 	docs    *documents.Documents
 	data    data.Storage
-	team    [16]byte
+	outer   [16]byte
 	project [16]byte
 }
 
@@ -82,15 +82,15 @@ func newPagesEnv(t *testing.T) *pagesEnv {
 	e.seen()
 	pe := &pagesEnv{env: e, st: st, ents: ents, docs: docs, data: d}
 	admin := api.Actor{Principal: ada}
-	team, err := d.CreateSpace(ctx, admin, data.NewSpace{Name: "Platform", Kind: "team", Key: "PLAT"})
+	outer, err := d.CreateSpace(ctx, admin, data.NewSpace{Name: "Platform", Kind: "project", Key: "PLAT"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	project, err := d.CreateSpace(ctx, admin, data.NewSpace{Name: "Rook", Kind: "project", Key: "ROOK", Parent: &team.ID})
+	project, err := d.CreateSpace(ctx, admin, data.NewSpace{Name: "Rook", Kind: "project", Key: "ROOK", Parent: &outer.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pe.team, pe.project = team.ID, project.ID
+	pe.outer, pe.project = outer.ID, project.ID
 	return pe
 }
 

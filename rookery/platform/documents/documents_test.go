@@ -50,7 +50,7 @@ func TestCollections(t *testing.T) {
 		t.Fatal(err)
 	}
 	for who, want := range map[string]api.Level{"user:a": api.LevelManage, "user:b": api.LevelView, "user:c": api.LevelNone} {
-		if l, err := p.Access().Level(ctx, who, doc.URI()); err != nil || l != want {
+		if l, err := p.Access().Level(ctx, who, nil, doc.URI()); err != nil || l != want {
 			t.Fatalf("%s holds %v (%v), want %v", who, l, err, want)
 		}
 	}
@@ -148,7 +148,7 @@ func TestCollections(t *testing.T) {
 	if _, err := d.Get(ctx, doc.ID); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("a deleted document: %v", err)
 	}
-	if l, _ := p.Access().Level(ctx, "user:a", doc.URI()); l != api.LevelNone {
+	if l, _ := p.Access().Level(ctx, "user:a", nil, doc.URI()); l != api.LevelNone {
 		t.Fatalf("a deleted document's owner keeps %v", l)
 	}
 	if _, _, err := d.Content(ctx, doc.ID); !errors.Is(err, api.ErrNotFound) {

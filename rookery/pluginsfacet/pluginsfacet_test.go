@@ -414,7 +414,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	for _, id := range []string{"notes", "shelf"} {
 		w.succeeds(t, w.must(t, "Plugins.uninstall", id))
 	}
-	if l, _ := w.p.Access().Level(ctx, "user:ann", "plugin://shelf"); l != rk.LevelNone {
+	if l, _ := w.p.Access().Level(ctx, "user:ann", nil, "plugin://shelf"); l != rk.LevelNone {
 		t.Fatalf("ann still holds %v on plugin://shelf", l)
 	}
 	w.must(t, "Sources.remove", value.UUID(srcID))

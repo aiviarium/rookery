@@ -90,7 +90,7 @@ func TestGrantAndRevokeChangeTheHubDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Eventually("the hub document grants user:ola the host", func() bool { return granted("user:ola") })
-	if l, err := p.Access().Level(ctx, "user:ola", res); err != nil || l != rk.LevelUse {
+	if l, err := p.Access().Level(ctx, "user:ola", nil, res); err != nil || l != rk.LevelUse {
 		t.Fatalf("the level user:ola holds: %v, %v", l, err)
 	}
 	// Someone who manages the host grants on it too.

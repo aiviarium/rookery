@@ -35,7 +35,7 @@ func runFacilityRules(t *testing.T, f api.Facilities) {
 	t.Run("storage.access.grant_checked", func(t *testing.T) { accessGrantChecked(t, f) })
 	t.Run("storage.access.grant_replaces", func(t *testing.T) { accessGrantReplaces(t, f) })
 	t.Run("storage.access.revoke_missing", func(t *testing.T) { accessRevokeMissing(t, f) })
-	t.Run("storage.access.level_of_set", func(t *testing.T) { accessLevel(t, f) })
+	t.Run("storage.access.level_of_set", func(t *testing.T) { accessLevel(t, f); accessLevelOfForwarded(t, f) })
 	t.Run("storage.access.sixteen_levels_up", func(t *testing.T) { accessSixteen(t, f) })
 	t.Run("storage.access.administrators_manage", func(t *testing.T) { accessAdministrators(t, f) })
 	t.Run("storage.access.one_owner", func(t *testing.T) { accessOneOwner(t, f) })
@@ -152,10 +152,62 @@ func accessLevel(t *testing.T, f api.Facilities) {
 		{"user:a", "host://h", api.LevelUse},
 		{"user:b", "host://h", api.LevelNone},
 	} {
-		got, err := a.Level(c, x.p, x.r)
+		got, err := a.Level(c, x.p, nil, x.r)
 		if err != nil || got != x.want {
 			t.Fatalf("%s on %s: %v %v", x.p, x.r, got, err)
 		}
+	}
+}
+
+// accessLevelOfForwarded checks that a call's level is its principal set's:
+// a group the hub forwards with the call holds a grant for its callers,
+// and the filter judges by the same set.
+func accessLevelOfForwarded(t *testing.T, f api.Facilities) {
+	admin(t, f)
+	c, a := ctx(t), f.Access()
+	member, other := "user:zed@"+idp, "user:rue@"+idp
+	with, without, elsewhere := []string{eng}, []string(nil), []string{"group:ops@" + idp}
+	at, nowhere := "host://by-group", "host://not-granted"
+	got := func(principal string, forwarded []string, resources ...string) (api.Level, []string) {
+		l, err := a.Level(c, principal, forwarded, resources[0])
+		must(t, err)
+		kept, err := a.Filter(c, principal, forwarded, resources, api.LevelUse)
+		must(t, err)
+		return l, kept
+	}
+	if l, kept := got(member, with, at, nowhere); l != api.LevelNone || len(kept) != 0 {
+		t.Fatalf("a caller of the group holds %v before the grant, keeping %v", l, kept)
+	}
+	grant(t, f, at, eng)
+	for _, x := range []struct {
+		what      string
+		principal string
+		forwarded []string
+		level     api.Level
+		kept      []string
+	}{
+		{"a caller of the group", member, with, api.LevelUse, []string{at}},
+		{"another caller of the group", other, with, api.LevelUse, []string{at}},
+		{"the same person, the group not forwarded", member, without, api.LevelNone, nil},
+		{"a caller of another group", member, elsewhere, api.LevelNone, nil},
+		{"a caller of a group that is no provider's", member, []string{"group:eng"}, api.LevelNone, nil},
+	} {
+		l, kept := got(x.principal, x.forwarded, at, nowhere)
+		if l != x.level || fmt.Sprint(kept) != fmt.Sprint(x.kept) {
+			t.Fatalf("%s holds %v and keeps %v, want %v and %v", x.what, l, kept, x.level, x.kept)
+		}
+	}
+	// The owner's manage comes from the acting principal, not from a group.
+	must(t, a.SetOwner(c, nowhere, member))
+	if l, kept := got(member, without, nowhere); l != api.LevelManage || fmt.Sprint(kept) != "["+nowhere+"]" {
+		t.Fatalf("an owner holds %v and keeps %v", l, kept)
+	}
+	if l, _ := got(other, with, nowhere); l != api.LevelNone {
+		t.Fatalf("a group of the owner's holds %v", l)
+	}
+	must(t, a.SetOwner(c, nowhere, eng))
+	if l, kept := got(member, with, nowhere); l != api.LevelNone || len(kept) != 0 {
+		t.Fatalf("a caller of the group that owns holds %v, keeping %v", l, kept)
 	}
 }
 
@@ -177,10 +229,10 @@ func accessSixteen(t *testing.T, f api.Facilities) {
 	if err := a.SetParent(c, at(16), at(17)); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := a.Level(c, "user:a", at(0)); err != nil || l != api.LevelUse {
+	if l, err := a.Level(c, "user:a", nil, at(0)); err != nil || l != api.LevelUse {
 		t.Fatalf("a grant 16 levels up: %v %v", l, err)
 	}
-	if l, err := a.Level(c, "user:b", at(0)); err != nil || l != api.LevelNone {
+	if l, err := a.Level(c, "user:b", nil, at(0)); err != nil || l != api.LevelNone {
 		t.Fatalf("a grant 17 levels up: %v %v", l, err)
 	}
 }
@@ -188,9 +240,38 @@ func accessSixteen(t *testing.T, f api.Facilities) {
 func accessAdministrators(t *testing.T, f api.Facilities) {
 	admin(t, f)
 	c, a := ctx(t), f.Access()
-	if l, err := a.Level(c, "user:root", "anything://at-all"); err != nil || l != api.LevelManage {
+	if l, err := a.Level(c, "user:root", nil, "anything://at-all"); err != nil || l != api.LevelManage {
 		t.Fatalf("an administrator: %v %v", l, err)
 	}
+	// So does a caller the provider's admin group is forwarded for, and one of
+	// a group that Rookery's admins hold.
+	zed := "user:zed@" + idp
+	for _, x := range []struct {
+		what      string
+		forwarded []string
+		level     api.Level
+	}{
+		{"no group", nil, api.LevelNone},
+		{"another group", []string{eng}, api.LevelNone},
+		{"the admin group of another issuer", []string{api.AdminGroup("login.other.test")}, api.LevelNone},
+		{"the admin group", []string{api.AdminGroup(idp)}, api.LevelManage},
+	} {
+		if l, err := a.Level(c, zed, x.forwarded, "anything://at-all"); err != nil || l != x.level {
+			t.Fatalf("%s: %v %v", x.what, l, err)
+		}
+		kept, err := a.Filter(c, zed, x.forwarded, []string{"anything://at-all"}, api.LevelManage)
+		if err != nil || (len(kept) == 1) != (x.level == api.LevelManage) {
+			t.Fatalf("%s, filtered: %v %v", x.what, kept, err)
+		}
+	}
+	must(t, f.Groups().AddMember(c, admins, eng))
+	if l, err := a.Level(c, zed, []string{eng}, "anything://at-all"); err != nil || l != api.LevelManage {
+		t.Fatalf("a group of the admins: %v %v", l, err)
+	}
+	if l, err := a.Level(c, zed, nil, "anything://at-all"); err != nil || l != api.LevelNone {
+		t.Fatalf("a person of no group: %v %v", l, err)
+	}
+	must(t, f.Groups().RemoveMember(c, admins, eng))
 }
 
 func accessOneOwner(t *testing.T, f api.Facilities) {
@@ -226,7 +307,7 @@ func accessOneParent(t *testing.T, f api.Facilities) {
 	if _, err := a.Grant(c, api.ResourceGrant{Resource: "space://parent-a", Principal: "user:a", Level: api.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := a.Level(c, "user:a", "host://parent-child"); l != api.LevelNone {
+	if l, _ := a.Level(c, "user:a", nil, "host://parent-child"); l != api.LevelNone {
 		t.Fatalf("the replaced parent still gives a level: %v", l)
 	}
 	if err := a.SetParent(c, "host://parent-child", ""); err != nil {
@@ -235,7 +316,7 @@ func accessOneParent(t *testing.T, f api.Facilities) {
 	if _, err := a.Grant(c, api.ResourceGrant{Resource: "space://parent-b", Principal: "user:b", Level: api.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := a.Level(c, "user:b", "host://parent-child"); l != api.LevelNone {
+	if l, _ := a.Level(c, "user:b", nil, "host://parent-child"); l != api.LevelNone {
 		t.Fatalf("the removed parent still gives a level: %v", l)
 	}
 }
@@ -283,7 +364,7 @@ func accessFilter(t *testing.T, f api.Facilities) {
 			t.Fatal(err)
 		}
 	}
-	got, err := a.Filter(c, "user:a", []string{"host://b", "host://x", "host://a"}, api.LevelUse)
+	got, err := a.Filter(c, "user:a", nil, []string{"host://b", "host://x", "host://a"}, api.LevelUse)
 	if err != nil || fmt.Sprint(got) != "[host://b host://a]" {
 		t.Fatalf("the filter: %v %v", got, err)
 	}
@@ -291,7 +372,7 @@ func accessFilter(t *testing.T, f api.Facilities) {
 	for i := range many {
 		many[i] = fmt.Sprintf("host://h%d", i)
 	}
-	if _, err := a.Filter(c, "user:a", many, api.LevelUse); err == nil {
+	if _, err := a.Filter(c, "user:a", nil, many, api.LevelUse); err == nil {
 		t.Fatal("more than 1000 resources was accepted")
 	}
 }

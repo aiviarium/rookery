@@ -171,7 +171,7 @@ func (f *accessFacet) levelOf(ctx context.Context, call *session.ServerCall, c f
 	if err := f.Need(ctx, c, resource, rk.LevelManage); err != nil {
 		return nil, err
 	}
-	l, err := f.D.State.Access().Level(ctx, principal, resource)
+	l, err := f.D.State.Access().Level(ctx, principal, nil, resource)
 	if err != nil {
 		return nil, err
 	}

@@ -471,7 +471,7 @@ func access(t *testing.T, open func() Backend) {
 	if p := must[data.Page](t)(e.d.Find(ctx, e.bob, data.Query{Collection: docs})); len(p.Rows) != 1 {
 		t.Fatal("bob does not read a global row")
 	}
-	if lv := must[api.Level](t)(e.st.Access().Level(ctx, "user:ann", rowURI("tasks", "docs", doc.ID))); lv != api.LevelManage {
+	if lv := must[api.Level](t)(e.st.Access().Level(ctx, "user:ann", nil, rowURI("tasks", "docs", doc.ID))); lv != api.LevelManage {
 		t.Fatalf("ann's level on her global row: %v", lv)
 	}
 	// Once an administrator narrows the container, record grants count.
@@ -1024,7 +1024,7 @@ func spaces(t *testing.T, open func() Backend) {
 		t.Fatalf("renamed %+v", u)
 	}
 	ks := must[[]data.SpaceKind](t)(e.d.SpaceKinds(ctx))
-	if len(ks) != 3 || ks[2].Kind != "board" || ks[2].App != "tasks" || ks[2].Description != "Work in columns" || ks[0].App != "rookery" {
+	if len(ks) != 2 || ks[1].Kind != "board" || ks[1].App != "tasks" || ks[1].Description != "Work in columns" || ks[0].Kind != "project" || ks[0].App != "rookery" {
 		t.Fatalf("kinds %+v", ks)
 	}
 

@@ -35,25 +35,19 @@ type usersFacet struct{ base }
 func buildUsers(d Deps) (*node.Facet, error) {
 	f := &usersFacet{newBase(d, interfaces.Users, "rookery.users")}
 	return f.bind(interfaces.Users, "rookery.users", map[string]handler{
-		"Users.me":            f.me,
-		"Users.list":          f.list,
-		"Users.get":           f.get,
-		"Users.search":        f.search,
-		"Users.setDisabled":   f.setDisabled,
-		"Users.ensure":        f.ensure,
-		"Users.updateMe":      f.updateMe,
-		"Groups.groups":       f.groups,
-		"Groups.createGroup":  f.createGroup,
-		"Groups.deleteGroup":  f.deleteGroup,
-		"Groups.addMember":    f.addMember,
-		"Groups.removeMember": f.removeMember,
-		"Groups.members":      f.members,
+		"Users.me":          f.me,
+		"Users.list":        f.list,
+		"Users.get":         f.get,
+		"Users.search":      f.search,
+		"Users.setDisabled": f.setDisabled,
+		"Users.ensure":      f.ensure,
+		"Users.updateMe":    f.updateMe,
 	})
 }
 
 func (f *usersFacet) userOut(u api.User) value.Struct {
 	return f.mustStruct("User", map[string]any{"id": value.UUID(u.ID), "principal": u.Principal, "name": u.Name,
-		"email": opt(u.Email), "disabled": u.Disabled, "groups": uuidsOut(u.Groups), "createdAt": u.CreatedAt,
+		"email": opt(u.Email), "disabled": u.Disabled, "createdAt": u.CreatedAt,
 		"lastSeenAt": optTime(u.LastSeenAt), "login": opt(u.Login), "handle": opt(u.Handle), "pronouns": opt(u.Pronouns), "avatar": avatarOut(u.Avatar)})
 }
 
@@ -64,7 +58,7 @@ func (f *usersFacet) userOutFor(c caller, u api.User) value.Struct {
 		return f.userOut(u)
 	}
 	return f.mustStruct("User", map[string]any{"id": value.UUID(u.ID), "principal": u.Principal, "name": u.Name,
-		"disabled": u.Disabled, "groups": []any{}, "createdAt": u.CreatedAt,
+		"disabled": u.Disabled, "createdAt": u.CreatedAt,
 		"handle": opt(u.Handle), "pronouns": opt(u.Pronouns), "avatar": avatarOut(u.Avatar)})
 }
 
@@ -74,11 +68,6 @@ func (f *usersFacet) usersOutFor(c caller, us []api.User) []any {
 		out[i] = f.userOutFor(c, u)
 	}
 	return out
-}
-
-func (f *usersFacet) groupOut(g api.Group) value.Struct {
-	return f.mustStruct("Group", map[string]any{"id": value.UUID(g.ID), "principal": g.Principal, "name": g.Name,
-		"description": opt(g.Description), "builtin": g.Builtin, "members": uint64(g.Members)})
 }
 
 // me is the calling person. Their personal space is their own id.
@@ -221,29 +210,18 @@ func GuestID(principal string) [16]byte {
 func (f *usersFacet) guestOut(principal string) value.Struct {
 	hub, sub, _ := api.GuestOf(principal)
 	return f.mustStruct("User", map[string]any{"id": value.UUID(GuestID(principal)), "principal": principal, "name": sub,
-		"disabled": false, "groups": []any{}, "createdAt": time.Time{}, "hub": hub})
+		"disabled": false, "createdAt": time.Time{}, "hub": hub})
 }
 
 // members are who belongs to some spaces: the principals granted on them
 // or on the spaces they sit in, and their owners.
 type members struct {
 	principals map[string]bool
-	groups     map[[16]byte]bool
 	everyone   bool
 }
 
 // has reports whether one of the server's people is a member.
-func (m members) has(u api.User) bool {
-	if m.everyone || m.principals[u.Principal] {
-		return true
-	}
-	for _, g := range u.Groups {
-		if m.groups[g] {
-			return true
-		}
-	}
-	return false
-}
+func (m members) has(u api.User) bool { return m.everyone || m.principals[u.Principal] }
 
 // guests are the guests among the members whose subject or hub contain
 // text, in order.
@@ -263,9 +241,10 @@ func (m members) guests(text string) []string {
 	return out
 }
 
-// spaceMembers are the members of the spaces the caller can view.
+// spaceMembers are the members of the spaces the caller can view; a group
+// granted on one stands for the people and guests in it, through nesting.
 func (f *usersFacet) spaceMembers(ctx context.Context, c caller) (members, error) {
-	m := members{principals: map[string]bool{}, groups: map[[16]byte]bool{}}
+	m := members{principals: map[string]bool{}}
 	if f.d.Data == nil {
 		return m, nil
 	}
@@ -273,7 +252,7 @@ func (f *usersFacet) spaceMembers(ctx context.Context, c caller) (members, error
 	if err != nil {
 		return m, err
 	}
-	var groupNames []string
+	var granted []string
 	for _, s := range ss {
 		g, err := f.d.Platform.Access().Grants(ctx, SpaceURI(s.ID))
 		if err != nil {
@@ -285,21 +264,22 @@ func (f *usersFacet) spaceMembers(ctx context.Context, c caller) (members, error
 			case x.Principal == "*":
 				m.everyone = true
 			case strings.HasPrefix(x.Principal, "group:"):
-				groupNames = append(groupNames, x.Principal)
+				granted = append(granted, x.Principal)
 			default:
 				m.principals[x.Principal] = true
 			}
 		}
 	}
-	if len(groupNames) > 0 {
-		gs, err := f.d.Platform.Users().Groups(ctx)
+	for _, g := range slices.Compact(slices.Sorted(slices.Values(granted))) {
+		in, err := f.d.Platform.Groups().Members(ctx, g)
+		if errors.Is(err, api.ErrNotFound) || errors.Is(err, api.ErrInvalid) {
+			continue // a group deleted since, or one that the identity provider holds
+		}
 		if err != nil {
 			return m, err
 		}
-		for _, g := range gs {
-			if slices.Contains(groupNames, g.Principal) {
-				m.groups[g.ID] = true
-			}
+		for _, x := range in {
+			m.principals[x.Principal] = true
 		}
 	}
 	return m, nil
@@ -417,97 +397,4 @@ func (f *usersFacet) setDisabled(ctx context.Context, call *session.ServerCall, 
 		return nil, f.notFound("person", id, err)
 	}
 	return f.userOut(u), nil
-}
-
-func (f *usersFacet) groups(ctx context.Context, _ *session.ServerCall, _ caller) (any, error) {
-	gs, err := f.d.Platform.Users().Groups(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]any, len(gs))
-	for i, g := range gs {
-		out[i] = f.groupOut(g)
-	}
-	return out, nil
-}
-
-func (f *usersFacet) createGroup(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
-	if err := needAdmin(c); err != nil {
-		return nil, err
-	}
-	in, err := f.input(call, "CreateGroup")
-	if err != nil {
-		return nil, err
-	}
-	name := sval.String(in, "name")
-	g, err := f.d.Platform.Users().CreateGroup(ctx, name, sval.String(in, "description"))
-	f.audit(ctx, c, "rookery.users.createGroup", "group:"+name, nil, err)
-	if err != nil {
-		return nil, err
-	}
-	return f.groupOut(g), nil
-}
-
-func (f *usersFacet) deleteGroup(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
-	if err := needAdmin(c); err != nil {
-		return nil, err
-	}
-	id, err := f.idInput(call, "group")
-	if err != nil {
-		return nil, err
-	}
-	err = f.d.Platform.Users().DeleteGroup(ctx, id)
-	f.audit(ctx, c, "rookery.users.deleteGroup", "group://"+hex.EncodeToString(id[:]), nil, err)
-	return nil, err
-}
-
-func (f *usersFacet) membership(call *session.ServerCall) (group, user [16]byte, err error) {
-	in, err := f.input(call, "Membership")
-	if err != nil {
-		return group, user, err
-	}
-	g, ok1 := uuidIn(in["group"])
-	u, ok2 := uuidIn(in["user"])
-	if !ok1 || !ok2 {
-		return g, u, invalid("a membership names a group and a person by id")
-	}
-	return g, u, nil
-}
-
-func (f *usersFacet) addMember(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
-	if err := needAdmin(c); err != nil {
-		return nil, err
-	}
-	g, u, err := f.membership(call)
-	if err != nil {
-		return nil, err
-	}
-	err = f.d.Platform.Users().AddMember(ctx, g, u)
-	f.audit(ctx, c, "rookery.users.addMember", "group://"+hex.EncodeToString(g[:]), api.Values{"user": api.UUID(u)}, err)
-	return nil, err
-}
-
-func (f *usersFacet) removeMember(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
-	if err := needAdmin(c); err != nil {
-		return nil, err
-	}
-	g, u, err := f.membership(call)
-	if err != nil {
-		return nil, err
-	}
-	err = f.d.Platform.Users().RemoveMember(ctx, g, u)
-	f.audit(ctx, c, "rookery.users.removeMember", "group://"+hex.EncodeToString(g[:]), api.Values{"user": api.UUID(u)}, err)
-	return nil, err
-}
-
-func (f *usersFacet) members(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
-	id, err := f.idInput(call, "group")
-	if err != nil {
-		return nil, err
-	}
-	us, err := f.d.Platform.Users().Members(ctx, id)
-	if err != nil {
-		return nil, f.notFound("group", id, err)
-	}
-	return f.usersOutFor(c, us), nil
 }

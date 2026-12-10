@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -113,45 +114,45 @@ func (x access) Grants(ctx context.Context, resource string) (api.ResourceGrants
 	return out, rows.Err()
 }
 
-func (x access) principals(ctx context.Context, principal string) (ps []string, all bool, err error) {
+// principals is the principal set of a call, and whether it holds every
+// level: the platform itself, and the administrators.
+func (x access) principals(ctx context.Context, principal string, forwarded []string) (ps []string, all bool, err error) {
 	if principal == api.System.Principal {
 		return nil, true, nil
 	}
-	ps, err = users(x).PrincipalsOf(ctx, principal)
+	ps, err = groups(x).PrincipalsOf(ctx, principal, forwarded)
 	if err != nil {
 		return nil, false, err
 	}
-	for _, p := range ps {
-		if p == "group:"+api.AdminsGroup {
-			return ps, true, nil
-		}
-	}
-	return ps, false, nil
+	return ps, slices.Contains(ps, "group:"+api.AdminsGroup) || api.InAdminGroup(principal, forwarded), nil
 }
 
-func (x access) Level(ctx context.Context, principal, resource string) (api.Level, error) {
-	ps, all, err := x.principals(ctx, principal)
-	if err != nil || all {
-		return api.LevelManage, err
+func (x access) Level(ctx context.Context, principal string, forwarded []string, resource string) (api.Level, error) {
+	ps, all, err := x.principals(ctx, principal, forwarded)
+	if err != nil {
+		return api.LevelNone, err
 	}
-	var l sql.NullInt64
-	args := []any{resource}
-	ownerSQL := "0"
-	if len(ps) > 0 {
-		ownerSQL = "CASE WHEN EXISTS (SELECT 1 FROM owners o JOIN up ON o.resource = up.resource WHERE o.principal IN (" + inClause(len(ps)) + ")) THEN 3 ELSE 0 END"
-		for _, p := range ps {
-			args = append(args, p)
-		}
+	if all {
+		return api.LevelManage, nil
 	}
-	levelSQL := "SELECT " + ownerSQL + `, (SELECT max(g.level) FROM grants g JOIN up ON g.resource = up.resource WHERE g.principal IN (` + inClause(len(ps)) + `))`
+	return x.levelOf(ctx, principal, ps, resource)
+}
+
+// levelOf is the level the principal set ps of a call by principal holds on
+// a resource: manage for its owner, else the highest grant to any of ps.
+func (x access) levelOf(ctx context.Context, principal string, ps []string, resource string) (api.Level, error) {
+	args := []any{resource, principal}
+	levelSQL := `SELECT EXISTS (SELECT 1 FROM owners o JOIN up ON o.resource = up.resource WHERE o.principal = ?),
+		(SELECT max(g.level) FROM grants g JOIN up ON g.resource = up.resource WHERE g.principal IN (` + inClause(len(ps)) + `))`
 	for _, p := range ps {
 		args = append(args, p)
 	}
+	var owns bool
 	var n sql.NullInt64
-	if err := dbtx.On(ctx, x.s.w).QueryRowContext(ctx, ancestors+levelSQL, args...).Scan(&l, &n); err != nil {
+	if err := dbtx.On(ctx, x.s.w).QueryRowContext(ctx, ancestors+levelSQL, args...).Scan(&owns, &n); err != nil {
 		return api.LevelNone, err
 	}
-	if l.Valid && l.Int64 == 3 {
+	if owns {
 		return api.LevelManage, nil
 	}
 	if n.Valid {
@@ -160,15 +161,21 @@ func (x access) Level(ctx context.Context, principal, resource string) (api.Leve
 	return api.LevelNone, nil
 }
 
-func (x access) Filter(ctx context.Context, principal string, resources []string, level api.Level) ([]string, error) {
+func (x access) Filter(ctx context.Context, principal string, forwarded []string, resources []string, level api.Level) ([]string, error) {
 	if len(resources) > 1000 {
 		return nil, fmt.Errorf("filter at most 1000 resources: %w", api.ErrInvalid)
 	}
+	ps, all, err := x.principals(ctx, principal, forwarded)
+	if err != nil {
+		return nil, err
+	}
 	out := []string{}
 	for _, r := range resources {
-		l, err := x.Level(ctx, principal, r)
-		if err != nil {
-			return nil, err
+		l := api.LevelManage
+		if !all {
+			if l, err = x.levelOf(ctx, principal, ps, r); err != nil {
+				return nil, err
+			}
 		}
 		if l >= level {
 			out = append(out, r)

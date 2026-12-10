@@ -19,7 +19,7 @@ change it.
 </rule>
 
 <rule id="one_admin_rule" refs="system.server">
-<must>count a person as an administrator who is in a group the server's configuration names for administrators, as the hub forwards it, or in Rookery's own administrators group, and say which one applies</must>
+<must>count a person as an administrator who is in a group the server's configuration names for administrators, as the hub forwards it, or in [admins](#storage.groups.admins), directly or through nesting, and say which one applies</must>
 <then>the hub's grants and Rookery agree, since both read the same groups</then>
 </rule>
 
@@ -35,10 +35,6 @@ change it.
 <rule id="peer_guests" refs="system.server">
 <while>a caller reaches the server through a peer hub, as `peer:<hub>/user:<sub>`</while>
 <must>treat them as a guest: shown in search and mentions with their hub's name, given no personal settings layers, and granted space access like anyone else</must>
-</rule>
-
-<rule id="rookery_users_groups_methods" refs="system.server">
-<must>offer each `Groups` method of `rookery.users` as its declaration gives it: `add_member` at `manage` puts a person in a group; `create_group` at `manage` makes a group; `delete_group` at `manage` removes a group and the grants that name it; `groups` at `use` answers the groups; `members` at `use` answers the people in a group; `remove_member` at `manage` takes a person out of a group</must>
 </rule>
 
 <rule id="rookery_users_users_methods" refs="system.server">

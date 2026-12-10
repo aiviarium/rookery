@@ -253,7 +253,7 @@ func (d *Data) Spaces(ctx context.Context, a api.Actor) ([]data.Space, error) {
 		for i, s := range mine {
 			uris[i] = SpaceURI(s.ID)
 		}
-		ok, err := d.o.Platform.Access().Filter(ctx, w.principal, uris, api.LevelView)
+		ok, err := d.o.Platform.Access().Filter(ctx, w.principal, w.Groups, uris, api.LevelView)
 		if err != nil {
 			return nil, err
 		}

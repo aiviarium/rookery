@@ -4,7 +4,7 @@ People write to each other in conversations. A conversation is one of three kind
 
 | Kind | What it is |
 | --- | --- |
-| channel | Belongs to a space, such as a project or a team. Anyone with a grant on the space may read it |
+| channel | Belongs to a space, such as a project. Anyone with a grant on the space may read it |
 | direct | Between two people, or a person and themselves |
 | group | Between up to 50 people, who can add others |
 
@@ -76,4 +76,4 @@ Each person gets one notification for a message, and nobody is told of their own
 
 ## Retention {#retention}
 
-The setting `rookery.messages.retention` is how many days a message is kept after it's posted. The default, 0, keeps messages. A channel takes its space's value, so a team can set it for its projects. Direct and group conversations take the installation's value. A thread goes when its first message does. Rookery removes old messages every hour, and a watch learns of each one removed.
+The setting `rookery.messages.retention` is how many days a message is kept after it's posted. The default, 0, keeps messages. A channel takes its space's value, so a space can set it for the spaces in it. Direct and group conversations take the installation's value. A thread goes when its first message does. Rookery removes old messages every hour, and a watch learns of each one removed.

@@ -12,6 +12,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api/apitest"
 	"github.com/aiviarium/rookery/rookery/platform/jobs"
 	"github.com/aiviarium/rookery/rookery/platform/seal"
+	"github.com/aiviarium/rookery/rookery/platform/sqlite/migrations"
 	"github.com/aiviarium/rookery/rookery/platform/sqlite/sqlitetest"
 	"github.com/aiviarium/rookery/rookery/platform/sqlite/store"
 )
@@ -131,4 +132,71 @@ func TestSchema(t *testing.T) {
 		t.Fatalf("a time is %q (%v)", typ, err)
 	}
 	_ = sql.ErrNoRows
+}
+
+// A database from before groups held members by principal keeps its
+// memberships, and the built-in team kind of space is gone.
+func TestGroupsMigrationKeepsMemberships(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "rookery.db")
+	db, err := sql.Open("sqlite-rookery", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(wal)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`)
+	ms, err := migrations.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.Name == "groups" {
+			break
+		}
+		exec(m.SQL)
+		exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, 0)", m.Version, m.Name)
+	}
+	ada, bob := []byte{1: 1}, []byte{1: 2}
+	exec("INSERT INTO users (id, principal, name, created_at) VALUES (?, 'user:ada', 'ada', 0), (?, 'user:bob', 'bob', 0)", ada, bob)
+	exec("INSERT INTO groups (id, name, description, builtin, created_at) VALUES (?, 'ops', '', 0, 0)", []byte{1: 3})
+	exec("INSERT INTO group_members (group_id, user_id) SELECT id, ? FROM groups WHERE name = 'admins'", ada)
+	exec("INSERT INTO group_members (group_id, user_id) VALUES (?, ?), (?, ?)", []byte{1: 3}, ada, []byte{1: 3}, bob)
+	teams := func() (n int) {
+		t.Helper()
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM space_kinds WHERE kind = 'team'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if teams() != 1 {
+		t.Fatal("the team kind is not there to be removed")
+	}
+	if n, err := store.Migrate(ctx, db); err != nil || n < 1 {
+		t.Fatalf("migrating: %d %v", n, err)
+	}
+	if teams() != 0 {
+		t.Fatal("the team kind of space is still there")
+	}
+	db.Close()
+
+	s, err := store.Open(ctx, store.Options{Path: path, Key: newKey(t), Synchronous: "off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, direct, err := s.Groups().Get(ctx, "group:ops"); err != nil || len(direct) != 2 || direct[0].Principal != "user:ada" || direct[1].Principal != "user:bob" {
+		t.Fatalf("ops after the migration: %+v %v", direct, err)
+	}
+	if ok, err := s.Groups().IsAdmin(ctx, "user:ada", nil); err != nil || !ok {
+		t.Fatalf("an administrator after the migration: %v %v", ok, err)
+	}
+	if ok, _ := s.Groups().IsAdmin(ctx, "user:bob", nil); ok {
+		t.Fatal("bob became an administrator")
+	}
 }

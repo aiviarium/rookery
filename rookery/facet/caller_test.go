@@ -43,13 +43,17 @@ func TestPluginMay(t *testing.T) {
 	}
 }
 
-// The level is the highest the principal, a forwarded group and * hold.
+// The level is that of the principal set: the principal, the groups the
+// hub forwarded and the groups of Rookery's that hold them, and * for all.
 func TestAccessLevel(t *testing.T) {
 	ctx := context.Background()
 	p := storetest.New(t)
 	d := facet.Deps{State: p}
-	const res = "host://00000000000000000000000000000001"
-	a := rk.Actor{Principal: "user:mo", Groups: []string{"group:member", "group:ops"}}
+	const (
+		res = "host://00000000000000000000000000000001"
+		ops = "group:ops@login.example.test"
+	)
+	a := rk.Actor{Principal: "user:mo@login.example.test", Groups: []string{"group:member@login.example.test", ops}}
 	level := func() rk.Level {
 		t.Helper()
 		l, err := d.AccessLevel(ctx, a, res)
@@ -71,16 +75,42 @@ func TestAccessLevel(t *testing.T) {
 	if l := level(); l != rk.LevelView {
 		t.Fatalf("a grant to *: %v", l)
 	}
-	grant("group:ops", rk.LevelManage)
+	grant(ops, rk.LevelManage)
 	if l := level(); l != rk.LevelManage {
-		t.Fatalf("a grant to a group: %v", l)
+		t.Fatalf("a grant to a forwarded group: %v", l)
 	}
-	grant("group:ops", rk.LevelUse)
-	grant("user:mo", rk.LevelUse)
+	grant(ops, rk.LevelUse)
+	grant("user:mo@login.example.test", rk.LevelUse)
 	if l := level(); l != rk.LevelUse {
 		t.Fatalf("the principal and a group: %v", l)
 	}
-	if l, _ := d.AccessLevel(ctx, rk.Actor{Principal: "user:ola", Groups: []string{"group:other"}}, res); l != rk.LevelView {
+	if l, _ := d.AccessLevel(ctx, rk.Actor{Principal: "user:ola@login.example.test", Groups: []string{"group:other@login.example.test"}}, res); l != rk.LevelView {
 		t.Fatalf("someone else: %v", l)
+	}
+	// A group of Rookery's that holds a forwarded group reaches its callers.
+	if _, err := p.Platform().Users().Seen(ctx, "user:root"); err != nil {
+		t.Fatal(err)
+	}
+	crew, err := p.Platform().Groups().Create(ctx, "crew", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Platform().Groups().AddMember(ctx, crew.Principal, ops); err != nil {
+		t.Fatal(err)
+	}
+	grant(ops, rk.LevelView)
+	grant(crew.Principal, rk.LevelManage)
+	if l := level(); l != rk.LevelManage {
+		t.Fatalf("a grant to a group of Rookery's that holds a forwarded group: %v", l)
+	}
+	a.Groups = []string{"group:member@login.example.test"}
+	if l := level(); l != rk.LevelUse {
+		t.Fatalf("the forwarded group missing: %v", l)
+	}
+	// A group the hub names with no issuer is no one's group.
+	a.Groups = []string{"group:ops"}
+	grant("group:ops", rk.LevelManage)
+	if l := level(); l != rk.LevelUse {
+		t.Fatalf("a group with no issuer: %v", l)
 	}
 }

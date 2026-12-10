@@ -2,11 +2,11 @@
 
 # rookery.users@1
 
-The people who sign in, and the groups grants can name.
+The people who sign in.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.users on node rookery
-- Hash: `0181653d5cde91aa1e1c6cc09675275cad37675f76e148a5c14b03102c39a6b2f5`
+- Hash: `019a287939ab3b1cdbbc20156c4a356940638fe002ca2cb995c1e8d243607bbb1e`
 - Vectors: [vectors/rookery.users@1.json](../vectors/rookery.users@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -24,19 +24,6 @@ People.
 | 4 | `setDisabled` | [SetDisabled](#setdisabled) | [User](#user) | manage | not_found, failed_precondition | Lets a person sign in, or stops them and ends their sessions. (idempotent) |
 | 5 | `updateMe` | [ProfileUpdate](#profileupdate) | [User](#user) | use | invalid_argument, already_exists | Changes the caller's own name, handle, pronouns or picture. (idempotent) |
 | 6 | `ensure` | [EnsureUser](#ensureuser) | [User](#user) | manage | invalid_argument | Makes the record of a person who has not signed in yet, such as someone just invited at their identity provider, so they can be put in groups; their first sign-in finds it by principal. A record that exists is answered as it is. (idempotent) |
-
-## Service 1: Groups
-
-Groups of people.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 10 | `groups` | unit | list<[Group](#group)> | use |  | The groups. (idempotent) |
-| 11 | `createGroup` | [CreateGroup](#creategroup) | [Group](#group) | manage | invalid_argument, already_exists | Makes a group. |
-| 12 | `deleteGroup` | [GroupId](#groupid) | unit | manage | failed_precondition | Removes a group and the grants that name it. Built-in groups stay. (idempotent) |
-| 13 | `addMember` | [Membership](#membership) | unit | manage | not_found | Puts a person in a group. (idempotent) |
-| 14 | `removeMember` | [Membership](#membership) | unit | manage | failed_precondition | Takes a person out of a group. The last administrator stays. (idempotent) |
-| 15 | `members` | [GroupId](#groupid) | list<[User](#user)> | use | not_found | The people in a group. (idempotent) |
 
 ## Types
 
@@ -70,12 +57,6 @@ alias 75. A blob's id, a UUIDv7.
 
 Encoded as uuid.
 
-### GroupId
-
-alias 128. A group's id, a UUIDv7.
-
-Encoded as uuid.
-
 ### User
 
 struct 129. A person.
@@ -88,7 +69,7 @@ struct 129. A person.
 | 3 | `email` | string, optional | Their email address. |
 | 4 | `avatar` | [BlobId](#blobid), optional | Their picture. |
 | 5 | `disabled` | bool | Whether they may sign in. |
-| 6 | `groups` | list<[GroupId](#groupid)> | The groups they are in. |
+| 6 | `groups` | bytes | Removed. |
 | 7 | `createdAt` | timestamp | When they first signed in, or were invited. |
 | 8 | `lastSeenAt` | timestamp, optional | When they last made a call. |
 | 9 | `login` | string, optional | How they sign in at the identity provider, such as ada@example.com. |
@@ -142,37 +123,6 @@ struct 134. Letting a person sign in, or not.
 |---|---|---|---|
 | 0 | `id` | [UserId](#userid) | The person. |
 | 1 | `disabled` | bool | Whether they may not. |
-
-### Group
-
-struct 135. A group.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [GroupId](#groupid) | Its id. |
-| 1 | `principal` | [Principal](#principal) | Its principal, which grants name. |
-| 2 | `name` | string | Its name. |
-| 3 | `description` | string, optional | What it is for. |
-| 4 | `builtin` | bool | Whether Rookery made it, such as admins. |
-| 5 | `members` | uint | How many are in it. |
-
-### CreateGroup
-
-struct 136. A group to make.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `description` | string, optional | What it is for. |
-
-### Membership
-
-struct 137. A person in a group.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `group` | [GroupId](#groupid) | The group. |
-| 1 | `user` | [UserId](#userid) | The person. |
 
 ### ProfileUpdate
 
