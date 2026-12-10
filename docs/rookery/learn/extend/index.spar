@@ -1,0 +1,8 @@
+include(
+  "./plugins.spar.md",
+  "./features.spar.md",
+  "./services.spar.md",
+  "./data.spar.md",
+)
+
+| Writing plugins: features, services, data and views.

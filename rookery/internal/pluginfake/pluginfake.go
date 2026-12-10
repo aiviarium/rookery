@@ -74,7 +74,7 @@ func (p *PluginRecords) Delete(_ context.Context, id string) error {
 }
 
 // PluginManager is a plugin manager that holds what it was given. It
-// "evaluates" a plugin by the metadata of its plugin.heron and the
+// "evaluates" a plugin by the metadata of its plugin.spar and the
 // definition Define gave for its id and version, and migrates by
 // Migrates.
 type PluginManager struct {
@@ -125,7 +125,7 @@ func (r *PluginManager) Evaluate(ctx context.Context, dir string) (*plugindef.Ev
 	defer r.mu.Unlock()
 	d := r.defs[m.ID+"@"+m.Version]
 	if d == nil {
-		return nil, fmt.Errorf("%w: plugin.heron of %s %s does not evaluate", rk.ErrInvalid, m.ID, m.Version)
+		return nil, fmt.Errorf("%w: plugin.spar of %s %s does not evaluate", rk.ErrInvalid, m.ID, m.Version)
 	}
 	return &plugindef.Evaluation{Manifest: m, Definition: d}, m.CheckDefinition(d)
 }

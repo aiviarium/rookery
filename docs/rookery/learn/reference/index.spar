@@ -1,0 +1,15 @@
+include(
+  "./box.spar.md",
+  "./on_the_host.spar.md",
+  "./ids.spar.md",
+  "./building.spar.md",
+  "./not_in_this_version.spar.md",
+  "./cli.spar.md",
+  "./interfaces.spar.md",
+  "./interfaces/",
+)
+
+| `box`, the files on a server and a host, names and ids, building from source, and what is
+| missing. Every `rookery` command and flag is in the
+| [command reference](#cli), which
+| `rookery help --json` writes for each release, and `rookery help COMMAND` prints the same for one command.

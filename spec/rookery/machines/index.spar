@@ -1,0 +1,8 @@
+include("./machines.spar.md")
+
+| Machines that nests make, through the provisioners their applied features offer.
+
+machines_on_demand: goal(measure = "A new container joins as a host with its profile applied, without SSH.") {{
+  People and agents make machines on their nests from typed arguments, and each one becomes
+  a host with its profile applied.
+}}

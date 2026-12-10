@@ -1,0 +1,16 @@
+include(
+  "./ownership.spar.md",
+  "./scale.spar.md",
+)
+
+| The hub Rookery deploys: how Rookery takes it over, keeps its configuration and keeps
+| many facets cheap.
+
+owned_hub: goal(measure = "A commit that cuts Rookery off from the hub rolls back by itself.") {{
+  Rookery owns its hub's configuration completely, and no change it makes can lock it out.
+}}
+
+hub_scale: quality(measure = "At a hundred hosts with a hundred feature facets each and twenty see-everything sessions: each such session's schema under 2 MB and its memory under 30 MiB, and a commit reaching every session within 2 seconds.") {{
+  The hub stays fast with many hosts, each publishing one facet per applied feature, almost all
+  of them copies of a few definitions.
+}}

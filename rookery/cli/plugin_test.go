@@ -46,7 +46,7 @@ func TestPluginCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		"shelf/plugin.heron":    "import(\"" + plugin.Import + "\")\n\nshelf: plugin(name = \"Shelf\", version = \"1.0.0\", permissions = [machines_apply])\n",
+		"shelf/plugin.spar":     "import(\"" + plugin.Import + "\")\n\nshelf: plugin(name = \"Shelf\", version = \"1.0.0\", permissions = [machines_apply])\n",
 		"shelf/tasks/books.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
@@ -276,7 +276,7 @@ func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	future := "import(\"" + plugin.Import + "\")\n\nfuture: plugin(name = \"Future\", version = \"1.0.0\", requires = Requires(rookery = \">=3.0.0\", capabilities = [\"plugin-v2\"]))\n"
-	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.heron"), []byte(future), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.spar"), []byte(future), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, errOut := run(t, e, "plugin", "source", "add", "folder", dir, "--no-follow"); code != 0 {

@@ -1,7 +1,7 @@
 // Package interfaces holds Rookery's Sparrow interface documents: the
 // contracts of the host controller, of provisioners, of the domain facets
 // of node rookery, and of the platform. Each interface is written in
-// Heron, in heron/<name>/index.heron, and heron/generate.sh writes its
+// Sparrow, in heron/<name>/index.spar, and heron/generate.sh writes its
 // canonical document to documents/, which this package embeds.
 //
 // Everything else is generated from the documents: the hashes and test
@@ -23,7 +23,7 @@ import (
 // Annotation keys the interfaces carry.
 const (
 	// DocKey holds a one-line description of a type, field, variant,
-	// service, method or sigil: the Heron doc comment (doc_key = "doc").
+	// service, method or sigil: the Sparrow doc comment (doc_key = "doc").
 	DocKey = "doc"
 	// LevelKey is the access hint of core 10.4: "use" or "manage".
 	LevelKey = "sparrow.level"

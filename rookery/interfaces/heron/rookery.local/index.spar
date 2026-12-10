@@ -1,0 +1,73 @@
+// rookery.local 1.1.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// This server's own state.
+local: service {
+  /// This server's state.
+  status(): call(Status)
+  /// Adds this server as a nest host: a host with a hub link and a profile, whose rookeryd links to the hub on loopback.
+  enrol_nest(request: NestRequest): call(Nest)
+}
+
+/// How this rookery serve is.
+Status: type {
+  /// Whether it holds the leader lock.
+  leader: Bool
+  /// Whether it holds the hub link.
+  linked: Bool
+  /// The revision of the hub's document it last committed or saw.
+  revision: u64
+  /// How many documents it committed since it started leading.
+  commits: u64
+  /// Its version.
+  version: String
+  /// When it started leading.
+  leader_since?: Timestamp
+}
+
+/// This server as a nest host of its own.
+NestRequest: type {
+  /// The host's name.
+  name: String
+  /// Plugin features for its profile, as plugin/feature.
+  features: List(String)
+}
+
+/// This server's own host, and how its rookeryd reaches the hub.
+Nest: type {
+  /// The host's id; its node is host.\<hex>.
+  id: HostId
+  /// The hub's base URL on loopback.
+  hub: String
+  /// The SHA-256 of the hub certificate's public key.
+  pin: Bytes
+  /// The host's hub link credential.
+  credential: Bytes
+}
+
+rookery_local_v1: sparrow.interface("rookery.local", version = "1.1.0", case = camel, doc_key = "doc") {
+  service(local, id = 0, name = "Local") {
+    status = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+    enrol_nest = method<unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "already_exists", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  HostId = alias(68)
+  Status = struct(128)
+  NestRequest = struct(129)
+  Nest = struct(130)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// This server's own state, and the server as a nest host of its own.
+@display("Local")
+@icon("target")
+rookery_local: sparrow.facet("rookery.local", version = "1.1.0", case = camel, implements = rookery_local_v1) {}

@@ -113,7 +113,7 @@ make e2e-machines   # real machines in Incus and Docker, from a server in the te
 make e2e            # the install and real machines in Incus (needs Incus and Docker)
 ```
 
-The [building reference](../docs/rookery/learn/reference/building.heron.md)
+The [building reference](../docs/rookery/learn/reference/building.spar.md)
 has the rest. Most behaviour is tested in one process with fakes, which
 doesn't settle whether a change works on a real machine. Try a change that
 touches a host on one as well: a server, a node's machine or a laptop

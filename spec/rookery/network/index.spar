@@ -1,0 +1,25 @@
+include(
+  "./links.spar.md",
+  "./edge.spar.md",
+  "./relay.spar.md",
+)
+
+| How every machine reaches the hub: hosts and machines dial the hub's edge themselves, and a
+| relay stands in front of a server that has no public address. Rookery runs no overlay
+| network.
+
+reachable_anywhere: goal(measure = "A host behind NAT with only outbound TCP to port 443 enrols and stays linked, and so does every host of a server behind NAT that has a relay.") {{
+  Every machine reaches the hub over an authenticated, encrypted link it dials itself,
+  wherever it is, without a VPN, an overlay network, open inbound ports or per-person network
+  rules.
+}}
+
+no_network_identity: nongoal {{
+  Using the network as identity. Where a connection comes from never says who is calling:
+  Sparrow decides who is who and what they may call.
+}}
+
+no_host_to_host: nongoal {{
+  Traffic between hosts. Every host and machine talks to the hub only, and a caller reaches a
+  host's ports through the hub.
+}}

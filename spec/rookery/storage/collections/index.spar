@@ -1,0 +1,15 @@
+include(
+  "./schema.spar.md",
+  "./writes.spar.md",
+  "./reads.spar.md",
+  "./feed.spar.md",
+)
+
+| Collections: rows of typed fields that an app declares, with filters, search, history, the
+| trash, batches, a change feed and live queries.
+
+@display("Queryable rows")
+queryable_rows: goal(measure = "An app keeps, filters, searches and follows its rows on either backend with the same results, and a filter's recorded cases pass on both.") {{
+  An app keeps its records as rows of collections it declares, and finds, changes and follows
+  them without knowing which database holds them.
+}}

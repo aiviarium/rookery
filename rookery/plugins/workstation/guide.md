@@ -42,7 +42,7 @@ open Unity Editor) do their work outside the queue: queue the command that
 starts them, not what they keep doing. The queue orders work and limits nothing
 a command uses.
 
-Each feature's config is in its `plugin.heron`, with a label and a default for
+Each feature's config is in its `plugin.spar`, with a label and a default for
 every field; `rookery plugin check` prints them.
 
 ## Memory limits

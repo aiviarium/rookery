@@ -88,7 +88,7 @@ func writeBrowsePlugins(t *testing.T, dir string, n int) {
 			description = "A searchable lantern"
 		}
 		manifest := fmt.Sprintf(`{"id":%q,"version":"1.0.0","name":%q,"description":%q,"entry":{"definition":"plugin.ts"},"permissions":["jobs"]}`, id, label, description)
-		for name, data := range heronFiles(t, map[string]string{
+		for name, data := range definitionFiles(t, map[string]string{
 			id + "/plugin.json": manifest,
 		}) {
 			p := filepath.Join(dir, name)

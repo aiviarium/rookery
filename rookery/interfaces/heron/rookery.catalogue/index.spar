@@ -1,0 +1,101 @@
+// rookery.catalogue 1.0.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// The curated package catalogue and a search across it and a host.
+catalogue: service {
+  /// The catalogue's entries, filtered and paged.
+  list(request: ListInput): call(EntryPage)
+  /// The catalogue's matches first, then a host's, with what is installed.
+  search(request: SearchInput): call(SearchResult)
+}
+
+/// What to list of the catalogue.
+ListInput: type {
+  /// Only entries whose id, label or description holds this text.
+  text?: String
+  /// Only this group, such as office or cli.
+  group?: String
+  /// Only these sources, such as apt or npm. Empty: every source.
+  sources?: List(String)
+  /// The offset of the first entry, from next of the previous page.
+  cursor?: String
+  /// At most this many items. 50 by default, 200 at most.
+  limit?: Int
+}
+
+/// A page of the catalogue.
+EntryPage: type {
+  /// The entries.
+  items: List(CatalogueEntry)
+  /// The offset of the next page, as a decimal string. Absent on the last page.
+  next?: String
+  /// How many entries match, before paging.
+  total: Int
+}
+
+/// What to search for, in one package source.
+SearchInput: type {
+  /// What to search for.
+  text: String
+  /// The package source: apt, npm or pipx.
+  source: String
+  /// The host to search, by id or name. The first online workstation by default.
+  host?: String
+}
+
+/// A catalogue entry, from the catalogue or from a host.
+CatalogueEntry: type {
+  /// Its id, \<source>:\<name>.
+  id: String
+  /// A short name for people.
+  label: String
+  /// What it is, in one line.
+  description: String
+  /// The catalogue group, such as office or cli.
+  group?: String
+  /// Its approximate installed size in bytes.
+  size?: Int
+  /// Whether it comes from the catalogue.
+  curated: Bool
+  /// Whether the host has it installed, when the host reported it.
+  installed?: Bool
+}
+
+/// What a search found.
+SearchResult: type {
+  /// The catalogue's matches first, then the host's.
+  items: List(CatalogueEntry)
+  /// The host that was searched, by name.
+  host?: String
+  /// Why no host was searched, or why its search failed.
+  note?: String
+}
+
+rookery_catalogue_v1: sparrow.interface("rookery.catalogue", version = "1.0.0", case = camel, doc_key = "doc") {
+  service(catalogue, id = 0, name = "Catalogue") {
+    list = method<idempotent, unwrap>(0) {
+      annotation("rookery.errors", ["invalid_argument"])
+      annotation("sparrow.level", "use")
+    }
+    search = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  ListInput = struct(128)
+  EntryPage = struct(129)
+  CatalogueEntry = struct(130)
+  SearchInput = struct(131)
+  SearchResult = struct(132)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// The curated package catalogue, and a search across it and a host.
+@display("Catalogue")
+@icon("library")
+rookery_catalogue: sparrow.facet("rookery.catalogue", version = "1.0.0", case = camel, implements = rookery_catalogue_v1) {}

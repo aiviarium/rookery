@@ -2,17 +2,17 @@
 
 The Sparrow interface documents Rookery's facets implement: the host
 controller, provisioners, the domain facets of node `rookery`, and the platform
-facets. Each is written in Heron, with
+facets. Each is written in Sparrow, with
 `std/sparrow`. Everything else here is generated from that source.
 
 The reference of every interface is on the
-[reference](../../docs/rookery/learn/reference/interfaces.heron.md).
+[reference](../../docs/rookery/learn/reference/interfaces.spar.md).
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `heron/<name>/index.heron` | One Heron tree per interface, such as `heron/rookery.host/index.heron`. `heron/lib.heron` holds the library types every interface may reach, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`; `heron/lib/` those a few include, and `heron/lib/platform.heron` those of the platform's interfaces. |
+| `heron/<name>/index.spar` | One Sparrow tree per interface, such as `heron/rookery.host/index.spar`. `heron/lib.spar` holds the library types every interface may reach, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`; `heron/lib/` those a few include, and `heron/lib/platform.spar` those of the platform's interfaces. |
 | `heron/generate.sh` | Writes `documents/` from the trees with `heron generate sparrow`, at the heron version it pins; `--check` fails on a stale document. |
 | `documents/` | Generated. Each interface's canonical document, which the Go package embeds. |
 | `all.go`, `platform.go` | The interfaces in order, with who implements them, their summaries and their retired ids: the rookery program's (`Rookery`) and the platform's program's (`Platform`), which share `rookery.access`, `rookery.secrets`, `rookery.jobs` and `rookery.audit`. |
@@ -68,7 +68,7 @@ a new major version.
 
 ## Rules for every interface
 
-They follow the [topology](../spec/rookery/topology.heron.md) of Rookery's spec, `rookery.topology`. Check each one before a change is merged.
+They follow the [topology](../spec/rookery/topology.spar.md) of Rookery's spec, `rookery.topology`. Check each one before a change is merged.
 
 - [ ] **No assumed client.** The method works the same from the CLI, the
   module, another server, a node acting for a person, a service account or

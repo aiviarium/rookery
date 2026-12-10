@@ -1,0 +1,177 @@
+// rookery/plugin: the kinds a Rookery plugin's definition is written in, at
+// the version of Rookery's plugin API. A plugin.spar imports them as
+// git+https://github.com/aiviarium/rookery//rookery/plugin@v2, and the
+// server reads that import from the copy its release carries.
+import("std/schema@1", "std/types@3")
+
+rookery_plugin: package(version = "2.1.0") {
+  /// A type of host a feature may be listed on.
+  HostType: enum {
+    /// rookeryd and box alone.
+    managed: Self
+    /// Also applying, roll-outs and engines that host machines.
+    nest: Self
+    /// The whole profile: accounts, the desktop and what plugins install.
+    workstation: Self
+  }
+
+  /// The account an action or a feature service runs as.
+  Account: enum {
+    /// The agent account.
+    agent: Self
+    /// root, which takes manage on the host.
+    root: Self
+  }
+
+  /// A permission a plugin asks for.
+  Permission: enum {
+    /// Run its features as root on the hosts whose profiles list them.
+    machines_apply: Self
+  }
+
+  /// The typed value an action answers instead of lines.
+  ResultKind: enum {
+    status: Self
+    table: Self
+    link: Self
+  }
+
+  /// What an action is to a client.
+  Role: enum {
+    /// The feature's state.
+    status: Self
+    /// Who is signed in.
+    account: Self
+    /// The sign-in itself.
+    sign_in: Self
+    /// The tool's update.
+    update: Self
+  }
+
+  /// What a port speaks.
+  Protocol: enum {
+    tcp: Self
+    http: Self
+    rdp: Self
+    vnc: Self
+  }
+
+  /// A source a package selection takes ids from.
+  PackageSource: enum {
+    apt: Self
+    npm: Self
+    pipx: Self
+    recipe: Self
+  }
+
+  /// What a plugin needs of Rookery and of other plugins.
+  Requires: type {
+    /// A range of Rookery's plugin API, such as ^1.6.0.
+    rookery?: String
+    /// Rookery capabilities, such as plugin-sources.
+    capabilities: List(String) = []
+    /// Other plugins by id, each with a range of their versions.
+    plugins: Map(String, String) = {}
+  }
+
+  /// A package selection: the plugin's defaults, plus what a profile adds,
+  /// minus what it removes.
+  Packages: type {
+    add: List(String) = []
+    remove: List(String) = []
+  }
+
+  /// The name a person reads for a configuration member or a parameter.
+  label(text: String): annotation
+
+  /// The values a member takes: a list of them, or an action of the same
+  /// feature whose output lines are the values.
+  choices(values: Any): annotation
+
+  /// The group a member, a parameter or an action is shown in.
+  group(name: String): annotation
+
+  /// What a member of type Packages selects from: its sources, the
+  /// plugin's defaults and the catalogue groups shown first.
+  packages(sources: List(PackageSource), defaults: List(String) = [], groups: List(String) = []): annotation
+
+  /// The plugin: the root of plugin.spar, once.
+  plugin(
+    name: String,
+    version: String,
+    icon?: String,
+    license?: String,
+    requires?: Requires,
+    permissions: List(Permission) = [],
+    catalogue?: String,
+    interfaces: List(String) = [],
+  ): kind {
+    accept(kind = feature)
+    accept(kind = rename)
+    accept(kind = drop)
+    accept(kind = setDefault)
+    accept(kind = scripted)
+    accept(kind = task)
+    accept(kind = type)
+    accept(kind = enum)
+  }
+
+  /// A host feature: what it installs, and its record type Config.
+  feature(
+    label: String,
+    host_types: List(HostType) = [workstation],
+    recommended: List(HostType) = [],
+    requires: List(String) = [],
+    packages: List(String) = [],
+    tasks?: String,
+    script?: String,
+    units: List(String) = [],
+    guide?: String,
+  ): kind {
+    accept(kind = action)
+    accept(kind = secret)
+    accept(kind = port)
+    accept(kind = offer)
+    accept(kind = daemon)
+    accept(kind = type)
+    accept(kind = enum)
+  }
+
+  /// An action: a method of the feature's facet, which runs the feature's
+  /// script with its name. Its parameters are its input.
+  action(
+    label: String,
+    account: Account = agent,
+    confirm?: String,
+    result?: ResultKind,
+    role?: Role,
+    hidden: Bool = false,
+    group?: String,
+    terminal: Bool = false,
+    job: Bool = false,
+  ): kind
+
+  /// A secret the feature declares, kept sealed apart from its config.
+  secret(label: String, file?: String, mode?: String): kind
+
+  /// A port on the host's loopback the feature's services listen on.
+  port(number: Int, label: String, protocol: Protocol = tcp): kind
+
+  /// A provisioner type the feature offers once applied on a nest.
+  offer(label: String): kind
+
+  /// The program rookeryd keeps running while the feature is applied.
+  daemon(command: List(String), account: Account = agent, facets: List(String), uses: List(String) = []): kind
+
+  /// Moves a feature's value from one key to another.
+  rename(target: Ref(feature), from: String, to: String, before?: String): kind
+
+  /// Removes keys of a feature's values.
+  drop(target: Ref(feature), keys: List(String), before?: String): kind
+
+  /// Sets a key of a feature's values that they lack.
+  setDefault(target: Ref(feature), key: String, value: Any, before?: String): kind
+
+  /// Calls a task of the definition on a feature's values.
+  scripted(target: Ref(feature), task: Ref(task), before?: String): kind
+}

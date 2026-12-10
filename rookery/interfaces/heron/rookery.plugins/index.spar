@@ -1,0 +1,474 @@
+// rookery.plugins 2.10.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// Plugin sources.
+sources: service {
+  /// The plugin sources, with the commit each is pinned to and any newer one seen.
+  list(): call(List(PluginSource))
+  /// Adds a source and reads it, as a job.
+  add(request: AddSource): call(SourceAdded)
+  /// Takes a folder source's content from a client as a tar.gz archive: makes a source, or replaces one an upload made, and reads it, as a job.
+  upload(request: SourceUpload): call(SourceAdded)
+  /// Removes a source no installed plugin comes from.
+  remove(request: SourceId): call
+  /// Reads sources again for newer commits, as a job. Installs nothing.
+  check(request: CheckUpdates): call(JobRef)
+  /// Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate.
+  accept(request: AcceptUpdate): call(JobRef)
+  /// Replaces the keys a source trusts. Installed plugins stay; the keys hold for every install and accept after.
+  trust(request: TrustKeys): call(PluginSource)
+  /// Changes whether a git source follows a ref or its releases, in place, and reads it again, as a job. Its installed plugins, their features and config stay; accepting the commit the read finds moves them to it. Setting what it already has reads it again.
+  set(request: SetSource): call(JobRef)
+  /// Lists a source's plugins from its last read, a page at a time, filtered by a search text and by whether each is installed.
+  plugins(request: SourcePluginsQuery): call(SourcePluginsPage)
+}
+
+/// Installed plugins.
+plugins: service {
+  /// The installed plugins.
+  list(): call(List(PluginInfo))
+  /// One installed plugin.
+  get(request: PluginId): call(PluginInfo)
+  /// Installs reviewed plugins from a source at its commit, as a job.
+  install(request: InstallPlugins): call(JobRef)
+  /// Removes a plugin and its grants, and fails its waiting jobs, as a job. Refused while a profile lists one of its features.
+  uninstall(request: PluginId): call(JobRef)
+  /// Turns a plugin on or off.
+  set_enabled(request: SetEnabled): call(PluginInfo)
+  /// Evaluates plugins of a source and shows what installing them would accept. Installs nothing.
+  review(request: ReviewPlugins): call(List(PluginReview))
+}
+
+/// A plugin source's id, a UUIDv7.
+SourceId = Uuid
+
+/// Where a source's plugins come from.
+SourceKind: enum {
+  /// Built into this release of Rookery.
+  builtin: Self
+  /// A folder on the server's machine.
+  folder: Self
+  /// A git repository.
+  git: Self
+  /// A local plugin folder loaded in development.
+  dev: Self
+  /// A release address: a mirror of releases, such as a Forgejo generic package, whose newest release that is not a pre-release holds the plugins as rookery-plugin.tar.gz. It always follows releases.
+  release: Self
+}
+
+/// A place plugins are installed from, pinned to a commit.
+PluginSource: type {
+  /// Its id.
+  id: SourceId
+  /// What it is.
+  kind: SourceKind
+  /// Its folder, or its repository's URL.
+  location: String
+  /// The branch or tag it follows.
+  ref?: String
+  /// The commit its plugins are installed from.
+  commit: String
+  /// The newest commit seen on ref, when it differs from commit.
+  latest?: String
+  /// When ref was last read.
+  checked_at?: Timestamp
+  /// The plugins it holds at commit.
+  plugins: List(PluginId)
+  /// Why it could not be read.
+  problem?: Failure
+  /// The public keys it trusts, as ed25519:\<base64> or mldsa65-ed25519:\<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:\<hex>. When there are any, only plugins one of them signed install from it.
+  keys?: List(String)
+  /// Whether it follows the newest published release, which is not a pre-release, instead of a ref.
+  releases?: Bool
+  /// The mirror of the release files it reads releases from. Absent: GitHub's releases of its repository.
+  release_url?: String
+  /// The release commit is, for a source that follows releases.
+  version?: String
+  /// The release latest is, when it is newer than version.
+  latest_version?: String
+  /// The name an uploaded source was given.
+  name?: String
+}
+
+/// A source to add.
+AddSource: type {
+  /// folder, git or release.
+  kind: SourceKind
+  /// The folder, the repository's URL, or the release address.
+  location: String
+  /// The branch or tag to follow. The repository's default branch by default.
+  ref?: String
+  /// The public keys to trust, as ed25519:\<base64> or mldsa65-ed25519:\<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:\<hex>. When there are any, only plugins one of them signed install from it.
+  keys?: List(String)
+  /// Follow the newest published release instead of a ref: a git source only, and not with ref. Its plugins' tasks get the release's version, the address of its files and their SHA-256 (capability plugin-releases).
+  releases?: Bool
+  /// A mirror of the release files, laid out as \<url>/latest, a file holding the newest tag, and \<url>/\<tag>/\<file>. Default for a https://github.com/OWNER/NAME repository: its GitHub releases.
+  release_url?: String
+}
+
+/// A folder source's content to upload.
+SourceUpload: type {
+  /// The name of a new source. Required when the call names no source.
+  name?: String
+  /// A folder source an upload made, whose content this replaces. Absent: a new source.
+  source?: SourceId
+  /// The archive's SHA-256 in hex, checked when it has arrived.
+  sha256?: String
+  /// Its size in bytes, when known, so one over the limit is refused before it is sent.
+  size?: u64
+  /// The tar.gz archive of the folder.
+  data: sparrow.ByteStream
+}
+
+/// What to list of a source's plugins.
+SourcePluginsQuery: type {
+  /// The source.
+  source: SourceId
+  /// Only plugins whose name, label or description holds this text.
+  search?: String
+  /// Only installed (true) or uninstalled (false) plugins. Absent: both.
+  installed?: Bool
+  /// The cursor a page's next names. Absent: the first page.
+  cursor?: String
+  /// At most this many: 50 by default, 200 at most.
+  limit?: u32
+}
+
+/// One plugin of a source, as its last read saw it.
+SourcePlugin: type {
+  /// Its id.
+  name: String
+  /// Its name for people.
+  label: String
+  /// What it says it is.
+  description?: String
+  /// Its version.
+  version: String
+  /// The features it brings.
+  features: List(SourceFeature)
+  /// What it asks for.
+  permissions: List(String)
+  /// The key whose good signature it holds, when it is signed.
+  signer?: String
+  /// The version installed now, when it is installed.
+  installed?: String
+}
+
+/// A feature a plugin brings.
+SourceFeature: type {
+  /// Its id.
+  id: String
+  /// Its name for people.
+  label: String
+}
+
+/// A page of a source's plugins.
+SourcePluginsPage: type {
+  /// The plugins, sorted by label.
+  items: List(SourcePlugin)
+  /// The cursor of the next page, when there is one.
+  next?: String
+  /// How many match the query, across every page.
+  total: u64
+}
+
+/// A source being read.
+SourceAdded: type {
+  /// Its id.
+  source: SourceId
+  /// The job that reads it.
+  job: JobRef
+}
+
+/// Which sources to read again.
+CheckUpdates: type {
+  /// Only this one. Absent: every source.
+  source?: SourceId
+}
+
+/// A commit to move a source to, with its installed plugins as reviewed there.
+AcceptUpdate: type {
+  /// The source.
+  source: SourceId
+  /// The commit, which check found.
+  commit: String
+  /// Every plugin installed from the source that the commit holds, each with the digest of its review at the commit.
+  plugins: List(AcceptedPlugin)
+}
+
+/// Whether a plugin runs.
+PluginState: enum {
+  /// Installed and running.
+  active: Self
+  /// Installed and turned off.
+  disabled: Self
+  /// Installed, but it could not start; see problem.
+  failed: Self
+  /// Being installed or updated.
+  installing: Self
+}
+
+/// An installed plugin: its manifest's identity and permissions, and the definition stored when it was accepted.
+PluginInfo: type {
+  /// Its id.
+  id: PluginId
+  /// Its name for people.
+  label: String
+  /// What it does.
+  description?: String
+  /// Its version.
+  version: String
+  /// Where it came from.
+  source: SourceId
+  /// The source's commit it was installed from.
+  commit: String
+  /// Whether it runs.
+  state: PluginState
+  /// Why it does not.
+  problem?: Failure
+  /// What its manifest lets it do, such as machines:apply.
+  permissions: List(String)
+  /// What it contributes, as evaluated and accepted at install.
+  definition: PluginDefinition
+  /// When it was installed.
+  installed_at: Timestamp
+  /// When it last changed.
+  updated_at: Timestamp
+  /// The source's release it was installed from, when the source follows releases.
+  release?: String
+  /// A Lucide icon name from its manifest, such as container, for clients to draw.
+  icon?: String
+}
+
+/// Plugins to install from a source, as reviewed.
+InstallPlugins: type {
+  /// The source.
+  source: SourceId
+  /// The plugins, each with the digest of its review.
+  plugins: List(AcceptedPlugin)
+}
+
+/// Turning a plugin on or off.
+SetEnabled: type {
+  /// The plugin.
+  plugin: PluginId
+  /// On or off.
+  enabled: Bool
+}
+
+/// A plugin as someone reviewed it.
+AcceptedPlugin: type {
+  /// The plugin.
+  plugin: PluginId
+  /// The digest its review showed. The install fails when the plugin evaluates to anything else.
+  digest: Bytes
+}
+
+/// Plugins of a source to evaluate, before installing or upgrading them.
+ReviewPlugins: type {
+  /// The source.
+  source: SourceId
+  /// The commit to evaluate them at: the source's, or the newer one check found.
+  commit?: String
+  /// The plugins, by id.
+  plugins: List(PluginId)
+}
+
+/// What installing a plugin would accept: its manifest and its evaluated contributions together.
+PluginReview: type {
+  /// The plugin.
+  plugin: PluginId
+  /// Its name for people.
+  label: String
+  /// What it does.
+  description?: String
+  /// Its version.
+  version: String
+  /// Its license, as an SPDX expression.
+  license?: String
+  /// What its manifest lets it do.
+  permissions: List(String)
+  /// The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id.
+  requires: Map(String, String)
+  /// What it contributes.
+  definition: PluginDefinition
+  /// The digest to accept it by, of its manifest, its definition and its files.
+  digest: Bytes
+  /// The key whose signature of the digest its plugin.sig holds, as ed25519:\<base64> or the short form of a hybrid key, mldsa65-ed25519:sha256:\<hex>, when that signature is good.
+  signer?: String
+  /// The version installed now, for an upgrade.
+  installed?: String
+  /// Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config.
+  refused?: String
+  /// Rookery capabilities it needs, such as plugin-sources.
+  capabilities?: List(String)
+  /// Its definition's warnings, and the configuration members a reviewer should look at, in words.
+  warnings?: List(String)
+  /// Its migration steps in the order they apply, each in words with its feature.
+  migrations?: List(String)
+}
+
+/// The keys a source trusts.
+TrustKeys: type {
+  /// The source.
+  source: SourceId
+  /// The public keys, as ed25519:\<base64>, mldsa65-ed25519:\<base64> or mldsa65-ed25519:sha256:\<hex>. None: any plugin someone reviewed installs, signed or not.
+  keys: List(String)
+}
+
+/// How a git source is fetched from now on.
+SetSource: type {
+  /// The source.
+  source: SourceId
+  /// The branch or tag to follow; with neither ref nor releases, the repository's default branch.
+  ref?: String
+  /// Follow the newest published release instead of a ref.
+  releases?: Bool
+  /// With releases, a mirror of the release files, as in AddSource.
+  release_url?: String
+}
+
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.10.0", case = camel, doc_key = "doc") {
+  service(sources, id = 0, name = "Sources") {
+    list = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+    add = method<unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "already_exists"])
+      annotation("sparrow.level", "manage")
+    }
+    upload = method<unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "failed_precondition", "resource_exhausted", "data_loss"])
+      annotation("sparrow.level", "manage")
+    }
+    remove = method<idempotent, unwrap>(2) {
+      annotation("rookery.errors", ["failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    check = method<unwrap>(3) {
+      annotation("sparrow.level", "manage")
+    }
+    accept = method<unwrap>(4) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    trust = method<idempotent, unwrap>(5) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    set = method<idempotent, unwrap>(6) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    plugins = method<idempotent, unwrap>(8) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(plugins, id = 1, name = "Plugins") {
+    list = method<idempotent>(10) {
+      annotation("sparrow.level", "use")
+    }
+    get = method<idempotent, unwrap>(11) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    install = method<unwrap>(12) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists"])
+      annotation("sparrow.level", "manage")
+    }
+    uninstall = method<unwrap>(13) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    set_enabled = method<idempotent, unwrap>(14) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "manage")
+    }
+    review = method<unwrap>(15) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+
+  Principal = alias(64)
+  Uri = alias(65)
+  JobId = alias(69)
+  Level = enum(76, sigils = [64, 65, 66])
+  JobRef = struct(78)
+  Problem = struct(81)
+  ErrorDetail = union(82)
+  Precondition = struct(83)
+  Conflict = struct(84)
+  Missing = struct(85)
+  Denied = struct(86)
+  Retry = struct(87)
+  Failure = struct(88)
+  PluginId = alias(98)
+  SourceId = alias(128)
+  SourceKind = enum(129, sigils = [128, 129, 130, 135, 136])
+  PluginSource = struct(130)
+  AddSource = struct(131)
+  SourceAdded = struct(132)
+  CheckUpdates = struct(133)
+  AcceptUpdate = struct(134)
+  PluginState = enum(135, sigils = [131, 132, 133, 134])
+  PluginInfo = struct(136) {
+    /// Removed: plugins have no client half.
+    removed(facets?: List(String), after = definition)
+    /// Removed: plugins have no server half.
+    removed(restarts?: u64, after = release)
+  }
+  InstallPlugins = struct(137)
+  SetEnabled = struct(138)
+  AcceptedPlugin = struct(139)
+  ReviewPlugins = struct(140)
+  PluginReview = struct(144)
+  TrustKeys = struct(145)
+  SetSource = struct(146)
+  SourceUpload = struct(147)
+  SourceFeature = struct(148)
+  SourcePlugin = struct(149)
+  SourcePluginsPage = struct(150)
+  SourcePluginsQuery = struct(151)
+  HostType = enum(560, sigils = [560, 561, 562])
+  PluginDefinition = struct(576) {
+    /// Removed: Rookery keeps no collections for plugins.
+    removed(collections?: List(Bytes), after = features)
+    /// Removed: webhooks are gone.
+    removed(webhooks?: List(Bytes), after = features)
+    /// Removed: the types of its collections and settings.
+    removed(types?: Bytes, after = features)
+    /// Removed: Rookery keeps no settings for plugins.
+    removed(settings?: String, after = migrates)
+    /// Removed: connections are gone.
+    removed(connections?: List(Bytes), after = migrates)
+    /// Removed: schedules are gone.
+    removed(schedules?: List(Bytes), after = migrates)
+    /// Removed: Rookery keeps no spaces.
+    removed(space_kinds?: List(Bytes), after = migrates)
+    /// Removed: an upgrade runs no migrateData.
+    removed(migrates_data?: Bool, after = migrates)
+  }
+  FeatureDefinition = struct(577) {
+    /// Removed: terminal profiles for screen trees.
+    removed(terminal_profiles?: List(String), after = recommended)
+  }
+  Offer = struct(578)
+  PortDefinition = struct(587)
+  ServiceDefinition = struct(588)
+  InterfaceDocument = struct(589)
+  FeatureSecret = struct(600)
+  PackageCatalogue = struct(601)
+  PackageEntry = struct(602)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Plugin sources, and the plugins installed from them.
+@display("Plugins")
+@icon("plug")
+rookery_plugins: sparrow.facet("rookery.plugins", version = "2.10.0", case = camel, implements = rookery_plugins_v2) {}

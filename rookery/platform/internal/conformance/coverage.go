@@ -27,7 +27,7 @@ func Rules(spec string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || (!strings.HasSuffix(path, ".heron") && !strings.HasSuffix(path, ".heron.md")) {
+		if d.IsDir() || (!strings.HasSuffix(path, ".spar") && !strings.HasSuffix(path, ".spar.md")) {
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)
@@ -84,7 +84,7 @@ func Named(root string, rules []string) (map[string]bool, error) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", ".heron", "vendor", "node_modules":
+			case ".git", ".spar", "vendor", "node_modules":
 				return filepath.SkipDir
 			}
 			return nil

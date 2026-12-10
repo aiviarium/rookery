@@ -1,0 +1,12 @@
+include(
+  "./profiles.spar.md",
+  "./features.spar.md",
+)
+
+| What a host is configured to be: profiles of features, applied on the host, and the
+| actions and offers features add.
+
+declared_hosts: goal(measure = "Applying a host twice with the same profile changes nothing the second time.") {{
+  A host is what its profile says, applied on the host itself, and the features a profile
+  lists bring their settings, actions and provisioners with them.
+}}

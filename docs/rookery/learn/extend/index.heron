@@ -1,8 +1,0 @@
-include(
-  "./plugins.heron.md",
-  "./features.heron.md",
-  "./services.heron.md",
-  "./data.heron.md",
-)
-
-| Writing plugins: features, services, data and views.

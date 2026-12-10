@@ -1,6 +1,6 @@
 // Package plugins holds the plugins that come with Rookery: their
 // folders, embedded so a release carries what it applies, each evaluated
-// from its plugin.heron in this process the first time it's asked for.
+// from its plugin.spar in this process the first time it's asked for.
 package plugins
 
 import (
@@ -34,7 +34,7 @@ func IDs() []string {
 	return out
 }
 
-// Files is a built-in plugin's folder, rooted at its plugin.heron.
+// Files is a built-in plugin's folder, rooted at its plugin.spar.
 func Files(id string) (fs.FS, error) {
 	if _, err := fs.Stat(files, path.Join(id, plugindef.DefinitionFile)); err != nil {
 		return nil, fmt.Errorf("no built-in plugin %s", id)
@@ -53,7 +53,7 @@ type evaluation struct {
 
 var evaluations sync.Map // id → *evaluation
 
-// Evaluated is a built-in plugin's plugin.heron as evaluated, once per
+// Evaluated is a built-in plugin's plugin.spar as evaluated, once per
 // process.
 func Evaluated(id string) (*plugindef.Evaluation, error) {
 	v, _ := evaluations.LoadOrStore(id, &evaluation{})

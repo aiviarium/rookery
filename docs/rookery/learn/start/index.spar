@@ -1,0 +1,7 @@
+include(
+  "./concepts.spar.md",
+  "./install.spar.md",
+  "./quick_start.spar.md",
+)
+
+| How Rookery fits together, installing it, and a first host from a fresh server.

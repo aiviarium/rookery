@@ -227,7 +227,7 @@ type Plugin struct {
 	Description  string
 	Features     []Feature
 	Provisioners []Provisioner
-	// Files are the plugin's files, rooted at its plugin.heron.
+	// Files are the plugin's files, rooted at its plugin.spar.
 	Files      fs.FS
 	Manifest   *plugindef.Manifest
 	Definition *plugindef.Definition

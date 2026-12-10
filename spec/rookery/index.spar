@@ -1,0 +1,128 @@
+import(
+  "std/schema@1",
+  "std/site@2",
+  "std/spec@3",
+  "../../../sparrow/spec/sparrow/",
+)
+
+rookery: package(version = "0.2.0-draft", sealed = true) {
+  include(
+    "./topology.spar.md",
+    "./platform/",
+    "./network/",
+    "./identity/",
+    "./hosts/",
+    "./terminals/",
+    "./applying/",
+    "./plugins/",
+    "./machines/",
+    "./services/",
+    "./storage/",
+    "./projects/",
+    "./people/",
+    "./hub/",
+    "./clients/",
+    "./setup/",
+    "./actors.spar",
+    "./system.spar",
+  )
+
+  platform: feature(platform.shared_services) {}
+
+  network: feature(network.reachable_anywhere) {}
+
+  identity: feature(identity.one_identity) {}
+
+  hosts: feature(hosts.any_machine) {}
+
+  terminals: feature(terminals.terminals_that_last) {}
+
+  applying: feature(applying.declared_hosts) {}
+
+  plugins: feature(plugins.safe_extension, actors.plugin_author) {}
+
+  machines: feature(machines.machines_on_demand) {}
+  services: feature(services.services_on_hosts) {}
+
+  storage: feature(storage.any_backend, primitives_not_features) {}
+
+  projects: feature(projects.work_in_projects) {}
+
+  people: feature(people.one_record, people.layered_settings) {}
+
+  hub: feature(hub.owned_hub) {}
+
+  @display("Clients")
+  clients: feature(clients.same_api) {}
+
+  setup: feature(setup.no_dead_ends, repeatable_setup) {}
+
+  @display("API first")
+  api_first: goal(measure = "Every capability the command line and a renderer offer is a facet another client can call, over Sparrow or a bridged protocol.") {{
+    Every capability is a facet any caller may use. The command line and every renderer of
+    Rookery's views are clients like any other and use no private surface.
+  }}
+
+  @display("Extensible")
+  extensible: goal(measure = "A new kind of host, provisioner, plugin or caller lands without a change to what exists.") {{
+    New kinds of hosts, provisioners, plugins and callers fit in without changing what
+    exists: contracts come before implementations, and nothing is hard-wired that a contract
+    could describe.
+  }}
+
+  @display("Repeatable setup")
+  repeatable_setup: goal(measure = "Running any setup command a second time changes nothing that was already set up.") {{
+    Setting up a server, a host or a person's machine is one command, over SSH or on the
+    machine itself, and running it again resumes or changes nothing.
+  }}
+
+  @display("Survives its own failures")
+  survives_failures: goal(measure = "A restart of the server or the hub drops no terminal, file transfer or forward on a host.") {{
+    A crash or an upgrade of one part never takes the others down: hosts keep running and
+    their terminals, files and forwards keep working while the server restarts.
+  }}
+
+  @display("Primitives, not features")
+  primitives_not_features: goal(measure = "Every app on Rookery, its own records included, keeps its data through the primitives, with no table, query or migration of its own.") {{
+    Rookery offers primitives that apps are built from: collections, entities, jobs, blobs,
+    events, settings, sealing, spaces, documents and messages. An app's own concepts, such as
+    a host or a machine, are rows, entities and jobs, never a special case in the store.
+  }}
+
+  no_shell: nongoal {{
+    A user interface of its own: a web console, a web build, client code of plugins or a
+    screen for a feature. Rookery serves facets and their views, which stock renderers draw.
+  }}
+
+  no_http_api: nongoal {{
+    An HTTP, JSON-RPC, gRPC or WebSocket API beside Sparrow. Every call is a Sparrow call, and
+    the hub's bridges carry it over the other protocols.
+  }}
+
+  @display("No database for apps")
+  no_database_for_apps: nongoal {{
+    Access to the database for apps and plugins: raw SQL, a schema or role of their own, or a
+    type of one backend. They reach their data through the primitives alone.
+  }}
+
+  @display("No document databases")
+  no_document_databases: nongoal {{
+    A backend on a document database such as Firestore or DynamoDB. The primitives need
+    free-form filters, transactions across rows, search and change feeds.
+  }}
+
+  no_migration: nongoal {{
+    Migration from the systems Rookery replaced, from its own releases before the one
+    backend, or compatibility layers for them. Such a server is installed afresh.
+  }}
+
+  | Rookery provisions and manages development machines for people and coding agents, and is
+  | the platform their work runs on. It is a node of a [Sparrow hub](#sparrow.hub) that it
+  | deploys and administers, the controller every machine links to over that hub's edge, the
+  | primitives its apps and plugins keep their data through, on Postgres or SQLite: collections,
+  | entities, jobs, blobs, events, settings, sealing, spaces, documents and messages.
+  |
+  | Version 0.2.0-draft of the Rookery spec: what Rookery does as seen from its boundary, by
+  | its operators, its people, its hosts and the clients that call it. It doesn't say how
+  | Rookery is built.
+}

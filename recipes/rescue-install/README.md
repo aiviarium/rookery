@@ -8,7 +8,7 @@ it in one of two ways:
 - **A Rookery server:** from your own machine, `rookery server install
   root@ADDRESS` once the server has booted from its disk.
 - **A host of a Rookery server you have,** such as a
-  [nest](../../docs/rookery/learn/use/machines.heron.md) for Incus and
+  [nest](../../docs/rookery/learn/use/machines.spar.md) for Incus and
   Docker machines: make an invite with `rookery host invite NAME --type nest
   --expires 24h --json | jq -r .token > invite`, copy the file to the rescue
   system and pass `--invite invite`. On its first

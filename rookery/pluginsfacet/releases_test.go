@@ -288,7 +288,7 @@ func TestAGitSourceSwitchesToReleasesInPlace(t *testing.T) {
 func bundle(t *testing.T, version string) []byte {
 	t.Helper()
 	files := map[string]string{}
-	for n, b := range heronFiles(t, map[string]string{
+	for n, b := range definitionFiles(t, map[string]string{
 		"notes/plugin.json": `{"id":"notes","version":"` + version + `","name":"Notes","entry":{"definition":"plugin.ts"}}`,
 		"notes/plugin.ts":   "// evaluated by the test's runtime\n",
 		"notes/data.txt":    "notes\n",

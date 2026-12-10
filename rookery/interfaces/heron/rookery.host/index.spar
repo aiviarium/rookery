@@ -1,0 +1,2162 @@
+// rookery.host 1.21.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// The host itself.
+host: service {
+  /// Who the host is, what runs on it and what was applied, without measuring anything.
+  status(): call(HostStatus)
+  /// Load, CPU, memory, filesystems, network, GPUs and unit states, read now.
+  stats(): call(Stats)
+  /// Reboots the host, powers it off or suspends it. Refused while sessions run, unless forced.
+  power(request: PowerRequest): call
+  /// Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves.
+  update(): call(Session)
+  /// Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced.
+  update_rookeryd(request: RookerydUpdate): call(RookerydUpdated)
+  /// Points the host at another hub: writes the primary address and its fallbacks to host.json atomically and answers them, leaving the current connection up. The next dial after a drop tries the primary, then each fallback in order.
+  set_hub(request: SetHub): call(SetHub)
+  /// Events about the host itself, such as low disk space or the agent's quota, until the caller ends the call: first each condition that is active, then each as it begins. A condition is told once and again only after it has cleared.
+  watch_events(): call(Stream(HostEvent))
+}
+
+/// Terminals and processes. Sessions of the agent account are shared with everyone who may use the host; those of other accounts are their opener's and of those who adopted them.
+sessions: service {
+  /// The sessions the caller may use, running and ended: every session of the agent account, and those of other accounts the caller opened or adopted.
+  list(): call(List(Session))
+  /// Every session on the host.
+  list_all(): call(List(Session))
+  /// Opens a terminal or a process as the agent account.
+  open(request: OpenSession): call(Session)
+  /// Opens a terminal or a process as another account, such as root.
+  open_privileged(request: OpenSessionAs): call(Session)
+  /// One session.
+  get(request: SessionId): call(Session)
+  /// Joins a session: its output as a byte stream, live, and the caller's input as another.
+  attach(request: AttachRequest): call(Attached)
+  /// A part of what a session wrote, by bytes or by its last lines.
+  output(request: OutputRequest): call(Output)
+  /// A terminal's screen as text.
+  screen(request: ScreenRequest): call(Screen)
+  /// Types into a terminal or writes to a process's input, without attaching.
+  write(request: WriteRequest): call
+  /// Gives a terminal a new size.
+  resize(request: ResizeRequest): call
+  /// Sends a signal to a session's process group.
+  signal(request: SignalRequest): call
+  /// Ends a session (HUP, then TERM and KILL for a terminal, KILL after 5 seconds for a process) and forgets it with its output.
+  close(request: SessionId): call
+  /// Makes the caller a participant of a session of another account, such as root's or an action's. Sessions of the agent account need none.
+  adopt(request: SessionId): call(Session)
+  /// Runs a command to its end as the agent account and answers its output.
+  exec(request: ExecRequest): call(ExecResult)
+  /// Runs a command to its end as another account, such as root.
+  exec_privileged(request: ExecAs): call(ExecResult)
+  /// The sessions the caller may use, then each change as it happens, until the caller ends the call.
+  watch(): call(Stream(SessionEvent))
+  /// Like watch, for the sessions the caller names: the snapshot and the changes of those alone, until the caller ends the call.
+  watch_only(request: WatchSessions): call(Stream(SessionEvent))
+}
+
+/// Files inside the host's roots: as the agent account, or with the methods ending in As, at manage, as another account such as root.
+files: service {
+  /// What a path is, or nothing when nothing is there.
+  stat(request: String): call(FileInfo | Null)
+  /// A page of what a folder holds.
+  list(request: ListRequest): call(Listing)
+  /// A file's content as a byte stream.
+  read(request: ReadRequest): call(FileData)
+  /// Writes a file from a byte stream.
+  write(request: WriteFile): call(FileInfo)
+  /// Removes a file, or a folder with recursive. Nothing there is no error.
+  remove(request: RemoveRequest): call
+  /// The accounts the file methods may act as, with their roots: root, the agent, the operator and the people's accounts.
+  accounts(): call(List(LocalAccount))
+  /// What a path is, as an account.
+  stat_as(request: StatAs): call(FileInfo | Null)
+  /// A page of what a folder holds, as an account.
+  list_as(request: ListAs): call(Listing)
+  /// A file's content as a byte stream, as an account.
+  read_as(request: ReadAs): call(FileData)
+  /// Writes a file from a byte stream as an account, which owns what it makes.
+  write_as(request: WriteAs): call(FileInfo)
+  /// Removes a file, or a folder with recursive, as an account. Nothing there is no error.
+  remove_as(request: RemoveAs): call
+  /// Renames a file or folder, a link itself, atomically within one root. Refused while anything is at the new path. Missing folders are not made.
+  rename(request: RenameRequest): call(FileInfo)
+  /// Renames a file or folder as an account, as rename does.
+  rename_as(request: RenameAs): call(FileInfo)
+}
+
+/// The host's systemd units.
+units: service {
+  /// The units and their state.
+  list(): call(List(SystemUnit))
+  /// One unit with its properties.
+  get(request: String): call(UnitDetail)
+  /// Starts, stops, restarts, reloads, enables or disables a unit.
+  act(request: UnitAction): call
+}
+
+/// The host's journal.
+logs: service {
+  /// Journal entries, oldest first.
+  read(request: LogQuery): call(JournalPage)
+  /// Journal entries, then each one as it is logged, until the caller ends the call.
+  follow(request: LogQuery): call(Stream(JournalEntry))
+}
+
+/// The host's processes.
+processes: service {
+  /// The processes, from /proc.
+  list(): call(List(Process))
+  /// Sends a signal to a process.
+  signal(request: ProcessSignal): call
+}
+
+/// Applying the host's profile with Ansible, locally.
+apply: service {
+  /// Unpacks a bundle, runs it with ansible-playbook on the host and streams its output. Cancelling the call stops it.
+  apply(request: ApplyRequest): call(Stream(ApplyEvent))
+}
+
+/// Port forwards and endpoint dialing, as byte streams.
+network: service {
+  /// The sockets listening on the host, to forward ports to.
+  listeners(): call(List(Listener))
+  /// A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte.
+  connect(request: PortConnect): call(Bytes)
+  /// A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources.
+  dial(request: EndpointDial): call(Bytes)
+  /// The ports Network.connect reaches: those the applied features declare.
+  ports(): call(List(ForwardPort))
+}
+
+/// Compose projects and volumes on the host's Docker engine, for rookery.services. Needs docker/engine applied.
+docker: service {
+  /// Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output.
+  deploy(request: ComposeDeploy): call(Stream(LogItem))
+  /// Starts, stops, restarts or takes down a project, streaming the output.
+  act(request: ComposeAction): call(Stream(LogItem))
+  /// A project's containers, with their state and health.
+  status(request: String): call(ProjectStatus)
+  /// A project's container logs, oldest first, then new lines with follow. Each item's fields hold its container's name under container.
+  logs(request: ComposeLogs): call(Stream(LogItem))
+  /// Every project on the host.
+  projects(): call(List(ProjectStatus))
+  /// The volumes on the engine.
+  volumes(request: VolumeQuery): call(List(DockerVolume))
+  /// One volume, measured.
+  volume(request: String): call(DockerVolume)
+  /// Makes a local volume labelled as Rookery's, and gives it its owner.
+  create_volume(request: VolumeCreate): call(DockerVolume)
+  /// Removes a volume. Refused while a container mounts it.
+  remove_volume(request: String): call
+}
+
+/// Terminals beyond a session's methods: programs in terminals that outlive rookeryd and the callers that attach to them. The per-terminal methods follow Sessions' rules of who may use what.
+terminals: service {
+  /// The terminal holder of the agent's terminals, started when it does not run.
+  status(): call(TerminalsStatus)
+  /// The templates terminals can be started as.
+  templates(): call(List(TerminalTemplate))
+  /// Starts a program or a template with its task in a terminal as the agent account.
+  run(request: TerminalRun): call(Session)
+  /// Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts.
+  send(request: TerminalSend): call(TerminalTurn)
+  /// Presses named keys in a terminal, encoded for the program's keyboard modes.
+  keys(request: TerminalKeys): call(TerminalTurn)
+  /// Waits until a terminal's program goes quiet, prints a text, or ends.
+  wait(request: TerminalWait): call(TerminalWaited)
+  /// Presses the stop key in a terminal and tells what happened. It never escalates.
+  interrupt(request: TerminalInterrupt): call(TerminalInterrupted)
+  /// Puts a file beside a terminal, on its host, for its program to read. It types nothing.
+  put(request: TerminalPut): call(TerminalPlaced)
+  /// Sets or removes a terminal's labels.
+  label(request: TerminalLabels): call(Session)
+  /// Sets whether a terminal replaces a lost program with a shell.
+  keep(request: TerminalKeep): call(Session)
+  /// Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it.
+  kill(request: SessionId): call(Session)
+}
+
+/// A queue for heavy commands, so agents on one host take turns. It orders work and limits nothing. A command asks for a tier (heavy, medium), never a number: the host's /etc/rookery/queue.json sets how many of each run at once.
+queue: service {
+  /// Asks for a place in a tier, from the local socket only. Answers waiting with the position each time it changes, then granted once; the place is held until the call ends, and expired is the last answer when the command has run for its timeout.
+  acquire(request: QueueRequest): call(Stream(QueueEvent))
+  /// The tiers, with the commands that run and those that wait.
+  list(): call(QueueState)
+  /// The tiers, then again at each change, until the caller ends the call.
+  watch(): call(Stream(QueueState))
+}
+
+/// Browser URLs that programs on a host ask to open, and where each went: to the host's own desktop, or to the user through the hub. A URL a program asks for is matched against the host's rules, so a sign-in reaches the user and needs no one at the desktop.
+urls: service {
+  /// Decides where a URL goes, from the local socket only: opens it on the host's desktop or records it for the user. to_user sends it to the user whatever the rules say.
+  open(request: OpenUrl): call(OpenResult)
+  /// The URLs that wait for the user, the newest first.
+  pending(): call(List(OpenRequest))
+  /// The URLs that wait for the user, then each new one, until the caller ends the call.
+  watch(): call(Stream(OpenRequest))
+  /// Forgets one of the URLs that wait for the user.
+  dismiss(request: u64): call
+}
+
+/// The windows that open on the host's desktop, and what its policy did with them.
+desktop: service {
+  /// Reports a window that opened and what the policy did with it, from the host's own watcher only.
+  report_window(request: WindowEvent): call
+  /// The last twenty windows first, then each as it is reported, until the caller ends the call.
+  watch_windows(): call(Stream(WindowEvent))
+}
+
+/// A terminal's size.
+TermSize: type {
+  /// Columns.
+  cols: u64
+  /// Rows.
+  rows: u64
+}
+
+/// The host's system.
+OsInfo: type {
+  /// The distribution, such as ubuntu.
+  name: String
+  /// Its version, such as 26.04.
+  version: String
+  /// The architecture, such as amd64.
+  arch: String
+  /// The kernel release.
+  kernel: String
+}
+
+/// What the last apply left on the host.
+Applied: type {
+  /// The profile revision it applied.
+  revision: u64
+  /// The SHA-256 of the bundle.
+  sha256: Bytes
+  /// When it ended.
+  at: Timestamp
+  /// Whether it succeeded.
+  ok: Bool
+}
+
+/// A folder the file methods may reach.
+FileRoot: type {
+  /// Its absolute path.
+  path: String
+  /// Whether files in it can be written.
+  writable: Bool
+  /// What it is, for people, such as the agent's home or a mount's filesystem.
+  label?: String
+}
+
+/// Who the host is and what it runs, read cheaply.
+HostStatus: type {
+  /// The host's id.
+  id: HostId
+  /// Its hostname.
+  hostname: String
+  /// The version of rookeryd.
+  version: String
+  /// Its system.
+  os: OsInfo
+  /// When it booted.
+  booted_at: Timestamp
+  /// What it was applied as.
+  type: HostType
+  /// The plugin features applied, as plugin/feature.
+  features: List(String)
+  /// The last apply. Absent before the first.
+  applied?: Applied
+  /// Where the file methods may go.
+  roots: List(FileRoot)
+  /// How many sessions are running.
+  sessions: u64
+  /// The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart.
+  build?: Bytes
+  /// Free space on the root filesystem and the agent account's quota. Absent where the filesystem cannot be read.
+  storage?: StorageStatus
+  /// How the host's link to the hub runs. Absent from a rookeryd of an earlier release.
+  link?: HostLink
+}
+
+/// How a host's link to the hub runs.
+HostLink: type {
+  /// The hub address the link reached, such as https://hub.example.com:7443.
+  hub: String
+  /// quic, or websocket when QUIC could not get through.
+  transport: String
+  /// The TLS key exchange group the link settled on, such as X25519MLKEM768. Absent when the transport does not say.
+  group?: String
+  /// When the link came up.
+  since: Timestamp
+}
+
+/// How much room the host has, read cheaply.
+StorageStatus: type {
+  /// Free bytes on the root filesystem, for programs that are not root.
+  free_bytes: u64
+  /// The root filesystem's size in bytes.
+  total_bytes: u64
+  /// The agent account's disk quota. Absent when the host sets none or cannot read it.
+  quota?: QuotaStatus
+}
+
+/// A disk quota in bytes.
+QuotaStatus: type {
+  /// What the agent account uses on the filesystem that is closest to its limit.
+  used_bytes: u64
+  /// The block soft limit, or the hard limit when there is no soft one.
+  limit_bytes: u64
+}
+
+/// What happened to the host.
+HostEvent: type {
+  /// What it tells.
+  kind: HostEventKind
+  /// The filesystem it is about, such as / or the mount a quota is on.
+  path: String
+  /// Bytes left: the free space, or what is left of the quota.
+  free_bytes: u64
+  /// Bytes in all: the filesystem's size, or the quota's limit.
+  total_bytes: u64
+  /// When it was seen.
+  at: Timestamp
+}
+
+/// What a host event tells.
+HostEventKind: enum {
+  /// The root filesystem has less than 10% or 5 GiB free. It clears above 15%.
+  low_storage: Self
+  /// The agent account has used 90% of its disk quota. It clears under 85%.
+  quota_low: Self
+}
+
+/// Memory in bytes.
+Memory: type {
+  /// In all.
+  total: u64
+  /// In use.
+  used: u64
+  /// Available to programs.
+  available: u64
+}
+
+/// A mounted filesystem, in bytes.
+Filesystem: type {
+  /// Where it is mounted.
+  mount: String
+  /// Its type, such as ext4.
+  fstype: String
+  /// Its size.
+  total: u64
+  /// Used.
+  used: u64
+  /// Available.
+  available: u64
+}
+
+/// A network interface.
+NetInterface: type {
+  /// Its name, such as eth0 or wg0.
+  name: String
+  /// Its addresses, with prefix length.
+  addresses: List(String)
+  /// Bytes received since boot.
+  rx_bytes: u64
+  /// Bytes sent since boot.
+  tx_bytes: u64
+}
+
+/// A GPU.
+Gpu: type {
+  /// Its model.
+  name: String
+  /// Its memory in bytes.
+  memory_total: u64
+  /// Memory in use.
+  memory_used: u64
+  /// Its load, from 0 to 1.
+  utilization: Float
+}
+
+/// How many systemd units are in each state.
+UnitCounts: type {
+  /// Active.
+  active: u64
+  /// Failed.
+  failed: u64
+  /// Inactive.
+  inactive: u64
+}
+
+/// The host's load, measured now.
+Stats: type {
+  /// When it was read.
+  at: Timestamp
+  /// The load averages over 1, 5 and 15 minutes.
+  load: List(Float)
+  /// Logical CPUs.
+  cpus: u64
+  /// CPU use since the last read, from 0 to 1.
+  cpu: Float
+  /// Memory.
+  memory: Memory
+  /// Swap.
+  swap: Memory
+  /// Mounted filesystems.
+  filesystems: List(Filesystem)
+  /// Network interfaces.
+  network: List(NetInterface)
+  /// GPUs.
+  gpus: List(Gpu)
+  /// Unit states.
+  units: UnitCounts
+  /// Milliseconds since boot.
+  uptime_ms: u64
+}
+
+/// What to do with the host's power.
+PowerVerb: enum {
+  /// Restart it.
+  reboot: Self
+  /// Turn it off.
+  poweroff: Self
+  /// Suspend it.
+  suspend: Self
+}
+
+/// A power change.
+PowerRequest: type {
+  /// What to do.
+  verb: PowerVerb
+  /// Do it although sessions run.
+  force: Bool
+}
+
+/// A session's id on its host.
+SessionId = Uuid
+
+/// What a session runs.
+SessionKind: enum {
+  /// A program on a pseudo-terminal, kept with its screen. It outlives rookeryd.
+  terminal: Self
+  /// A program with piped standard input, output and error. It ends with rookeryd.
+  process: Self
+}
+
+/// Whether a session runs.
+SessionState: enum {
+  /// It runs.
+  running: Self
+  /// Its program ended. Its output is kept until it is closed.
+  exited: Self
+}
+
+/// A terminal or a process on the host.
+Session: type {
+  /// Its id.
+  id: SessionId
+  /// What it runs.
+  kind: SessionKind
+  /// Its title.
+  title?: String
+  /// The program and its arguments.
+  command: List(String)
+  /// The folder it started in.
+  cwd?: String
+  /// The account it runs as.
+  account: String
+  /// Who opened it.
+  owner: Principal
+  /// Its owner and those who adopted it. Anyone with use on the host may use a session of the agent account.
+  participants: List(Principal)
+  /// The method that started it, such as Host.update.
+  action?: String
+  /// Whether it runs.
+  state: SessionState
+  /// How its program ended, once it has.
+  exit_code?: Int
+  /// When it started.
+  started_at: Timestamp
+  /// When its program ended.
+  ended_at?: Timestamp
+  /// A terminal's size.
+  size?: TermSize
+  /// How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB.
+  output_bytes: u64
+  /// Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these.
+  lasting?: Bool
+  /// Labels of a terminal, key=value, for people and programs.
+  labels?: Map(String, String)
+  /// The template a terminal was started from.
+  template?: String
+  /// Whether a terminal replaces a lost program with a shell.
+  keep?: Bool
+}
+
+/// A session to open.
+OpenSession: type {
+  /// A terminal or a process.
+  kind: SessionKind
+  /// The program and its arguments. Empty for the account's login shell.
+  command: List(String)
+  /// The folder to start in. The account's home by default.
+  cwd?: String
+  /// Variables to add to its environment.
+  env: Map(String, String)
+  /// A title.
+  title?: String
+  /// A terminal's size.
+  size?: TermSize
+  /// End it after this long.
+  timeout_ms?: u64
+  /// Standard input to write first, for a process.
+  input?: Bytes
+}
+
+/// A session to open as another account.
+OpenSessionAs: type {
+  /// The account, such as root or the operator.
+  account: String
+  /// The session.
+  session: OpenSession
+}
+
+/// Joining a session.
+AttachRequest: type {
+  /// The session.
+  session: SessionId
+  /// Output from this byte offset, or the oldest kept. Absent: a terminal's current screen drawn with its modes and scrollback, then its output; a process's output from its start.
+  from?: u64
+  /// Only watch; send no input.
+  read_only: Bool
+  /// What the caller types, until it ends the call. Empty when read-only.
+  input: sparrow.ByteStream
+  /// The viewer's size, which the terminal takes. Absent: the terminal keeps its size.
+  size?: TermSize
+  /// What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0; the viewer's emulator reports focus to the program itself), 3 replies its emulator made to the program's queries, which do not count as typing. While a viewer that types is attached, its emulator answers the program's queries; with none, the host's does.
+  control?: sparrow.ByteStream
+}
+
+/// A session joined.
+Attached: type {
+  /// The session as it is now.
+  session: Session
+  /// The output offset the stream starts at.
+  offset: u64
+  /// What the session writes, until its program ends or the caller leaves. A viewer that falls more than 1 MiB behind gets the terminal reset (ESC c) and drawn again instead of what it missed.
+  output: sparrow.ByteStream
+}
+
+/// Which output of a process.
+OutputStream: enum {
+  /// Standard output and error as they came.
+  merged: Self
+  /// Standard output.
+  stdout: Self
+  /// Standard error.
+  stderr: Self
+}
+
+/// A part of a session's output.
+OutputRequest: type {
+  /// The session.
+  session: SessionId
+  /// For a process. merged by default.
+  stream?: OutputStream
+  /// From this byte offset.
+  from?: u64
+  /// At most this many bytes.
+  limit?: u64
+  /// Only the last lines, instead of from.
+  tail_lines?: u64
+}
+
+/// A part of a session's output.
+Output: type {
+  /// The bytes.
+  data: Bytes
+  /// The offset of the first byte.
+  from: u64
+  /// The offset after the last byte.
+  next: u64
+  /// Whether the program ended and nothing more will come.
+  ended: Bool
+}
+
+/// A terminal's screen.
+ScreenRequest: type {
+  /// The session.
+  session: SessionId
+  /// Keep colours and attributes as escape sequences.
+  ansi: Bool
+  /// Also this many lines of scrollback, above the screen's lines. A terminal keeps 5000.
+  history?: u64
+}
+
+/// A terminal as it looks now.
+Screen: type {
+  /// Its lines, top first.
+  lines: List(String)
+  /// The cursor's row, from 0.
+  cursor_row: u64
+  /// The cursor's column, from 0.
+  cursor_col: u64
+  /// Its size.
+  size: TermSize
+  /// The output offset it shows.
+  offset: u64
+}
+
+/// A new terminal size.
+ResizeRequest: type {
+  /// The session.
+  session: SessionId
+  /// Its size.
+  size: TermSize
+}
+
+/// A signal to send. Readers refuse values they don't know.
+Signal: enum {
+  /// SIGINT.
+  int: Self
+  /// SIGTERM.
+  term: Self
+  /// SIGHUP.
+  hup: Self
+  /// SIGKILL.
+  kill: Self
+  /// SIGQUIT.
+  quit: Self
+  /// SIGUSR1.
+  usr1: Self
+  /// SIGUSR2.
+  usr2: Self
+}
+
+/// A signal for a session's process group.
+SignalRequest: type {
+  /// The session.
+  session: SessionId
+  /// The signal.
+  signal: Signal
+}
+
+/// Input for a session, without attaching.
+WriteRequest: type {
+  /// The session.
+  session: SessionId
+  /// What to type or write. It is never recorded.
+  data: Bytes
+}
+
+/// A command to run to its end.
+ExecRequest: type {
+  /// The program and its arguments, never one line for a shell.
+  command: List(String)
+  /// The folder to run in.
+  cwd?: String
+  /// Variables to add.
+  env: Map(String, String)
+  /// Its standard input.
+  stdin?: Bytes
+  /// At most this long. 60 seconds by default, an hour at most.
+  timeout_ms?: u64
+}
+
+/// A command to run as another account.
+ExecAs: type {
+  /// The account, such as root.
+  account: String
+  /// The command.
+  exec: ExecRequest
+}
+
+/// How a command ended.
+ExecResult: type {
+  /// Its exit status; -1 when a signal ended it.
+  exit_code: Int
+  /// Its standard output, cut to what one message holds.
+  stdout: Bytes
+  /// Its standard error, likewise.
+  stderr: Bytes
+  /// Whether output was cut.
+  truncated: Bool
+  /// Whether its timeout ended it.
+  timed_out: Bool
+}
+
+/// What a path is.
+FileKind: enum {
+  /// A regular file.
+  file: Self
+  /// A folder.
+  directory: Self
+  /// A symbolic link.
+  symlink: Self
+  /// Anything else, such as a socket.
+  other: Self
+}
+
+/// What a path is.
+FileInfo: type {
+  /// Its absolute path.
+  path: String
+  /// What it is.
+  kind: FileKind
+  /// Its size in bytes.
+  size: u64
+  /// Its permission bits.
+  mode: u64
+  /// When it last changed.
+  modified_at: Timestamp
+  /// Where a symbolic link points.
+  target?: String
+}
+
+/// A folder to list.
+ListRequest: type {
+  /// Its absolute path, inside a root.
+  path: String
+  /// At most this many items. The callee may give fewer, and caps it.
+  limit?: u64
+  /// Go on after this position, from next of the previous page.
+  after?: Cursor
+}
+
+/// A page of a folder's entries, by name.
+Listing: type {
+  /// The folder.
+  path: String
+  /// Its entries.
+  entries: List(FileInfo)
+  /// Where the next page starts. Absent on the last page.
+  next?: Cursor
+}
+
+/// A file to read.
+ReadRequest: type {
+  /// Its absolute path, inside a root.
+  path: String
+  /// From this byte.
+  offset?: u64
+  /// At most this many bytes.
+  length?: u64
+}
+
+/// A file's content.
+FileData: type {
+  /// The file.
+  info: FileInfo
+  /// The SHA-256 of the whole file, for ifMatch.
+  sha256: Bytes
+  /// The bytes asked for.
+  data: sparrow.ByteStream
+}
+
+/// A file to write.
+WriteFile: type {
+  /// Its absolute path, inside a writable root. Missing folders are made.
+  path: String
+  /// Its new content.
+  data: sparrow.ByteStream
+  /// Write only while the file's SHA-256 is this. Empty: only if it does not exist.
+  if_match?: Bytes
+  /// Replace a file that exists. Implied by ifMatch.
+  overwrite: Bool
+  /// Its permission bits. 0644 by default.
+  mode?: u64
+}
+
+/// A path to remove.
+RemoveRequest: type {
+  /// Its absolute path, inside a writable root, never a root itself.
+  path: String
+  /// Also a folder with what it holds.
+  recursive: Bool
+}
+
+/// A systemd unit and its state.
+SystemUnit: type {
+  /// Its name, such as ssh.service.
+  name: String
+  /// Its description.
+  description: String
+  /// Its load state, such as loaded.
+  load: String
+  /// Its active state, such as active or failed.
+  active: String
+  /// Its sub-state, such as running.
+  sub: String
+  /// Its unit file state, such as enabled.
+  enabled?: String
+}
+
+/// A unit with all its properties.
+UnitDetail: type {
+  /// The unit.
+  unit: SystemUnit
+  /// Its properties, as systemctl show gives them.
+  properties: Map(String, String)
+}
+
+/// What to do to a unit.
+UnitVerb: enum {
+  /// Start it.
+  start: Self
+  /// Stop it.
+  stop: Self
+  /// Restart it.
+  restart: Self
+  /// Reload its configuration.
+  reload: Self
+  /// Start it at boot.
+  enable: Self
+  /// Don't start it at boot.
+  disable: Self
+}
+
+/// An action on a unit.
+UnitAction: type {
+  /// The unit.
+  unit: String
+  /// What to do.
+  verb: UnitVerb
+}
+
+/// Which journal entries.
+LogQuery: type {
+  /// Only this unit's.
+  unit?: String
+  /// From this time.
+  since?: Timestamp
+  /// After this entry's cursor, instead of since.
+  after?: Cursor
+  /// Only entries at this priority or more urgent, from 0 (emerg) to 7 (debug).
+  priority?: u64
+  /// At most this many entries, for read.
+  limit?: u64
+}
+
+/// One journal entry.
+JournalEntry: type {
+  /// Its position, for after.
+  cursor: Cursor
+  /// When it was logged.
+  at: Timestamp
+  /// Its unit.
+  unit?: String
+  /// Its priority, from 0 to 7.
+  priority: u64
+  /// Its message.
+  message: String
+  /// The process that logged it.
+  pid?: u64
+}
+
+/// Journal entries, oldest first.
+JournalPage: type {
+  /// The entries.
+  entries: List(JournalEntry)
+  /// The cursor to read on from.
+  next?: Cursor
+}
+
+/// A process on the host.
+Process: type {
+  /// Its id.
+  pid: u64
+  /// Its parent's id.
+  ppid: u64
+  /// The account it runs as.
+  user: String
+  /// Its name.
+  name: String
+  /// Its command line.
+  command: List(String)
+  /// Its state letter, such as R or S.
+  state: String
+  /// Its CPU use, from 0 to the number of CPUs.
+  cpu: Float
+  /// Its resident memory in bytes.
+  memory: u64
+  /// When it started.
+  started_at: Timestamp
+}
+
+/// A signal for a process.
+ProcessSignal: type {
+  /// The process.
+  pid: u64
+  /// The signal.
+  signal: Signal
+}
+
+/// A provisioning bundle to apply.
+ApplyRequest: type {
+  /// The bundle: the role, the features, the variables and the secrets of one apply, as a tar archive.
+  bundle: sparrow.ByteStream
+  /// The bundle's SHA-256. A bundle that does not match is refused.
+  sha256: Bytes
+  /// The profile revision it was built from.
+  revision: u64
+  /// Only report what would change.
+  check: Bool
+  /// Only the tasks with these tags. Empty: all.
+  tags: List(String)
+  /// The features the profile lists, in its order, each with its definition and its config. rookeryd hands them to the role and, once the apply succeeds, publishes a facet for each.
+  features: List(AppliedFeature)
+}
+
+/// How a task of an apply went.
+TaskStatus: enum {
+  /// It changed nothing.
+  ok: Self
+  /// It changed something.
+  changed: Self
+  /// It failed.
+  failed: Self
+  /// It did not apply.
+  skipped: Self
+}
+
+/// A task of an apply that ended.
+TaskEvent: type {
+  /// The play.
+  play: String
+  /// The task.
+  task: String
+  /// How it went.
+  status: TaskStatus
+  /// How long it took.
+  duration_ms: u64
+  /// The feature the task belongs to, as plugin/feature. Absent for the host's own tasks.
+  feature?: String
+  /// What a failed task said, one line.
+  message?: String
+}
+
+/// How an apply ended.
+ApplyResult: type {
+  /// Whether it succeeded.
+  ok: Bool
+  /// The revision applied.
+  revision: u64
+  /// Tasks that changed something.
+  changed: u64
+  /// Tasks that failed.
+  failed: u64
+  /// Tasks skipped.
+  skipped: u64
+  /// Why it failed.
+  failure?: Failure
+}
+
+/// One event of an apply.
+ApplyEvent: union {
+  /// A line of its output.
+  log: LogItem
+  /// A task ended.
+  task: TaskEvent
+  /// The apply ended. Always the last event.
+  result: ApplyResult
+}
+
+/// A socket listening on the host.
+Listener: type {
+  /// The address it listens on.
+  address: String
+  /// Its port.
+  port: u64
+  /// tcp or udp.
+  protocol: Protocol
+  /// The program that listens.
+  process?: String
+}
+
+/// A TCP connection to the host's loopback.
+PortConnect: type {
+  /// A port on 127.0.0.1 that a feature declares.
+  port: u64
+  /// What the caller sends, until it ends the call.
+  data: sparrow.ByteStream
+}
+
+/// A TCP connection to an address on one of the host's networks.
+EndpointDial: type {
+  /// An IP address or a DNS name on a network of the host's own interfaces.
+  address: String
+  /// A port, from 1 to 65535.
+  port: u64
+  /// What the caller sends, until it ends the call.
+  data: sparrow.ByteStream
+}
+
+/// A feature an apply applies.
+AppliedFeature: type {
+  /// The plugin's id.
+  plugin: String
+  /// The plugin's version.
+  version: String
+  /// The feature, as the plugin's stored definition has it.
+  definition: FeatureDefinition
+  /// The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. Its declared secrets are not in it: they travel as the apply's variables.
+  config: Bytes
+  /// For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them.
+  interfaces?: List(Bytes)
+  /// The packages its selections resolve to, which the core packages role installs and removes.
+  packages?: List(PackageSelection)
+  /// Each selection's packages, by its config field's name, which the feature's tasks read as rookery_\<plugin>_\<field>.
+  package_fields?: Map(String, List(PackageSelection))
+  /// The catalogue file in the plugin's folder, whose entries the packages role reads for a recipe's removal tasks file.
+  catalogue?: String
+}
+
+/// A port on the host's loopback that an applied feature declares.
+ForwardPort: type {
+  /// The feature, as plugin/feature.
+  feature: String
+  /// The port.
+  port: u64
+  /// Its name within the feature, such as rdp.
+  name: String
+  /// Its name for people.
+  label: String
+  /// What it speaks: rdp, vnc, http or tcp.
+  protocol: String
+}
+
+/// Updating rookeryd.
+RookerydUpdate: type {
+  /// Fetch and replace it even when the build that runs is the server's.
+  force: Bool
+}
+
+/// How updating rookeryd went.
+RookerydUpdated: type {
+  /// The SHA-256 of the program that ran.
+  from: Bytes
+  /// The SHA-256 of the program in place now.
+  to: Bytes
+  /// The version in place now.
+  version: String
+  /// Whether the program was replaced. rookeryd then restarts, which ends the host's processes; its terminals keep running.
+  updated: Bool
+}
+
+/// A path to look at as an account.
+StatAs: type {
+  /// The account to act as: root, agent, operator or an account's own name.
+  account: String
+  /// Its absolute path, inside one of the account's roots.
+  path: String
+}
+
+/// A folder to list as an account.
+ListAs: type {
+  /// The account to act as: root, agent, operator or an account's own name.
+  account: String
+  /// Its absolute path, inside one of the account's roots.
+  path: String
+  /// At most this many items. The callee may give fewer, and caps it.
+  limit?: u64
+  /// Go on after this position, from next of the previous page.
+  after?: Cursor
+}
+
+/// A file to read as an account.
+ReadAs: type {
+  /// The account to act as: root, agent, operator or an account's own name.
+  account: String
+  /// Its absolute path, inside one of the account's roots.
+  path: String
+  /// From this byte.
+  offset?: u64
+  /// At most this many bytes.
+  length?: u64
+}
+
+/// A file to write as an account.
+WriteAs: type {
+  /// The account to act as: root, agent, operator or an account's own name.
+  account: String
+  /// Its absolute path, inside a writable root of the account. Missing folders are made.
+  path: String
+  /// Its new content.
+  data: sparrow.ByteStream
+  /// Write only while the file's SHA-256 is this. Empty: only if it does not exist.
+  if_match?: Bytes
+  /// Replace a file that exists. Implied by ifMatch.
+  overwrite: Bool
+  /// Its permission bits. 0644 by default.
+  mode?: u64
+}
+
+/// A path to remove as an account.
+RemoveAs: type {
+  /// The account to act as: root, agent, operator or an account's own name.
+  account: String
+  /// Its absolute path, inside a writable root of the account, never a root itself.
+  path: String
+  /// Also a folder with what it holds.
+  recursive: Bool
+}
+
+/// An account the file methods may act as.
+LocalAccount: type {
+  /// What to name it as: root, agent, operator or the account's own name.
+  name: String
+  /// Its system account.
+  user: String
+  /// Its uid.
+  uid: u64
+  /// Its home folder.
+  home: String
+  /// Where it may go, its home or the whole system first.
+  roots: List(FileRoot)
+}
+
+/// A file of a project, written beside its compose.yaml.
+ComposeFile: type {
+  /// Where, relative to the project's folder, such as files/0-nginx.conf. No .. and no absolute paths.
+  path: String
+  /// Its content.
+  content: Bytes
+  /// Its mode; 0644 by default.
+  mode?: u64
+}
+
+/// A project to write and bring up.
+ComposeDeploy: type {
+  /// The project: the service's id as 32 hex digits. Compose runs it as rookery-\<project>.
+  project: String
+  /// The Compose file. It holds no secret values.
+  compose: String
+  /// Secret variables. Written to secrets.env with mode 0600 and given to docker compose in its environment, never on a command line or in a log.
+  env: Map(String, String)
+  /// Files the Compose file mounts. Files of the folder not listed are removed.
+  files: List(ComposeFile)
+  /// Pull the images even when the engine has them.
+  pull: Bool
+  /// The service's name, for people.
+  name?: String
+  /// The revision of the service it is.
+  revision?: u64
+}
+
+/// What to do with a project.
+ComposeVerb: enum {
+  /// Start its containers.
+  start: Self
+  /// Stop its containers.
+  stop: Self
+  /// Restart its containers.
+  restart: Self
+  /// Remove its containers and networks, then its folder. Named volumes stay unless removeVolumes.
+  down: Self
+}
+
+/// An action on a project.
+ComposeAction: type {
+  /// The project.
+  project: String
+  /// What to do.
+  verb: ComposeVerb
+  /// With down: also remove the volumes the Compose file itself declares. Volumes made with createVolume are external to it and stay.
+  remove_volumes: Bool
+}
+
+/// What a container is doing. Readers treat values they don't know as unknown.
+ContainerState: enum {
+  /// Made, never started.
+  created: Self
+  /// Running.
+  running: Self
+  /// Paused.
+  paused: Self
+  /// Restarting.
+  restarting: Self
+  /// Its process ended.
+  exited: Self
+  /// Broken; the engine could not remove it.
+  dead: Self
+  /// Being removed.
+  removing: Self
+  /// The engine said something else.
+  unknown: Self
+}
+
+/// A container's health check.
+ContainerHealth: enum {
+  /// It has none.
+  none: Self
+  /// In its start period.
+  starting: Self
+  /// Passing.
+  healthy: Self
+  /// Failing.
+  unhealthy: Self
+}
+
+/// A container port published on the host.
+PublishedPort: type {
+  /// The port in the container.
+  container: u64
+  /// The port on the host.
+  host?: u64
+  /// tcp or udp.
+  protocol: Protocol
+  /// The host address it is bound to.
+  address?: String
+}
+
+/// A container of a project.
+ContainerInfo: type {
+  /// Its name.
+  name: String
+  /// The engine's id.
+  id: String
+  /// Its service in the Compose file.
+  service: String
+  /// What it is doing.
+  state: ContainerState
+  /// Its health check.
+  health: ContainerHealth
+  /// The engine's words for it, such as Up 2 minutes.
+  status: String
+  /// Its image.
+  image: String
+  /// How it ended, once it has.
+  exit_code?: Int
+  /// Its published ports.
+  ports: List(PublishedPort)
+}
+
+/// A project on the host.
+ProjectStatus: type {
+  /// The project.
+  project: String
+  /// Whether its folder is there.
+  deployed: Bool
+  /// When its Compose file was last written.
+  deployed_at?: Timestamp
+  /// The SHA-256 of its Compose file.
+  sha256?: Bytes
+  /// The service's name when it was deployed.
+  name?: String
+  /// The revision deployed.
+  revision?: u64
+  /// Its containers, stopped ones too.
+  containers: List(ContainerInfo)
+}
+
+/// Which logs of a project.
+ComposeLogs: type {
+  /// The project.
+  project: String
+  /// The last this many lines of each container first; 100 by default.
+  tail?: u64
+  /// Then each new line, until the caller ends the call.
+  follow: Bool
+  /// Only this service of the Compose file.
+  service?: String
+}
+
+/// A volume on the host's engine.
+DockerVolume: type {
+  /// Its name.
+  name: String
+  /// Its driver, such as local.
+  driver: String
+  /// Its labels. rookery.volume=\<name> marks Rookery's.
+  labels: Labels
+  /// Where its data is on the host.
+  mountpoint?: String
+  /// When it was made.
+  created_at?: Timestamp
+  /// How much it holds, when measured.
+  size_bytes?: u64
+  /// The containers that mount it, stopped ones too.
+  containers: List(String)
+  /// The projects of those containers, from their rookery.service label.
+  projects: List(String)
+}
+
+/// A volume to make.
+VolumeCreate: type {
+  /// Its name: letters, digits, _, . and -, starting with a letter or digit.
+  name: String
+  /// More labels. rookery.volume=\<name> is always set.
+  labels: Labels
+  /// uid:gid to give its root folder once it is made, for images that do not run as root.
+  owner?: String
+}
+
+/// Which volumes.
+VolumeQuery: type {
+  /// Every volume, not only Rookery's.
+  all: Bool
+  /// Measure how much each holds, which takes longer.
+  sizes: Bool
+}
+
+/// A change to the sessions.
+SessionEvent: type {
+  /// What it tells.
+  kind: SessionEventKind
+  /// The sessions: all of them in a snapshot, the one that changed otherwise.
+  sessions: List(Session)
+  /// The session that is gone.
+  removed?: SessionId
+  /// What changed, such as created, title, labels, size, finished or keep.
+  change?: String
+}
+
+/// The host's terminal holder, for the agent's terminals.
+TerminalsStatus: type {
+  /// Whether terminals work: the holder runs or started.
+  available: Bool
+  /// Always set: rookeryd starts the holder from its own program.
+  managed: Bool
+  /// The program rookeryd starts holders from.
+  path: String
+  /// The version of the program the holder runs. A holder keeps it until it holds no terminals.
+  version?: String
+  /// The version of the protocol rookeryd and the holder speak.
+  generation?: u64
+  /// Always empty.
+  missing: List(String)
+  /// What is wrong, when something is.
+  problem?: String
+}
+
+/// What a session event tells.
+SessionEventKind: enum {
+  /// Every session the caller may use, now.
+  snapshot: Self
+  /// A session started or changed.
+  changed: Self
+  /// A session is gone.
+  removed: Self
+}
+
+/// A role a terminal can be started as, such as a reviewer: a command and the instructions sent first. A host declares them in /etc/rookery/templates.d.
+TerminalTemplate: type {
+  /// Its name.
+  name: String
+  /// What it is for.
+  description: String
+  /// The command it runs.
+  command: String
+  /// Why it cannot be used, when it cannot.
+  error?: String
+}
+
+/// A program or a template to run in a terminal as the agent account.
+TerminalRun: type {
+  /// A template's name, from templates.
+  template?: String
+  /// The program and its arguments. Empty, without a template: the agent's shell.
+  command: List(String)
+  /// The first message: a template sends it after its instructions once its program has drawn itself and gone quiet; a command gets it as its last argument.
+  task?: String
+  /// A title.
+  title?: String
+  /// The folder to start in. The agent's home by default.
+  cwd?: String
+  /// Variables to add to its environment.
+  env: Map(String, String)
+  /// Labels to give it.
+  labels: Map(String, String)
+  /// Replace a lost program with a shell.
+  keep: Bool
+  /// Its size until a viewer attaches.
+  size?: TermSize
+}
+
+/// How a wait ended.
+TerminalWaited: type {
+  /// False when the timeout came first: the program still works.
+  ended: Bool
+  /// status (it went quiet), exit, output, timeout or not_started.
+  reason: String
+  /// working or idle then.
+  status?: String
+  /// How the program ended, when it did.
+  exit_code?: Int
+  /// The program's turn: it goes up each time the program goes quiet after writing.
+  turn: u64
+}
+
+/// What typing into a terminal did.
+TerminalTurn: type {
+  /// The program's turn when it went in.
+  turn: u64
+  /// working or idle when it went in.
+  status?: String
+  /// Whether the program wrote within 5 seconds.
+  started?: Bool
+  /// With wait: how that turn ended.
+  waited?: TerminalWaited
+}
+
+/// Text to paste into a terminal and submit with Enter.
+TerminalSend: type {
+  /// The terminal.
+  session: SessionId
+  /// The text. It is never recorded.
+  text: String
+  /// idle or working: type only when the program is exactly this.
+  only_if?: String
+  /// Then wait for the turn it started.
+  wait: Bool
+  /// With wait: at most this long, 180 seconds by default.
+  timeout_ms?: u64
+}
+
+/// Keys to press in a terminal.
+TerminalKeys: type {
+  /// The terminal.
+  session: SessionId
+  /// Key names: enter, esc, tab, up, ctrl+c, alt+x, f5, a.
+  keys: List(String)
+}
+
+/// Waiting on a terminal's program.
+TerminalWait: type {
+  /// The terminal.
+  session: SessionId
+  /// Until what it prints from now on, without escape sequences, contains this text. Absent: until it goes quiet.
+  output?: String
+  /// At most this long, 180 seconds by default.
+  timeout_ms?: u64
+}
+
+/// Stopping what a terminal's program does.
+TerminalInterrupt: type {
+  /// The terminal.
+  session: SessionId
+  /// How long to watch for an effect, 10 seconds by default.
+  timeout_ms?: u64
+  /// esc or ctrl+c. Absent: ctrl+c.
+  key?: String
+}
+
+/// What pressing the stop key did.
+TerminalInterrupted: type {
+  /// stopped, exited or unknown.
+  outcome: String
+  /// The key pressed.
+  key: String
+}
+
+/// A file to put beside a terminal for its program to read, such as a pasted image.
+TerminalPut: type {
+  /// The terminal.
+  session: SessionId
+  /// The file's name, kept so its extension stays.
+  name: String
+  /// Its content, at most 8 MiB.
+  data: sparrow.ByteStream
+}
+
+/// Where a file landed.
+TerminalPlaced: type {
+  /// Its path on the host. It is removed with the terminal.
+  path: String
+  /// Its size.
+  bytes: u64
+}
+
+/// Labels to set on a terminal.
+TerminalLabels: type {
+  /// The terminal.
+  session: SessionId
+  /// key=value to set; an empty value removes the label. Keys starting with rookery. are rookeryd's.
+  labels: Map(String, String)
+}
+
+/// Whether a terminal replaces a lost program with a shell.
+TerminalKeep: type {
+  /// The terminal.
+  session: SessionId
+  /// Whether it does.
+  keep: Bool
+}
+
+/// Which sessions to watch.
+WatchSessions: type {
+  /// The sessions, at least one. Events come only for these, and the snapshot holds those of them that exist and the caller may use. A session that doesn't exist yet is heard of when it appears.
+  sessions: List(SessionId)
+}
+
+/// A path to rename, or move within its root.
+RenameRequest: type {
+  /// Its absolute path, inside a writable root, never a root itself.
+  from: String
+  /// Where it goes: an absolute path in the same root, whose folder exists and which nothing is at.
+  to: String
+}
+
+/// A path to rename as an account.
+RenameAs: type {
+  /// The account to act as: root, agent, operator or an account's own name.
+  account: String
+  /// Its absolute path, inside a writable root of the account, never a root itself.
+  from: String
+  /// Where it goes: an absolute path in the same root, whose folder exists and which nothing is at.
+  to: String
+}
+
+/// A command asking for a place in a tier of the host's queue.
+QueueRequest: type {
+  /// The tier, such as heavy or medium.
+  tier: String
+  /// How long the command may run, in milliseconds. Required: zero is refused. The host cuts it to its longest.
+  timeout_ms: u64
+  /// The command, its arguments joined by spaces, for display.
+  command: String
+  /// The process of box that runs the command.
+  pid: u32
+  /// Set when the command already runs, after rookeryd restarted: it gets its place at once, even above the tier's number.
+  running?: Bool
+}
+
+/// What happened to a command's place.
+QueueEventKind: enum {
+  /// The command waits for a place.
+  waiting: Self
+  /// The command has its place and may start.
+  granted: Self
+  /// The command has run for its timeout: its place is free and box stops it.
+  expired: Self
+}
+
+/// A command's progress in the queue.
+QueueEvent: type {
+  /// What happened.
+  kind: QueueEventKind
+  /// With waiting: how many commands wait ahead of this one.
+  position?: u32
+  /// How many commands of the tier run now.
+  running: u32
+  /// How many commands of the tier may run at once.
+  limit: u32
+  /// The longest timeout the host allows, which the command's timeout was cut to when it was above.
+  max_timeout_ms: u64
+}
+
+/// A command in a tier.
+QueueEntry: type {
+  /// Its number in the queue, for as long as the host runs rookeryd.
+  id: u64
+  /// The command, its arguments joined by spaces.
+  command: String
+  /// The process of box that runs it.
+  pid: u32
+  /// The account that asked.
+  account: String
+  /// When it joined the queue, or started running, once it does.
+  since: Timestamp
+  /// Its timeout, in milliseconds, after the host cut it.
+  timeout_ms: u64
+}
+
+/// A tier and what is in it.
+QueueTier: type {
+  /// The tier's name.
+  name: String
+  /// How many commands may run at once.
+  limit: u32
+  /// The commands that run, the oldest first.
+  running: List(QueueEntry)
+  /// The commands that wait, the next first.
+  waiting: List(QueueEntry)
+}
+
+/// Every tier of the host's queue.
+QueueState: type {
+  /// The tiers, by name.
+  tiers: List(QueueTier)
+}
+
+/// A URL a program asks the host to open.
+OpenUrl: type {
+  /// The URL.
+  url: String
+  /// The program that asked, such as chrome, when known.
+  program?: String
+  /// Its process, when known.
+  pid?: u32
+  /// Send it to the user whatever the rules say.
+  to_user?: Bool
+}
+
+/// Where an opened URL goes.
+OpenRoute: enum {
+  /// Opens on the host's own desktop.
+  desktop: Self
+  /// Sent to the user.
+  user: Self
+}
+
+/// The answer to opening a URL.
+OpenResult: type {
+  /// Where it went: to the desktop, or to the user.
+  routed: OpenRoute
+  /// The request's number, when it went to the user.
+  id?: u64
+}
+
+/// A URL sent to the user.
+OpenRequest: type {
+  /// Its number, for as long as the host runs rookeryd.
+  id: u64
+  /// The URL.
+  url: String
+  /// The program that asked, such as chrome, when known.
+  program?: String
+  /// Its process, when known.
+  pid?: u32
+  /// The account that asked.
+  account: String
+  /// When it was sent.
+  at: Timestamp
+  /// The port of a loopback callback in the URL's redirect_uri, redirect_url or callback query parameter, for Network.connect to tunnel back to the host; absent when there is none.
+  callback_port?: u16
+}
+
+/// What the window policy did with a window.
+WindowAction: enum {
+  /// Pressed Escape in it, and closed it when it was still there.
+  dismiss: Self
+  /// Closed it.
+  close: Self
+  /// Activated it and pressed the rule's keys.
+  accept: Self
+  /// Left it alone.
+  leave: Self
+}
+
+/// The hub a host reaches, and the addresses it tries when that one does not answer.
+SetHub: type {
+  /// The hub's base URL, such as https://hub.example.com:7443.
+  primary: String
+  /// Addresses to try, in order, when the primary does not answer.
+  fallbacks: List(String)
+}
+
+/// A window that opened on the host's desktop, and what the policy did with it.
+WindowEvent: type {
+  /// Its X window id.
+  window: String
+  /// Its WM_CLASS.
+  class: String
+  /// Its _NET_WM_NAME, or WM_NAME.
+  title: String
+  /// The program that owns it, as the kernel names it.
+  program?: String
+  /// The process that owns it.
+  pid?: u32
+  /// The rule that matched it, by name.
+  rule?: String
+  /// What the policy did with it.
+  action: WindowAction
+  /// When it opened.
+  at: Timestamp
+}
+
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.23.0", case = camel, doc_key = "doc") {
+  service(host, id = 0, name = "Host") {
+    status = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+    stats = method<idempotent>(1) {
+      annotation("sparrow.level", "use")
+    }
+    power = method<unwrap>(2) {
+      annotation("rookery.errors", ["failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    update = method(4) {
+      annotation("rookery.errors", ["resource_exhausted", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    update_rookeryd = method<unwrap>(5) {
+      annotation("rookery.errors", ["failed_precondition", "unavailable", "data_loss"])
+      annotation("sparrow.level", "manage")
+    }
+    set_hub = method<unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    watch_events = method(6) {
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(sessions, id = 2, name = "Sessions") {
+    list = method<idempotent>(20) {
+      annotation("sparrow.level", "use")
+    }
+    list_all = method<idempotent>(21) {
+      annotation("sparrow.level", "manage")
+    }
+    open = method<unwrap>(22) {
+      annotation("rookery.errors", ["invalid_argument", "resource_exhausted", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    open_privileged = method<unwrap>(23) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "resource_exhausted", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    get = method<idempotent, unwrap>(24) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    attach = method<unwrap>(25) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    output = method<idempotent, unwrap>(26) {
+      annotation("rookery.errors", ["not_found", "out_of_range"])
+      annotation("sparrow.level", "use")
+    }
+    screen = method<idempotent, unwrap>(27) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    write = method<unwrap>(28) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    resize = method<idempotent, unwrap>(29) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    signal = method<unwrap>(30) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    close = method<idempotent, unwrap>(31) {
+      annotation("sparrow.level", "use")
+    }
+    adopt = method<unwrap>(32) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "manage")
+    }
+    exec = method<unwrap>(33) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    exec_privileged = method<unwrap>(34) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    watch = method(35) {
+      annotation("sparrow.level", "use")
+    }
+    watch_only = method<unwrap>(36) {
+      annotation("rookery.errors", ["invalid_argument"])
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(files, id = 3, name = "Files") {
+    stat = method<idempotent, unwrap>(40) {
+      annotation("rookery.errors", ["permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    list = method<idempotent, unwrap>(41) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    read = method<idempotent, unwrap>(42) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition", "out_of_range"])
+      annotation("sparrow.level", "use")
+    }
+    write = method<unwrap>(43) {
+      annotation("rookery.errors", ["already_exists", "permission_denied", "failed_precondition", "aborted"])
+      annotation("sparrow.level", "use")
+    }
+    remove = method<idempotent, unwrap>(44) {
+      annotation("rookery.errors", ["permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    accounts = method<idempotent>(94) {
+      annotation("sparrow.level", "manage")
+    }
+    stat_as = method<idempotent, unwrap>(95) {
+      annotation("rookery.errors", ["invalid_argument", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    list_as = method<idempotent, unwrap>(96) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    read_as = method<idempotent, unwrap>(97) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition", "out_of_range"])
+      annotation("sparrow.level", "manage")
+    }
+    write_as = method<unwrap>(98) {
+      annotation("rookery.errors", ["invalid_argument", "already_exists", "permission_denied", "failed_precondition", "aborted"])
+      annotation("sparrow.level", "manage")
+    }
+    remove_as = method<idempotent, unwrap>(99) {
+      annotation("rookery.errors", ["invalid_argument", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    rename = method<unwrap>(428) {
+      annotation("rookery.errors", ["not_found", "already_exists", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    rename_as = method<unwrap>(429) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+  service(units, id = 4, name = "Units") {
+    list = method<idempotent>(50) {
+      annotation("sparrow.level", "use")
+    }
+    get = method<idempotent, unwrap>(51) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    act = method<unwrap>(52) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+  service(logs, id = 5, name = "Logs") {
+    read = method<idempotent, unwrap>(55) {
+      annotation("rookery.errors", ["invalid_argument"])
+      annotation("sparrow.level", "manage")
+    }
+    follow = method<unwrap>(56) {
+      annotation("rookery.errors", ["invalid_argument"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+  service(processes, id = 6, name = "Processes") {
+    list = method<idempotent>(60) {
+      annotation("sparrow.level", "use")
+    }
+    signal = method<unwrap>(61) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+  service(apply, id = 9, name = "Apply") {
+    apply = method<unwrap>(75) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "data_loss"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+  service(network, id = 12, name = "Network") {
+    listeners = method<idempotent>(90) {
+      annotation("sparrow.level", "use")
+    }
+    connect = method<unwrap, byte_stream>(91) {
+      annotation("rookery.errors", ["invalid_argument", "permission_denied", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    dial = method<unwrap, byte_stream>(92) {
+      annotation("rookery.errors", ["invalid_argument", "permission_denied", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    ports = method<idempotent>(93) {
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(docker, id = 40, name = "Docker") {
+    deploy = method<unwrap>(400) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    act = method<unwrap>(401) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    status = method<idempotent, unwrap>(402) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    logs = method<unwrap>(403) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    projects = method<idempotent>(404) {
+      annotation("rookery.errors", ["failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    volumes = method<idempotent, unwrap>(405) {
+      annotation("rookery.errors", ["failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    volume = method<idempotent, unwrap>(406) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    create_volume = method<unwrap>(407) {
+      annotation("rookery.errors", ["invalid_argument", "already_exists", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    remove_volume = method<unwrap>(408) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+  service(terminals, id = 41, name = "Terminals") {
+    status = method<idempotent>(409) {
+      annotation("sparrow.level", "use")
+    }
+    templates = method<idempotent>(410) {
+      annotation("rookery.errors", ["unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    run = method<unwrap>(411) {
+      annotation("rookery.errors", ["invalid_argument", "resource_exhausted", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    send = method<unwrap>(412) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    keys = method<unwrap>(413) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    wait = method<idempotent, unwrap>(414) {
+      annotation("rookery.errors", ["not_found", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    interrupt = method<unwrap>(415) {
+      annotation("rookery.errors", ["not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    put = method<unwrap>(416) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    label = method<idempotent, unwrap>(417) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    keep = method<idempotent, unwrap>(418) {
+      annotation("rookery.errors", ["not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    kill = method<unwrap>(419) {
+      annotation("rookery.errors", ["not_found", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(queue, id = 42, name = "Queue") {
+    acquire = method<unwrap>(440) {
+      annotation("rookery.errors", ["invalid_argument", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    list = method<idempotent>(441) {
+      annotation("sparrow.level", "use")
+    }
+    watch = method(442) {
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(urls, id = 43, name = "Urls") {
+    open = method<unwrap>(443) {
+      annotation("rookery.errors", ["invalid_argument", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    pending = method<idempotent>(444) {
+      annotation("sparrow.level", "use")
+    }
+    watch = method(445) {
+      annotation("sparrow.level", "use")
+    }
+    dismiss = method<idempotent, unwrap>(446) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  service(desktop, id = 44, name = "Desktop") {
+    report_window = method<unwrap>(447) {
+      annotation("rookery.errors", ["invalid_argument", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    watch_windows = method(448) {
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Principal = alias(64)
+  Uri = alias(65)
+  Cursor = alias(66)
+  Labels = alias(67)
+  HostId = alias(68)
+  Level = enum(76, sigils = [64, 65, 66])
+  Value = union(79)
+  ValueMap = alias(80)
+  Problem = struct(81)
+  ErrorDetail = union(82)
+  Precondition = struct(83)
+  Conflict = struct(84)
+  Missing = struct(85)
+  Denied = struct(86)
+  Retry = struct(87)
+  Failure = struct(88)
+  LogLevel = enum(89, sigils = [67, 68, 69, 70])
+  LogItem = struct(90)
+  Protocol = enum(92, sigils = [71, 72])
+  TermSize = struct(128)
+  OsInfo = struct(129)
+  Applied = struct(130)
+  FileRoot = struct(131)
+  HostStatus = struct(132)
+  HostLink = struct(476)
+  Memory = struct(133)
+  Filesystem = struct(134)
+  NetInterface = struct(135)
+  Gpu = struct(136)
+  UnitCounts = struct(137)
+  Stats = struct(138)
+  PowerVerb = enum(139, sigils = [128, 129, 130])
+  PowerRequest = struct(140)
+  SessionId = alias(143)
+  SessionKind = enum(144, sigils = [131, 132])
+  SessionState = enum(145, sigils = [133, 134])
+  Session = struct(146) {
+    /// Removed: what the program in the terminal reported about its work.
+    removed(agent?: Bytes, after = labels)
+  }
+  OpenSession = struct(147)
+  OpenSessionAs = struct(148)
+  AttachRequest = struct(149)
+  Attached = struct(150)
+  OutputStream = enum(151, sigils = [135, 136, 137])
+  OutputRequest = struct(152)
+  Output = struct(153)
+  ScreenRequest = struct(154)
+  Screen = struct(155)
+  ResizeRequest = struct(156)
+  Signal = enum(157, sigils = [138, 139, 140, 141, 142, 143, 144])
+  SignalRequest = struct(158)
+  WriteRequest = struct(159)
+  ExecRequest = struct(160)
+  ExecAs = struct(161)
+  ExecResult = struct(162)
+  FileKind = enum(163, sigils = [145, 146, 147, 148])
+  FileInfo = struct(164)
+  ListRequest = struct(165)
+  Listing = struct(166)
+  ReadRequest = struct(167)
+  FileData = struct(168)
+  WriteFile = struct(169)
+  RemoveRequest = struct(170)
+  SystemUnit = struct(171)
+  UnitDetail = struct(172)
+  UnitVerb = enum(173, sigils = [149, 150, 151, 152, 153, 154])
+  UnitAction = struct(174)
+  LogQuery = struct(175)
+  JournalEntry = struct(176)
+  JournalPage = struct(177)
+  Process = struct(178)
+  ProcessSignal = struct(179)
+  ApplyRequest = struct(187)
+  TaskStatus = enum(188, sigils = [159, 160, 161, 162])
+  TaskEvent = struct(189)
+  ApplyResult = struct(190)
+  ApplyEvent = union(191)
+  Listener = struct(199)
+  PortConnect = struct(200)
+  EndpointDial = struct(201)
+  AppliedFeature = struct(202)
+  ForwardPort = struct(203)
+  RookerydUpdate = struct(204)
+  RookerydUpdated = struct(205)
+  StatAs = struct(206)
+  ListAs = struct(207)
+  ReadAs = struct(208)
+  WriteAs = struct(209)
+  RemoveAs = struct(210)
+  LocalAccount = struct(211)
+  ComposeFile = struct(400)
+  ComposeDeploy = struct(401)
+  ComposeVerb = enum(402, sigils = [400, 401, 402, 403])
+  ComposeAction = struct(403)
+  ContainerState = enum(404, sigils = [404, 405, 406, 407, 408, 409, 410, 411])
+  ContainerHealth = enum(405, sigils = [412, 413, 414, 415])
+  PublishedPort = struct(406)
+  ContainerInfo = struct(407)
+  ProjectStatus = struct(408)
+  ComposeLogs = struct(409)
+  DockerVolume = struct(410)
+  VolumeCreate = struct(411)
+  VolumeQuery = struct(412)
+  SessionEvent = struct(414)
+  TerminalsStatus = struct(415) {
+    /// Removed: the least version of the earlier terminal core.
+    removed(minimum?: String, after = missing)
+    /// Removed: when the earlier terminal core was last updated.
+    removed(checked_at?: Timestamp, after = problem)
+  }
+  SessionEventKind = enum(416, sigils = [416, 417, 418])
+  TerminalTemplate = struct(417)
+  TerminalRun = struct(418)
+  TerminalWaited = struct(419)
+  TerminalTurn = struct(420)
+  TerminalSend = struct(421) {
+    /// Removed: sending although the program reported it waited on a person.
+    removed(force?: Bool, after = text)
+  }
+  TerminalKeys = struct(422)
+  TerminalWait = struct(423)
+  TerminalInterrupt = struct(424)
+  TerminalInterrupted = struct(425)
+  TerminalPut = struct(426)
+  TerminalPlaced = struct(427)
+  TerminalLabels = struct(428)
+  TerminalKeep = struct(429)
+  StorageStatus = struct(449)
+  QuotaStatus = struct(450)
+  HostEvent = struct(451)
+  HostEventKind = enum(452, sigils = [419, 420])
+  QueueRequest = struct(470)
+  QueueEventKind = enum(471, sigils = [421, 422, 423])
+  QueueEvent = struct(472)
+  QueueEntry = struct(473)
+  QueueTier = struct(474)
+  QueueState = struct(475)
+  WatchSessions = struct(446)
+  RenameRequest = struct(447)
+  RenameAs = struct(448)
+  HostType = enum(560, sigils = [560, 561, 562])
+  FeatureDefinition = struct(577) {
+    /// Removed: terminal profiles for screen trees.
+    removed(terminal_profiles?: List(String), after = recommended)
+  }
+  Offer = struct(578)
+  PortDefinition = struct(587)
+  ServiceDefinition = struct(588)
+  OpenUrl = struct(589)
+  OpenRoute = enum(590, sigils = [563, 564])
+  FeatureSecret = struct(600)
+  PackageSelection = struct(601)
+  OpenResult = struct(591)
+  OpenRequest = struct(592)
+  SetHub = struct(596)
+  WindowEvent = struct(594)
+  WindowAction = enum(595, sigils = [565, 566, 567, 568])
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// The host itself: its terminals and processes, files, units, logs, network, Docker engine and desktop.
+@display("Host")
+@icon("terminal")
+rookery_host: sparrow.facet("rookery.host", version = "1.23.0", case = camel, implements = rookery_host_v1) {}

@@ -1,5 +1,5 @@
-// Package plugindef is what a plugin declares: its plugin.heron, read in
-// this process with Heron's library into its metadata (a manifest, kept as
+// Package plugindef is what a plugin declares: its plugin.spar, read in
+// this process with Sparrow's language core into its metadata (a manifest, kept as
 // plugin.json was) and its definition (rookery.plugins@2 PluginDefinition).
 // Both are data, which the domain reads too.
 package plugindef

@@ -1,0 +1,227 @@
+// rookery.provisioner 1.1.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// Makes and looks after machines on the node's engine.
+provisioner: service {
+  /// What the provisioner is.
+  describe(): call(About)
+  /// Whether the engine answers and can make machines.
+  check(): call(Health)
+  /// Destroys a machine. One that is gone already is a success.
+  destroy(request: Target): call(Stream(ProvisionEvent))
+  /// Starts or stops a machine.
+  set_power(request: PowerRequest): call(Stream(ProvisionEvent))
+  /// What a machine is doing now, with its address and endpoints.
+  status(request: Target): call(MachineStatus)
+  /// Every machine the engine holds with these labels.
+  list(request: ListRequest): call(List(Listed))
+  /// A machine's console or log: its last lines, then what follows.
+  logs(request: LogsRequest): call(Stream(LogItem))
+  /// Runs a command in a machine and streams its output.
+  exec(request: ExecRequest): call(Stream(ExecEvent))
+  /// Pushes the rookery binary into a new machine through the engine and runs rookery host join.
+  bootstrap(request: BootstrapRequest): call(Stream(ProvisionEvent))
+}
+
+/// What a provisioner is.
+About: type {
+  /// Its name for people.
+  label: String
+  /// What it makes.
+  description?: String
+  /// Its version.
+  version?: String
+}
+
+/// One machine the provisioner made.
+Target: type {
+  /// The engine's id of it, as createMachine answered.
+  id: String
+}
+
+/// Where a machine stands after some work.
+Provisioned: type {
+  /// The engine's id of it.
+  id: String
+  /// What it is doing.
+  state: MachineState
+  /// Where it is reached.
+  address?: String
+  /// Its endpoints. Absent: unchanged. Present: replaces the list.
+  endpoints?: List(Endpoint)
+}
+
+/// One event of some work of a provisioner.
+ProvisionEvent: union {
+  /// A line of its output.
+  log: LogItem
+  /// How far it is.
+  progress: Progress
+  /// It ended. Always the last event.
+  done: Provisioned
+}
+
+/// Whether a machine should run.
+PowerState: enum {
+  /// Start it.
+  running: Self
+  /// Stop it.
+  stopped: Self
+}
+
+/// Starting or stopping a machine.
+PowerRequest: type {
+  /// The machine.
+  target: Target
+  /// What it should be.
+  state: PowerState
+}
+
+/// What a machine is doing, as the engine says.
+MachineStatus: type {
+  /// The engine's id of it.
+  id: String
+  /// What it is doing. gone when the engine no longer has it.
+  state: MachineState
+  /// Where it is reached.
+  address?: String
+  /// Its endpoints. Absent: unchanged.
+  endpoints?: List(Endpoint)
+  /// What else the engine says of it.
+  details: List(Detail)
+}
+
+/// Which machines to list.
+ListRequest: type {
+  /// Only those with all these labels.
+  labels: Labels
+}
+
+/// A machine the engine holds.
+Listed: type {
+  /// The engine's id of it.
+  id: String
+  /// Its name.
+  name: String
+  /// What it is doing.
+  state: MachineState
+  /// Its labels.
+  labels: Labels
+}
+
+/// A machine's log.
+LogsRequest: type {
+  /// The machine.
+  target: Target
+  /// Start with this many of the last lines.
+  tail: u64
+  /// Go on with what comes after them, until the caller ends the call.
+  follow: Bool
+}
+
+/// A command to run in a machine.
+ExecRequest: type {
+  /// The machine.
+  target: Target
+  /// The program and its arguments, never one line for a shell.
+  command: List(String)
+  /// Its standard input.
+  stdin?: Bytes
+}
+
+/// Output of a command, as it comes.
+ExecEvent: union {
+  /// Bytes of its standard output.
+  stdout: Bytes
+  /// Bytes of its standard error.
+  stderr: Bytes
+  /// Its exit status. Always the last event.
+  exit: Int
+}
+
+/// First contact with a new machine through its engine, with no SSH.
+BootstrapRequest: type {
+  /// The machine.
+  target: Target
+  /// The rookery binary to push into it. Absent: the nest pushes its own.
+  binary?: sparrow.ByteStream
+  /// The binary's SHA-256, which the machine checks.
+  sha256: Bytes
+  /// A host invite for this machine. A secret.
+  invite: String
+  /// Further arguments for rookery host join.
+  join: List(String)
+}
+
+rookery_provisioner_v1: sparrow.interface("rookery.provisioner", version = "1.1.0", case = camel, doc_key = "doc") {
+  service(provisioner, id = 0, name = "Provisioner") {
+    describe = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+    check = method<idempotent>(1) {
+      annotation("sparrow.level", "use")
+    }
+    destroy = method<idempotent, unwrap>(2) {
+      annotation("rookery.errors", ["failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    set_power = method<idempotent, unwrap>(3) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    status = method<idempotent, unwrap>(4) {
+      annotation("sparrow.level", "use")
+    }
+    list = method<idempotent, unwrap>(5) {
+      annotation("sparrow.level", "use")
+    }
+    logs = method<unwrap>(6) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    exec = method<unwrap>(7) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    bootstrap = method<unwrap>(8) {
+      annotation("rookery.errors", ["not_found", "failed_precondition", "data_loss"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Labels = alias(67)
+  Value = union(79)
+  ValueMap = alias(80)
+  LogLevel = enum(89, sigils = [67, 68, 69, 70])
+  LogItem = struct(90)
+  Endpoint = struct(91)
+  Protocol = enum(92, sigils = [71, 72])
+  Progress = struct(97)
+  About = struct(128)
+  Target = struct(129)
+  Provisioned = struct(130)
+  ProvisionEvent = union(131)
+  PowerState = enum(132, sigils = [128, 129])
+  PowerRequest = struct(133)
+  MachineStatus = struct(134)
+  ListRequest = struct(135)
+  Listed = struct(136)
+  LogsRequest = struct(137)
+  ExecRequest = struct(138)
+  ExecEvent = union(139)
+  BootstrapRequest = struct(140)
+  MachineState = enum(521, sigils = [524, 525, 526, 527, 528, 529, 533, 534])
+  ProvisionerState = enum(522, sigils = [530, 531, 532])
+  Detail = struct(523)
+  Health = struct(524)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Makes and looks after machines on the node's engine.
+@display("Provisioner")
+@icon("wrench")
+rookery_provisioner: sparrow.facet("rookery.provisioner", version = "1.1.0", case = camel, implements = rookery_provisioner_v1) {}

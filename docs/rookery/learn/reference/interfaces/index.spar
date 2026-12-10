@@ -1,0 +1,21 @@
+include(
+  "./rookery_access_v1.spar.md",
+  "./rookery_accounts_v1.spar.md",
+  "./rookery_audit_v1.spar.md",
+  "./rookery_feature_v1.spar.md",
+  "./rookery_hosts_v1.spar.md",
+  "./rookery_host_v1.spar.md",
+  "./rookery_jobs_v1.spar.md",
+  "./rookery_local_v1.spar.md",
+  "./rookery_machines_v1.spar.md",
+  "./rookery_plugins_v2.spar.md",
+  "./rookery_profiles_v1.spar.md",
+  "./rookery_provisioners_v1.spar.md",
+  "./rookery_provisioner_v1.spar.md",
+  "./rookery_release_v1.spar.md",
+  "./rookery_secrets_v1.spar.md",
+  "./rookery_server_v1.spar.md",
+  "./rookery_services_v1.spar.md",
+)
+
+| Every interface Rookery publishes, one page each, copied from the interface documents in `rookery/interfaces/`.

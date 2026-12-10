@@ -1,0 +1,74 @@
+// rookery.packages 1.0.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// Packages a host's package managers can search and show.
+packages: service {
+  /// Searches a package source on the host for packages, at most limit, 20 by default and 50 at most.
+  search(request: SearchInput): call(PackageList)
+  /// Looks up packages by their ids, with what is installed.
+  show(request: ShowInput): call(PackageList)
+}
+
+/// What to search for, in one package source.
+SearchInput: type {
+  /// The package source: apt, npm or pipx.
+  source: String
+  /// What to search for: apt package names, npm registry text, or a pipx package's exact name.
+  text: String
+  /// At most this many items. 20 by default, 50 at most.
+  limit?: Int
+}
+
+/// The packages to look up.
+ShowInput: type {
+  /// Their ids, as \<source>:\<name>.
+  ids: List(String)
+}
+
+/// A list of packages.
+PackageList: type {
+  /// The packages.
+  items: List(Package)
+}
+
+/// A package a host's package managers know.
+Package: type {
+  /// Its id, \<source>:\<name>.
+  id: String
+  /// Its name in the source.
+  name: String
+  /// What it is, in one line.
+  description: String
+  /// Its approximate installed size in bytes.
+  size?: Int
+  /// Whether the host has it installed.
+  installed: Bool
+}
+
+rookery_packages_v1: sparrow.interface("rookery.packages", version = "1.0.0", case = camel, doc_key = "doc") {
+  service(packages, id = 0, name = "Packages") {
+    search = method<idempotent, unwrap>(0) {
+      annotation("rookery.errors", ["invalid_argument", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    show = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  SearchInput = struct(128)
+  ShowInput = struct(129)
+  PackageList = struct(130)
+  Package = struct(131)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Packages a host's package managers can search and show.
+@display("Packages")
+@icon("package")
+rookery_packages: sparrow.facet("rookery.packages", version = "1.0.0", case = camel, implements = rookery_packages_v1) {}

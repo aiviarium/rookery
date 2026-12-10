@@ -166,7 +166,7 @@ const (
 
 func writePlugins(t *testing.T, dir, notes, shelf string) {
 	t.Helper()
-	for name, data := range heronFiles(t, map[string]string{
+	for name, data := range definitionFiles(t, map[string]string{
 		"notes/plugin.json":          notes,
 		"notes/plugin.ts":            "// evaluated by the test's runtime\n",
 		"notes/data.txt":             "notes\n",
@@ -597,7 +597,7 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles := func(files map[string]string) {
 		t.Helper()
-		for name, data := range heronFiles(t, files) {
+		for name, data := range definitionFiles(t, files) {
 			p := filepath.Join(dir, name)
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
@@ -767,7 +767,7 @@ func (w *world) contentDirs(t *testing.T, id [16]byte) []string {
 }
 
 func pluginFiles(t *testing.T, notes, shelf string) map[string]string {
-	return heronFiles(t, map[string]string{
+	return definitionFiles(t, map[string]string{
 		"notes/plugin.json":      notes,
 		"notes/plugin.ts":        "// evaluated by the test's runtime\n",
 		"more/shelf/plugin.json": shelf,
@@ -791,7 +791,7 @@ func TestUploadASource(t *testing.T) {
 	if c1 == "" || len(sval.List(src, "plugins")) != 2 || sval.String(src, "location") != loc || sval.String(src, "name") != "team" {
 		t.Fatalf("the uploaded source: %v", src)
 	}
-	if _, err := os.Stat(filepath.Join(loc, "notes", "plugin.heron")); err != nil {
+	if _, err := os.Stat(filepath.Join(loc, "notes", "plugin.spar")); err != nil {
 		t.Fatalf("the folder: %v", err)
 	}
 	if len(w.contentDirs(t, srcID)) != 1 {

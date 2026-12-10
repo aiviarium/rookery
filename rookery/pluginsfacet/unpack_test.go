@@ -57,20 +57,20 @@ func TestUnpackStripsTheFolderAroundASource(t *testing.T) {
 		want map[string]string
 	}{
 		"one folder around": {
-			[]tarEntry{{name: "notes/plugin.heron", body: "a"}, {name: "notes/tasks/x.yml", body: "b"}},
-			map[string]string{"plugin.heron": "a", "tasks/x.yml": "b"},
+			[]tarEntry{{name: "notes/plugin.spar", body: "a"}, {name: "notes/tasks/x.yml", body: "b"}},
+			map[string]string{"plugin.spar": "a", "tasks/x.yml": "b"},
 		},
 		"a folder tarEntry too": {
-			[]tarEntry{{name: "notes/", typ: tar.TypeDir}, {name: "notes/plugin.heron", body: "a"}},
-			map[string]string{"plugin.heron": "a"},
+			[]tarEntry{{name: "notes/", typ: tar.TypeDir}, {name: "notes/plugin.spar", body: "a"}},
+			map[string]string{"plugin.spar": "a"},
 		},
 		"files at the top": {
-			[]tarEntry{{name: "plugin.heron", body: "a"}, {name: "tasks/x.yml", body: "b"}},
-			map[string]string{"plugin.heron": "a", "tasks/x.yml": "b"},
+			[]tarEntry{{name: "plugin.spar", body: "a"}, {name: "tasks/x.yml", body: "b"}},
+			map[string]string{"plugin.spar": "a", "tasks/x.yml": "b"},
 		},
 		"one file alone": {
-			[]tarEntry{{name: "plugin.heron", body: "a"}},
-			map[string]string{"plugin.heron": "a"},
+			[]tarEntry{{name: "plugin.spar", body: "a"}},
+			map[string]string{"plugin.spar": "a"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -90,15 +90,15 @@ func TestUnpackStripsTheFolderAroundASource(t *testing.T) {
 
 func TestUnpackRefusesWhatLeavesTheFolder(t *testing.T) {
 	for name, es := range map[string][]tarEntry{
-		"a symbolic link":    {{name: "plugin.heron", body: "x"}, {name: "evil", typ: tar.TypeSymlink, link: "/etc/passwd"}},
-		"a hard link":        {{name: "plugin.heron", body: "x"}, {name: "evil", typ: tar.TypeLink, link: "plugin.heron"}},
-		"a name with ..":     {{name: "plugin.heron", body: "x"}, {name: "../escape", body: "x"}},
-		"a name inside ..":   {{name: "plugin.heron", body: "x"}, {name: "a/../../escape", body: "x"}},
-		"an absolute name":   {{name: "plugin.heron", body: "x"}, {name: "/etc/escape", body: "x"}},
-		"a backslash":        {{name: "plugin.heron", body: "x"}, {name: `a\..\b`, body: "x"}},
-		"a device":           {{name: "plugin.heron", body: "x"}, {name: "dev", typ: tar.TypeChar}},
-		"a file twice":       {{name: "plugin.heron", body: "x"}, {name: "plugin.heron", body: "y"}},
-		"a file as a folder": {{name: "plugin.heron", body: "x"}, {name: "a", body: "x"}, {name: "a/b", body: "x"}},
+		"a symbolic link":    {{name: "plugin.spar", body: "x"}, {name: "evil", typ: tar.TypeSymlink, link: "/etc/passwd"}},
+		"a hard link":        {{name: "plugin.spar", body: "x"}, {name: "evil", typ: tar.TypeLink, link: "plugin.spar"}},
+		"a name with ..":     {{name: "plugin.spar", body: "x"}, {name: "../escape", body: "x"}},
+		"a name inside ..":   {{name: "plugin.spar", body: "x"}, {name: "a/../../escape", body: "x"}},
+		"an absolute name":   {{name: "plugin.spar", body: "x"}, {name: "/etc/escape", body: "x"}},
+		"a backslash":        {{name: "plugin.spar", body: "x"}, {name: `a\..\b`, body: "x"}},
+		"a device":           {{name: "plugin.spar", body: "x"}, {name: "dev", typ: tar.TypeChar}},
+		"a file twice":       {{name: "plugin.spar", body: "x"}, {name: "plugin.spar", body: "y"}},
+		"a file as a folder": {{name: "plugin.spar", body: "x"}, {name: "a", body: "x"}, {name: "a/b", body: "x"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()

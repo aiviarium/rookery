@@ -9,7 +9,7 @@
 // newer commit is only seen by check until someone accepts it.
 //
 // Installing a plugin is reviewed first: review evaluates its
-// plugin.heron and shows its metadata and its definition together, with
+// plugin.spar and shows its metadata and its definition together, with
 // their digest; install and accept take the digest, and the plugin manager
 // (pluginmanager.Manager) keeps one record of it with the definition
 // as accepted. Profiles use its features through Available, from that
@@ -205,7 +205,7 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 type Snapshot map[string]map[string][]byte
 
 // TypeScript says the snapshot's plugin id is of the earlier format: its
-// folder holds plugin.ts or plugin.json and lacks plugin.heron.
+// folder holds plugin.ts or plugin.json and lacks plugin.spar.
 func (sn Snapshot) TypeScript(id string) bool {
 	files := sn[id]
 	return plugindef.Format(func(n string) bool { _, ok := files[n]; return ok }) == "typescript"
@@ -396,9 +396,9 @@ func contentCommit(files map[string][]byte) string {
 }
 
 // readTree finds the plugins in a checked-out tree: every folder with a
-// plugin.heron, at most four levels down, by the id its plugin node
+// plugin.spar, at most four levels down, by the id its plugin node
 // declares. A folder of the earlier format, with plugin.ts or plugin.json
-// and no plugin.heron, is kept by plugin.json's id or its folder's name,
+// and no plugin.spar, is kept by plugin.json's id or its folder's name,
 // so its review can refuse it.
 func readTree(dir string) (Snapshot, error) {
 	sn := Snapshot{}
@@ -434,7 +434,7 @@ func readTree(dir string) (Snapshot, error) {
 		}
 		var id string
 		if src, ok := files[plugindef.DefinitionFile]; ok {
-			if id = plugindef.HeronID(src); id == "" {
+			if id = plugindef.DefinitionID(src); id == "" {
 				return fmt.Errorf("%s: %s declares no plugin node", pdir, plugindef.DefinitionFile)
 			}
 		} else {

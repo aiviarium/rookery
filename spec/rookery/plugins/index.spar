@@ -1,0 +1,24 @@
+include(
+  "./package.spar.md",
+  "./definition.spar.md",
+  "./lifecycle.spar.md",
+  "./packages.spar.md",
+)
+
+| Plugins: what a plugin is, how its definition is written and evaluated, and how it is
+| reviewed, installed, upgraded and removed.
+
+safe_extension: goal(measure = "A plugin installs only after its permissions and definition were shown and accepted.") {{
+  Anyone can extend Rookery with plugins, and an operator sees exactly what a plugin may do
+  before it does anything.
+}}
+
+no_server_code: nongoal {{
+  Plugin code on the server. A plugin declares what its features put on hosts and the services
+  they run there, and Rookery runs none of its code beside its own.
+}}
+
+no_plugin_sandbox: nongoal {{
+  Isolating a plugin's definition from the server that evaluates it. A plugin is trusted as far
+  as its source is, and a definition only declares.
+}}

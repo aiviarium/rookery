@@ -62,14 +62,14 @@ signs in there. A host Rookery can't reach over SSH enrols itself with
 
 ## Documentation
 
-The pages are in [`docs/rookery/`](docs/rookery/learn/overview.heron.md), beside the spec
+The pages are in [`docs/rookery/`](docs/rookery/learn/overview.spar.md), beside the spec
 they describe in [`spec/rookery/`](spec/rookery/).
 
-- [Getting started](docs/rookery/learn/start/install.heron.md) installs Rookery and brings up a first host.
-- [Using Rookery](docs/rookery/learn/use/server.heron.md): the server, the edge, hosts, profiles, machines, plugins and access.
-- [Deploying](docs/rookery/learn/deploy/routes.heron.md): enrolling over SSH, the join line and cloud-init.
-- [Extending](docs/rookery/learn/extend/plugins.heron.md): plugins, their features, services and data.
-- [Reference](docs/rookery/learn/reference/building.heron.md): paths and units, names, and building from source.
+- [Getting started](docs/rookery/learn/start/install.spar.md) installs Rookery and brings up a first host.
+- [Using Rookery](docs/rookery/learn/use/server.spar.md): the server, the edge, hosts, profiles, machines, plugins and access.
+- [Deploying](docs/rookery/learn/deploy/routes.spar.md): enrolling over SSH, the join line and cloud-init.
+- [Extending](docs/rookery/learn/extend/plugins.spar.md): plugins, their features, services and data.
+- [Reference](docs/rookery/learn/reference/building.spar.md): paths and units, names, and building from source.
 
 ## Building
 

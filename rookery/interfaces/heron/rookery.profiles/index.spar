@@ -1,0 +1,253 @@
+// rookery.profiles 1.4.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// Hosts' profiles and what they can hold.
+profiles: service {
+  /// A host's current profile. Needs view on it.
+  get(request: HostId): call(Profile)
+  /// A host's profile at an earlier revision.
+  get_revision(request: ProfileAt): call(Profile)
+  /// Stores a new revision of a host's profile. Needs manage on it. Apply it with rookery.hosts.
+  put(request: PutProfile): call(Profile)
+  /// Stores a new revision that restores an earlier one. Needs manage on it. Apply it with rookery.hosts.
+  restore(request: ProfileAt): call(Profile)
+  /// What is wrong with a profile; an empty list means it is valid.
+  check(request: CheckProfile): call(List(Problem))
+  /// The revisions of a host's profile, newest first.
+  history(request: HistoryRequest): call(List(ProfileRevision))
+  /// The host types, the role's settings and the installed plugins' features.
+  catalogue(): call(Catalogue)
+  /// Sets a feature's declared secret, sealed apart from the profile. Needs manage on the host.
+  set_secret(request: SetSecret): call
+  /// Forgets a feature's declared secret. Needs manage on the host.
+  clear_secret(request: SecretRef): call
+}
+
+/// A plugin feature a profile applies.
+FeatureUse: type {
+  /// The feature, as plugin/feature.
+  feature: String
+  /// Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default.
+  config: ValueMap
+  /// The feature's declared secrets that have a value, never the values. Set by Rookery; a write ignores it.
+  secrets?: List(String)
+}
+
+/// A host's profile at one revision.
+Profile: type {
+  /// The host.
+  host: HostId
+  /// Its revision. The first is 1.
+  revision: u64
+  /// What Rookery does with the host.
+  type: HostType
+  /// The plugin features, in the order they apply.
+  features: List(FeatureUse)
+  /// The role's settings: a value of the catalogue's role Settings, by field name.
+  settings: ValueMap
+  /// When this revision was made.
+  updated_at: Timestamp
+  /// Who made it.
+  updated_by: Principal
+}
+
+/// A profile to check or store.
+ProfileDraft: type {
+  /// What Rookery does with the host.
+  type: HostType
+  /// The plugin features.
+  features: List(FeatureUse)
+  /// The role's settings, by field name.
+  settings: ValueMap
+}
+
+/// A new revision of a host's profile.
+PutProfile: type {
+  /// The host.
+  host: HostId
+  /// The revision the change was made from. A stale one fails with aborted.
+  base: u64
+  /// The profile.
+  profile: ProfileDraft
+}
+
+/// A profile to check against a host.
+CheckProfile: type {
+  /// The host it is for, when there is one.
+  host?: HostId
+  /// The profile.
+  profile: ProfileDraft
+}
+
+/// One revision of a profile.
+ProfileRevision: type {
+  /// Its number.
+  revision: u64
+  /// When it was made.
+  at: Timestamp
+  /// Who made it.
+  by: Principal
+}
+
+/// A profile at a revision.
+ProfileAt: type {
+  /// The host.
+  host: HostId
+  /// The revision.
+  revision: u64
+}
+
+/// Revisions of a profile, newest first.
+HistoryRequest: type {
+  /// The host.
+  host: HostId
+  /// Only revisions before this one.
+  before?: u64
+  /// At most this many.
+  limit?: u64
+}
+
+/// A host type.
+TypeInfo: type {
+  /// The type.
+  type: HostType
+  /// Its name for people.
+  label: String
+  /// What it means.
+  description: String
+}
+
+/// A plugin feature a profile can list.
+FeatureInfo: type {
+  /// Its id, as plugin/feature.
+  feature: String
+  /// Its plugin.
+  plugin: PluginId
+  /// Its name for people.
+  label: String
+  /// What it installs.
+  description?: String
+  /// The host types it applies to.
+  types: List(HostType)
+  /// Features it needs before it.
+  requires: List(String)
+  /// Provisioner types it offers once applied on a nest.
+  offers: List(String)
+  /// Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations.
+  facet: Bytes
+  /// The host types it is on by default for, in a new profile.
+  recommended?: List(HostType)
+  /// The secrets it declares, which a client draws a Credentials section from.
+  secrets?: List(FeatureSecretInfo)
+}
+
+/// A secret a feature declares, as a client shows it.
+FeatureSecretInfo: type {
+  /// Its name.
+  name: String
+  /// Its name for people.
+  label: String
+  /// What it is for, for people.
+  help?: String
+  /// A path on the host it is written to, ~ being the agent's home.
+  file?: String
+}
+
+/// A feature's declared secret.
+SecretRef: type {
+  /// The host.
+  host: HostId
+  /// The feature, as plugin/feature.
+  feature: String
+  /// The secret's name.
+  name: String
+}
+
+/// A feature's declared secret to set.
+SetSecret: type {
+  /// The secret.
+  ref: SecretRef
+  /// Its new value.
+  value: String
+}
+
+/// What a profile can hold.
+Catalogue: type {
+  /// The host types.
+  types: List(TypeInfo)
+  /// The role's own settings: a Sparrow facet document whose struct Settings has a field for each, with rookery.ui.* annotations, and rookery.hostTypes on one only some host types take.
+  role: Bytes
+  /// The features of the installed plugins.
+  features: List(FeatureInfo)
+}
+
+rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.4.0", case = camel, doc_key = "doc") {
+  service(profiles, id = 0, name = "Profiles") {
+    get = method<idempotent, unwrap>(0) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    get_revision = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    put = method<unwrap>(2) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "aborted"])
+      annotation("sparrow.level", "use")
+    }
+    check = method<idempotent, unwrap>(3) {
+      annotation("sparrow.level", "use")
+    }
+    history = method<idempotent, unwrap>(4) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    catalogue = method<idempotent>(5) {
+      annotation("sparrow.level", "use")
+    }
+    restore = method<unwrap>(6) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "aborted"])
+      annotation("sparrow.level", "use")
+    }
+    set_secret = method<unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    clear_secret = method<unwrap>(8) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Principal = alias(64)
+  HostId = alias(68)
+  Value = union(79)
+  ValueMap = alias(80)
+  Problem = struct(81)
+  PluginId = alias(98)
+  FeatureUse = struct(128)
+  Profile = struct(129)
+  ProfileDraft = struct(130)
+  PutProfile = struct(131)
+  CheckProfile = struct(132)
+  ProfileRevision = struct(133)
+  ProfileAt = struct(134)
+  HistoryRequest = struct(135)
+  TypeInfo = struct(136)
+  FeatureInfo = struct(137)
+  Catalogue = struct(138)
+  SecretRef = struct(139)
+  SetSecret = struct(140)
+  FeatureSecretInfo = struct(141)
+  HostType = enum(560, sigils = [560, 561, 562])
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Hosts' profiles and what they can hold.
+@display("Profiles")
+@icon("list-checks")
+rookery_profiles: sparrow.facet("rookery.profiles", version = "1.4.0", case = camel, implements = rookery_profiles_v1) {}

@@ -1,0 +1,81 @@
+// rookery.feature 1.1.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// The feature as applied.
+feature: service {
+  /// What the host's last apply made of the feature.
+  state(): call(FeatureState)
+}
+
+/// The apply that last applied the feature.
+FeatureApply: type {
+  /// The profile revision it applied.
+  revision: u64
+  /// When it ended.
+  at: Timestamp
+}
+
+/// What the host's last apply that succeeded made of the feature.
+FeatureState: type {
+  /// The plugin's id.
+  plugin: String
+  /// The feature's id within the plugin.
+  feature: String
+  /// The plugin's version.
+  version: String
+  /// The config it was applied with, by field, with every default filled in. Fields marked rookery.ui.secret are left out.
+  config: ValueMap
+  /// The systemd units it runs.
+  units: List(String)
+  /// The apply.
+  applied: FeatureApply
+  /// Its actions, with whether each is available.
+  actions?: List(ActionState)
+  /// The last result of its account action since rookeryd started. Absent until that action has run since then.
+  account?: AccountSeen
+}
+
+/// One action of a feature, as its state lists it.
+ActionState: type {
+  /// The action's method name.
+  name: String
+  /// Whether it can run now.
+  available: Bool
+  /// Why it cannot run, when it cannot.
+  reason?: String
+}
+
+/// The last result of a feature's account action.
+AccountSeen: type {
+  /// The result's state: ok, warning, error or off.
+  state: String
+  /// What the result says.
+  summary: String
+  /// When the action answered it.
+  at: Timestamp
+}
+
+rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.1.0", case = camel, doc_key = "doc") {
+  service(feature, id = 0, name = "Feature") {
+    state = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Value = union(79)
+  ValueMap = alias(80)
+  FeatureApply = struct(128)
+  FeatureState = struct(129)
+  ActionState = struct(130)
+  AccountSeen = struct(131)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// A plugin feature as the host's last apply made it.
+@display("Feature")
+@icon("puzzle")
+rookery_feature: sparrow.facet("rookery.feature", version = "1.1.0", case = camel, implements = rookery_feature_v1) {}

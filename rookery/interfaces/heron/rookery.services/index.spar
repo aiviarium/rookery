@@ -1,0 +1,733 @@
+// rookery.services 1.3.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib.spar")
+
+/// Services and their revisions.
+services: service {
+  /// The services the caller may view, by name.
+  list(request: ServiceQuery): call(ServicePage)
+  /// One service.
+  get(request: Uuid): call(Service)
+  /// Makes a service at revision 1, not deployed. Needs manage on rookery.services or on the host.
+  create(request: CreateService): call(Service)
+  /// Renames a service. Needs manage on it.
+  update(request: ServiceUpdate): call(Service)
+  /// Saves a new revision of a service's spec. It is not deployed until deploy. Needs manage on it.
+  put(request: PutSpec): call(Revision)
+  /// One revision.
+  revision(request: RevisionAt): call(Revision)
+  /// A service's revisions, newest first.
+  revisions(request: RevisionQuery): call(List(Revision))
+  /// Takes a service down on its host and forgets it with its revisions, as a job. Needs manage on it.
+  remove(request: RemoveService): call(JobRef)
+  /// The hosts whose profile holds docker/engine, online or not, that the caller may make services on.
+  hosts(): call(List(ServiceHost))
+}
+
+/// Deploying and running services. Each is a job; one runs at a time per service.
+deploys: service {
+  /// Renders a revision to a Compose file, resolves its secrets and brings it up on the host, as a job. Needs manage on it, and docker/engine on the host.
+  deploy(request: DeployRequest): call(JobRef)
+  /// Deploys an earlier revision, as a job. Needs manage on it.
+  rollback(request: RollbackRequest): call(JobRef)
+  /// Starts a service's containers, as a job. Needs manage on it.
+  start(request: Uuid): call(JobRef)
+  /// Stops a service's containers, as a job. Needs manage on it.
+  stop(request: Uuid): call(JobRef)
+  /// Restarts a service's containers, as a job. Needs manage on it.
+  restart(request: Uuid): call(JobRef)
+  /// How a service is doing, read from its host now.
+  status(request: Uuid): call(ServiceStatus)
+  /// A service's container logs, then new lines with follow. Each item's fields hold its container's name under container. Needs use on it.
+  logs(request: ServiceLogs): call(Stream(LogItem))
+  /// Where and how to open a shell in a service's container. Needs manage on it.
+  terminal(request: TerminalRequest): call(TerminalTarget)
+}
+
+/// Volumes on the hosts' Docker engines. Needs manage on the host to change them.
+volumes: service {
+  /// A host's volumes, by name.
+  list(request: VolumeQuery): call(List(Volume))
+  /// One volume, measured.
+  get(request: VolumeRef): call(Volume)
+  /// Makes a volume labelled as Rookery's on a host.
+  create(request: CreateVolume): call(Volume)
+  /// Changes whether a volume is kept.
+  update(request: VolumeUpdate): call(Volume)
+  /// Removes a volume. Refused while a container or a service's deployed revision mounts it.
+  remove(request: VolumeRef): call
+  /// Removes Rookery's volumes on a host that nothing mounts and no service's deployed revision names, and answers their names.
+  prune(request: PruneVolumes): call(List(String))
+}
+
+/// A secret of rookery.secrets, global, in the namespace rookery.services. Its value is read only when deploying.
+SecretRef: type {
+  /// The secret's name.
+  name: String
+}
+
+/// A variable's value.
+EnvValue: union {
+  /// The value itself, kept in the spec.
+  literal: String
+  /// A secret's value. It never goes in the spec, the Compose file, a log or a command line.
+  secret: SecretRef
+}
+
+/// A variable of the container's environment.
+EnvVar: type {
+  /// Its name: letters, digits and _, not starting with a digit.
+  name: String
+  /// Its value.
+  value: EnvValue
+}
+
+/// Where on the host a port is published.
+PortBind: enum {
+  /// 127.0.0.1: only the host itself.
+  local: Self
+  /// 0.0.0.0: every network of the host. Docker's rules bypass the host's firewall.
+  public: Self
+}
+
+/// A container port published on the host.
+PortSpec: type {
+  /// The port in the container.
+  container: u64
+  /// The port on the host; the container's by default.
+  host?: u64
+  /// tcp by default.
+  protocol?: Protocol
+  /// local by default.
+  bind?: PortBind
+}
+
+/// What a mount is.
+MountKind: enum {
+  /// A volume of the host's engine that Rookery manages (Volumes).
+  named: Self
+  /// A folder or file of the host.
+  bind: Self
+  /// Memory, gone when the container stops.
+  tmpfs: Self
+}
+
+/// Something mounted in the container.
+MountSpec: type {
+  /// What it is.
+  kind: MountKind
+  /// Where in the container, an absolute path.
+  target: String
+  /// For named: the volume's name. It is made with the service's deploy when it is not there.
+  volume?: String
+  /// For bind: the absolute path on the host.
+  source?: String
+  /// Mount it read-only.
+  read_only: Bool
+  /// For tmpfs: its size. No limit by default.
+  size_bytes?: u64
+}
+
+/// A file put in the container, written beside the Compose file and mounted read-only.
+FileSpec: type {
+  /// Where in the container, an absolute path.
+  path: String
+  /// Its content.
+  content: String
+  /// Its mode; 0644 by default.
+  mode?: u64
+}
+
+/// When Docker restarts the container.
+RestartPolicy: enum {
+  /// Never.
+  no: Self
+  /// When it exits with an error.
+  on_failure: Self
+  /// Always, unless someone stopped it.
+  unless_stopped: Self
+  /// Always.
+  always: Self
+}
+
+/// A health check.
+HealthSpec: type {
+  /// What to run in the container: a program and its arguments, or one item that runs in a shell.
+  command: List(String)
+  /// How often; 30 s by default.
+  interval_ms?: u64
+  /// How long one check may take; 30 s by default.
+  timeout_ms?: u64
+  /// How many failures in a row make it unhealthy; 3 by default.
+  retries?: u64
+  /// How long failures do not count after a start.
+  start_period_ms?: u64
+}
+
+/// What a service runs.
+ServiceSpec: type {
+  /// The image, such as nginx:1.27.
+  image: String
+  /// Pin the image to this digest, sha256:\<64 hex digits>.
+  digest?: String
+  /// The command, replacing the image's. Empty: the image's.
+  command: List(String)
+  /// The entrypoint, replacing the image's. Empty: the image's.
+  entrypoint: List(String)
+  /// Its environment.
+  env: List(EnvVar)
+  /// Ports published on the host.
+  ports: List(PortSpec)
+  /// Volumes, host folders and tmpfs mounts.
+  mounts: List(MountSpec)
+  /// Files put in the container.
+  files: List(FileSpec)
+  /// When Docker restarts it; unlessStopped by default.
+  restart?: RestartPolicy
+  /// Its health check. Absent: the image's.
+  health?: HealthSpec
+  /// At most this many CPUs.
+  cpus?: Float
+  /// At most this much memory.
+  memory_bytes?: u64
+  /// Who the process runs as, user\[:group] by name or id. The image's by default.
+  user?: String
+  /// The folder it starts in. The image's by default.
+  workdir?: String
+  /// Compose YAML that replaces the file Rookery renders from the fields above. Advanced: secrets in env are still given to docker compose, as \${NAME}.
+  compose?: String
+}
+
+/// How a service is doing. Readers treat values they don't know as unknown.
+ServiceState: enum {
+  /// Never deployed.
+  draft: Self
+  /// A job is changing it.
+  deploying: Self
+  /// Every container runs, and is healthy when it has a check.
+  running: Self
+  /// Its containers are stopped.
+  stopped: Self
+  /// Some containers run, or one is unhealthy or restarting.
+  degraded: Self
+  /// Its last deploy failed, or its containers exited with an error.
+  failed: Self
+  /// Its host does not answer.
+  unknown: Self
+}
+
+/// A service's last deploy.
+Deployed: type {
+  /// The revision deployed.
+  revision: u64
+  /// When it ended.
+  at: Timestamp
+  /// Whether it succeeded.
+  ok: Bool
+  /// Its job.
+  job?: JobId
+}
+
+/// A service.
+Service: type {
+  /// Its id, which never changes.
+  id: Uuid
+  /// Its name, unique on its host. It can change.
+  name: String
+  /// The host it runs on.
+  host: HostId
+  /// Its latest revision.
+  revision: u64
+  /// Its last deploy. Absent before the first.
+  deployed?: Deployed
+  /// How it is doing, as Rookery last saw it.
+  state: ServiceState
+  /// The image of its latest revision.
+  image: String
+  /// When it was made.
+  created_at: Timestamp
+  /// When its spec or name last changed.
+  updated_at: Timestamp
+  /// The caller's level on it.
+  level: Level
+  /// What went wrong last.
+  problem?: Failure
+}
+
+/// Which services.
+ServiceQuery: type {
+  /// Only this host's.
+  host?: HostId
+  /// Only those whose name contains this.
+  text?: String
+  /// At most this many items. The callee may give fewer, and caps it.
+  limit?: u64
+  /// Go on after this position, from next of the previous page.
+  after?: Cursor
+}
+
+/// A page of services, by name.
+ServicePage: type {
+  /// The services the caller may view.
+  services: List(Service)
+  /// Where the next page starts. Absent on the last page.
+  next?: Cursor
+}
+
+/// A service to make. It is not deployed until deploy.
+CreateService: type {
+  /// Its name: 1 to 63 lowercase letters, digits and -, starting with a letter or digit.
+  name: String
+  /// The host. It needs docker/engine applied to deploy.
+  host: HostId
+  /// Its first revision.
+  spec: ServiceSpec
+}
+
+/// A new revision of a service's spec.
+PutSpec: type {
+  /// The service.
+  id: Uuid
+  /// The revision this was edited from. The put is aborted when another came after it.
+  base: u64
+  /// The spec.
+  spec: ServiceSpec
+  /// What changed, for people.
+  note?: String
+}
+
+/// A service's spec at one revision.
+Revision: type {
+  /// The service.
+  service: Uuid
+  /// Its number, from 1.
+  revision: u64
+  /// The spec.
+  spec: ServiceSpec
+  /// When it was saved.
+  at: Timestamp
+  /// Who saved it.
+  by: Principal
+  /// What changed.
+  note?: String
+}
+
+/// One revision of a service.
+RevisionAt: type {
+  /// The service.
+  id: Uuid
+  /// The revision.
+  revision: u64
+}
+
+/// A service's revisions, newest first.
+RevisionQuery: type {
+  /// The service.
+  id: Uuid
+  /// Only those before this revision.
+  before?: u64
+  /// At most this many; 100 by default.
+  limit?: u64
+}
+
+/// Changes to a service's record. Absent fields stay.
+ServiceUpdate: type {
+  /// The service.
+  id: Uuid
+  /// A new name.
+  name?: String
+}
+
+/// A deploy of a service.
+DeployRequest: type {
+  /// The service.
+  id: Uuid
+  /// The revision; the latest by default.
+  revision?: u64
+  /// Pull the image even when the host has it.
+  pull: Bool
+}
+
+/// Deploying an earlier revision.
+RollbackRequest: type {
+  /// The service.
+  id: Uuid
+  /// The revision; by default the one deployed before the current one.
+  revision?: u64
+}
+
+/// A service to remove.
+RemoveService: type {
+  /// The service.
+  id: Uuid
+  /// Keep the named volumes it mounts (true), or remove those no other service mounts (false). Absent: each volume's keep decides.
+  keep_volumes?: Bool
+}
+
+/// What a container is doing. Readers treat values they don't know as unknown.
+ContainerState: enum {
+  /// Made, never started.
+  created: Self
+  /// Running.
+  running: Self
+  /// Paused.
+  paused: Self
+  /// Restarting.
+  restarting: Self
+  /// Its process ended.
+  exited: Self
+  /// Broken.
+  dead: Self
+  /// Being removed.
+  removing: Self
+  /// The engine said something else.
+  unknown: Self
+}
+
+/// A container's health check.
+ContainerHealth: enum {
+  /// It has none.
+  none: Self
+  /// In its start period.
+  starting: Self
+  /// Passing.
+  healthy: Self
+  /// Failing.
+  unhealthy: Self
+}
+
+/// A container port published on the host.
+PublishedPort: type {
+  /// The port in the container.
+  container: u64
+  /// The port on the host.
+  host?: u64
+  /// tcp or udp.
+  protocol: Protocol
+  /// The host address it is bound to.
+  address?: String
+  /// Where to connect to it: the bound address, or the host's address for a port bound to every address.
+  reach?: String
+}
+
+/// A container of a service.
+Container: type {
+  /// Its name.
+  name: String
+  /// The engine's id.
+  id: String
+  /// What it is doing.
+  state: ContainerState
+  /// Its health check.
+  health: ContainerHealth
+  /// The engine's words for it, such as Up 2 minutes.
+  status: String
+  /// Its image.
+  image: String
+  /// How it ended, once it has.
+  exit_code?: Int
+  /// Its published ports.
+  ports: List(PublishedPort)
+}
+
+/// How a service is doing, read from its host now.
+ServiceStatus: type {
+  /// The service.
+  id: Uuid
+  /// How it is doing.
+  state: ServiceState
+  /// Its containers.
+  containers: List(Container)
+  /// When its host last wrote its Compose file.
+  deployed_at?: Timestamp
+  /// When this was read.
+  at: Timestamp
+  /// Why the host could not say, when it could not.
+  problem?: Failure
+}
+
+/// Which logs of a service.
+ServiceLogs: type {
+  /// The service.
+  id: Uuid
+  /// The last this many lines first; 100 by default.
+  tail?: u64
+  /// Then each new line, until the caller ends the call.
+  follow: Bool
+}
+
+/// A shell in a service's container.
+TerminalRequest: type {
+  /// The service.
+  id: Uuid
+  /// The container; its first running one by default.
+  container?: String
+}
+
+/// How to open a shell in a container: a session on its host.
+TerminalTarget: type {
+  /// The host.
+  host: HostId
+  /// The host's facet, host.\<32 hex digits>.
+  facet: String
+  /// The container.
+  container: String
+  /// The command for Sessions.open as a terminal (the agent account may use Docker), or Sessions.openPrivileged as root. It runs bash when the container has it, else sh.
+  command: List(String)
+}
+
+/// A host that can run services.
+ServiceHost: type {
+  /// The host.
+  host: HostId
+  /// Its name.
+  name: String
+  /// The caller's level on it.
+  level: Level
+}
+
+/// A volume on a host's Docker engine.
+Volume: type {
+  /// The host.
+  host: HostId
+  /// Its name, unique on the host.
+  name: String
+  /// Its driver, such as local.
+  driver: String
+  /// Its labels. rookery.volume=\<name> marks Rookery's.
+  labels: Labels
+  /// Whether it is Rookery's.
+  managed: Bool
+  /// The uid:gid it was made for.
+  owner?: String
+  /// How much it holds, when measured.
+  size_bytes?: u64
+  /// The services whose deployed revision mounts it.
+  services: List(Uuid)
+  /// The containers that mount it now.
+  containers: List(String)
+  /// Keep it when a service that mounts it is removed.
+  keep: Bool
+  /// When it was made.
+  created_at?: Timestamp
+}
+
+/// Which volumes of a host.
+VolumeQuery: type {
+  /// The host.
+  host: HostId
+  /// Every volume of its engine, not only Rookery's.
+  all: Bool
+  /// Measure how much each holds, which takes longer.
+  sizes: Bool
+}
+
+/// A volume.
+VolumeRef: type {
+  /// The host.
+  host: HostId
+  /// Its name.
+  name: String
+}
+
+/// A volume to make.
+CreateVolume: type {
+  /// The host.
+  host: HostId
+  /// Its name: letters, digits, _, . and -, starting with a letter or digit.
+  name: String
+  /// uid:gid to give its root folder, for images that do not run as root.
+  owner?: String
+  /// More labels.
+  labels: Labels
+  /// Keep it when a service that mounts it is removed; true by default.
+  keep?: Bool
+}
+
+/// Changes to a volume's record. Absent fields stay.
+VolumeUpdate: type {
+  /// The host.
+  host: HostId
+  /// The volume.
+  name: String
+  /// Keep it when a service that mounts it is removed.
+  keep?: Bool
+}
+
+/// Removing a host's orphaned volumes.
+PruneVolumes: type {
+  /// The host.
+  host: HostId
+  /// Only say which would go.
+  dry_run: Bool
+}
+
+rookery_services_v1: sparrow.interface("rookery.services", version = "1.3.0", case = camel, doc_key = "doc") {
+  service(services, id = 0, name = "Services") {
+    list = method<idempotent, unwrap>(0) {
+      annotation("sparrow.level", "use")
+    }
+    get = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    create = method<unwrap>(2) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    update = method<unwrap>(3) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    put = method<unwrap>(4) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "aborted"])
+      annotation("sparrow.level", "use")
+    }
+    revision = method<idempotent, unwrap>(5) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    revisions = method<idempotent, unwrap>(6) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    remove = method<unwrap>(7) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    hosts = method<idempotent>(8) {
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(deploys, id = 1, name = "Deploys") {
+    deploy = method<unwrap>(20) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    rollback = method<unwrap>(21) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    start = method<unwrap>(22) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    stop = method<unwrap>(23) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    restart = method<unwrap>(24) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    status = method<idempotent, unwrap>(25) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    logs = method<unwrap>(26) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    terminal = method<idempotent, unwrap>(27) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(volumes, id = 2, name = "Volumes") {
+    list = method<idempotent, unwrap>(40) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    get = method<idempotent, unwrap>(41) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    create = method<unwrap>(42) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    update = method<unwrap>(43) {
+      annotation("rookery.errors", ["not_found", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    remove = method<unwrap>(44) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    prune = method<unwrap>(45) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Principal = alias(64)
+  Uri = alias(65)
+  Cursor = alias(66)
+  Labels = alias(67)
+  HostId = alias(68)
+  JobId = alias(69)
+  Level = enum(76, sigils = [64, 65, 66])
+  JobRef = struct(78)
+  Value = union(79)
+  ValueMap = alias(80)
+  Problem = struct(81)
+  ErrorDetail = union(82)
+  Precondition = struct(83)
+  Conflict = struct(84)
+  Missing = struct(85)
+  Denied = struct(86)
+  Retry = struct(87)
+  Failure = struct(88)
+  LogLevel = enum(89, sigils = [67, 68, 69, 70])
+  LogItem = struct(90)
+  Protocol = enum(92, sigils = [71, 72])
+  SecretRef = struct(400)
+  EnvValue = union(401)
+  EnvVar = struct(402)
+  PortBind = enum(403, sigils = [401, 402])
+  PortSpec = struct(404)
+  MountKind = enum(405, sigils = [403, 404, 405])
+  MountSpec = struct(406)
+  FileSpec = struct(407)
+  RestartPolicy = enum(408, sigils = [406, 407, 408, 409])
+  HealthSpec = struct(409)
+  ServiceSpec = struct(410)
+  ServiceState = enum(411, sigils = [410, 411, 412, 413, 414, 415, 416])
+  Deployed = struct(412)
+  Service = struct(413)
+  ServiceQuery = struct(414)
+  ServicePage = struct(415)
+  CreateService = struct(416)
+  PutSpec = struct(417)
+  Revision = struct(418)
+  RevisionAt = struct(419)
+  RevisionQuery = struct(420)
+  ServiceUpdate = struct(421)
+  DeployRequest = struct(422)
+  RollbackRequest = struct(423)
+  RemoveService = struct(424)
+  ContainerState = enum(425, sigils = [417, 418, 419, 420, 421, 422, 423, 424])
+  ContainerHealth = enum(426, sigils = [425, 426, 427, 428])
+  PublishedPort = struct(427)
+  Container = struct(428)
+  ServiceStatus = struct(429)
+  ServiceLogs = struct(430)
+  TerminalRequest = struct(431)
+  TerminalTarget = struct(432)
+  ServiceHost = struct(433)
+  Volume = struct(440)
+  VolumeQuery = struct(441)
+  VolumeRef = struct(442)
+  CreateVolume = struct(443)
+  VolumeUpdate = struct(444)
+  PruneVolumes = struct(445)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Services and their revisions, their deploys, and the volumes on the hosts' Docker engines.
+@display("Services")
+@icon("layers")
+rookery_services: sparrow.facet("rookery.services", version = "1.3.0", case = camel, implements = rookery_services_v1) {}

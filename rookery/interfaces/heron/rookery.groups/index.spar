@@ -1,0 +1,121 @@
+// rookery.groups 1.0.0.
+
+import("std/sparrow@3", "std/site@2")
+include("../lib/platform.spar")
+
+/// Groups, the named sets of members that grants name. A member is a person, a guest from another hub, another group or a group the identity provider holds. Groups nest, so a grant to a group reaches everyone in the groups inside it, up to 16 levels. A group is named by its principal, group:\<name>, and a group the identity provider holds, group:\<name>@\<issuer>, has no members here: Rookery only places it inside its own groups.
+groups: service {
+  /// The groups, by name, each with how many it holds directly.
+  list(): call(List(Group))
+  /// One group with the members it holds directly.
+  get(request: Principal): call(GroupDetail)
+  /// Everyone in a group, directly or through nesting, each with the group that holds it directly. A disabled person is left out.
+  members(request: Principal): call(List(Member))
+  /// The groups a principal is in, directly or through nesting, by name: a person, a guest or a group.
+  of(request: Principal): call(List(Group))
+  /// Makes a group.
+  create(request: CreateGroup): call(Group)
+  /// Removes a group with its memberships, those it has and those it is in, and the grants that name it. Built-in groups stay, and so does a group whose removal would leave admins with no administrator. Removing one that is not there is done.
+  delete(request: Principal): call
+  /// Puts a member in a group. A member already in is done. A group may not be put inside itself or inside a group it holds.
+  add_member(request: Membership): call
+  /// Takes a member out of a group. The last administrator stays.
+  remove_member(request: Membership): call
+}
+
+/// A group.
+Group: type {
+  /// Its principal, which grants name.
+  principal: Principal
+  /// Its name: 1 to 63 lowercase letters, digits, - and _.
+  name: String
+  /// What it is for.
+  description?: String
+  /// Whether Rookery made it, such as admins.
+  builtin: Bool
+  /// How many it holds directly, not counting a disabled person.
+  members: u64
+}
+
+/// What a group holds, and the group that holds it directly.
+Member: type {
+  /// A person user:\<sub>, a guest peer:\<hub>/user:\<sub>, a group group:\<name> or a group the identity provider holds, group:\<name>@\<issuer>.
+  principal: Principal
+  /// A person's name. Absent for the others.
+  name?: String
+  /// The group that holds it directly, which is the group asked about or one inside it.
+  via: Principal
+}
+
+/// A group with the members it holds directly.
+GroupDetail: type {
+  /// The group.
+  group: Group
+  /// What it holds directly, by principal.
+  members: List(Member)
+}
+
+/// A group to make.
+CreateGroup: type {
+  /// Its name.
+  name: String
+  /// What it is for.
+  description?: String
+}
+
+/// A member of a group.
+Membership: type {
+  /// The group: group:\<name>.
+  group: Principal
+  /// The member: a person, a guest, a group or a group the identity provider holds.
+  member: Principal
+}
+
+rookery_groups_v1: sparrow.interface("rookery.groups", version = "1.0.0", case = camel, doc_key = "doc") {
+  service(groups, id = 0, name = "Groups") {
+    list = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+    get = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    members = method<idempotent, unwrap>(2) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    of = method<idempotent, unwrap>(3) {
+      annotation("sparrow.level", "use")
+    }
+    create = method<unwrap>(4) {
+      annotation("rookery.errors", ["invalid_argument", "already_exists"])
+      annotation("sparrow.level", "manage")
+    }
+    delete = method<idempotent, unwrap>(5) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    add_member = method<idempotent, unwrap>(6) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "manage")
+    }
+    remove_member = method<idempotent, unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+
+  Principal = alias(64)
+  Group = struct(128)
+  Member = struct(129)
+  GroupDetail = struct(130)
+  CreateGroup = struct(131)
+  Membership = struct(132)
+}
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// The groups that grants name, and who is in them.
+@display("Groups")
+@icon("users")
+rookery_groups: sparrow.facet("rookery.groups", version = "1.0.0", case = camel, implements = rookery_groups_v1) {}

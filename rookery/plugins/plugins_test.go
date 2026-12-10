@@ -31,7 +31,7 @@ func TestDefinitions(t *testing.T) {
 		}
 		m, d := ev.Manifest, ev.Definition
 		if m.ID != id {
-			t.Fatalf("%s: plugin.heron says %s", id, m.ID)
+			t.Fatalf("%s: plugin.spar says %s", id, m.ID)
 		}
 		for _, w := range ev.Warnings {
 			t.Errorf("%s: a warning: %s", id, w)
@@ -69,7 +69,7 @@ func TestDefinitions(t *testing.T) {
 			}
 		}
 	}
-	if _, err := fs.Stat(plugins.FS(), "docker/plugin.heron"); err != nil {
+	if _, err := fs.Stat(plugins.FS(), "docker/plugin.spar"); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -12,7 +12,7 @@ import (
 
 func manifest(t *testing.T, id string) *plugindef.Manifest {
 	t.Helper()
-	m, err := plugindef.ParseManifest([]byte(`{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.heron"}}`))
+	m, err := plugindef.ParseManifest([]byte(`{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.spar"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

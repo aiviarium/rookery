@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Most integrations are plugins, and a plugin can live in a repository of its own. [Writing plugins](https://github.com/aiviarium/rookery/blob/main/docs/rookery/learn/extend/plugins.heron.md) says how.
+        Most integrations are plugins, and a plugin can live in a repository of its own. [Writing plugins](https://github.com/aiviarium/rookery/blob/main/docs/rookery/learn/extend/plugins.spar.md) says how.
   - type: input
     id: tool
     attributes:

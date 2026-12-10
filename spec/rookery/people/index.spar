@@ -1,0 +1,25 @@
+include(
+  "./people.spar.md",
+  "./settings.spar.md",
+  "./notifications.spar.md",
+  "./directory.spar.md",
+)
+
+| Who people are and how they are named, the settings that follow them through layered
+| scopes, their notifications, and the directory any client shows them by.
+
+shared_access: goal(measure = "A group granted on a space gives everyone in it, directly or through nested groups, the same access, and taking someone out of the group takes it away.") {{
+  People who work together share access as a group, and groups nest, so an organisation's
+  structure is kept once and access follows it. A provider's groups can sit inside Rookery's.
+}}
+
+one_record: goal(measure = "A person has one record, one handle and one admin rule, whatever issuer signed them in.") {{
+  Each person has one record with a profile and a handle to mention them by, whichever issuer
+  the hub trusts signed them in, and finds the same settings wherever they work.
+}}
+
+layered_settings: goal(measure = "A space locks a value for the spaces in it and a person keeps every preference it didn't lock.") {{
+  Settings come from layers a person can see and edit: the server, a space and the spaces it
+  is in, themselves, themselves in a space. A space can enforce a value without taking away
+  personal preferences.
+}}

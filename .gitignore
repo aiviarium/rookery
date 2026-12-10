@@ -23,7 +23,7 @@ secrets/
 /rookery/platform/bin/
 
 # heron generate output of the interface trees.
-.heron/
+.spar/
 
 # The prose styles `vale sync` writes for the spec's lints.
 .vale/styles/Claude/

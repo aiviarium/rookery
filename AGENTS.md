@@ -1,17 +1,17 @@
 # Working on Rookery
 
-Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Heron, add features. Its platform, in `rookery/platform/`, holds the primitives, documents, messages and spaces among them, whose facets `rookery serve` publishes too: read `rookery/platform/AGENTS.md` before you change it.
+Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Sparrow, add features. Its platform, in `rookery/platform/`, holds the primitives, documents, messages and spaces among them, whose facets `rookery serve` publishes too: read `rookery/platform/AGENTS.md` before you change it.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `rookery/` | The one Go module of Rookery. `cli/` has the table of commands, `install/` the server install, `serve/` and its facets the server, `store/` its records on the platform's storage, `hostd/` the host daemon, `machine/` the Incus and Docker provisioner, `provision/` the Ansible role and bundles, `term/` terminals |
-| `rookery/plugin/`, `rookery/plugins/` | The plugin kinds (a Heron package) and the built-in plugins, embedded, each defined by its `plugin.heron` |
+| `rookery/plugin/`, `rookery/plugins/` | The plugin kinds (a Sparrow package) and the built-in plugins, embedded, each defined by its `plugin.spar` |
 | `rookery/interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
 | `rookery/platform/` | The platform: the primitives and their facets |
-| `spec/` | The spec, in Heron: `rookery/`, one package for the whole system. `index.heron` imports it |
-| `docs/rookery/` | The pages for people, in Heron |
+| `spec/` | The spec, in Sparrow: `rookery/`, one package for the whole system. `index.spar` imports it |
+| `docs/rookery/` | The pages for people, in Sparrow |
 | `scripts/`, `recipes/`, `docker/` | The checks and release tools, the host recipes, the server image |
 
 ## Commands
@@ -34,7 +34,7 @@ What Rookery does is specified in `spec/rookery/` before it is built. Name the s
 ## Changes that need a step more
 
 - A new interface or a change to one: edit `rookery/interfaces/`, then `cd rookery/interfaces && go run ./cmd/gen`. `scripts/check gen` fails while the generated files are stale. The platform's interfaces are there too, in `platform.go`.
-- A built-in plugin: edit `rookery/plugins/ID/` and raise the `version` of its `plugin` node in `plugin.heron`. A change to the plugin kinds, `rookery/plugin/package.heron`, raises its `version` too, and a breaking one is a new major.
+- A built-in plugin: edit `rookery/plugins/ID/` and raise the `version` of its `plugin` node in `plugin.spar`. A change to the plugin kinds, `rookery/plugin/package.spar`, raises its `version` too, and a breaking one is a new major.
 - A migration of the store is a new numbered file in both `rookery/platform/sqlite/migrations/` and `rookery/platform/pg/migrations/`. One that ran is never edited.
 - Long work is a job: the method returns a job id, followed with `rookery.jobs.watch`.
 

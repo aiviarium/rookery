@@ -1,7 +1,0 @@
-include(
-  "./concepts.heron.md",
-  "./install.heron.md",
-  "./quick_start.heron.md",
-)
-
-| How Rookery fits together, installing it, and a first host from a fresh server.

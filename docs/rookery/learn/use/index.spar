@@ -1,0 +1,16 @@
+include(
+  "./server.spar.md",
+  "./hosts.spar.md",
+  "./profiles.spar.md",
+  "./machines.spar.md",
+  "./services.spar.md",
+  "./documents.spar.md",
+  "./messages.spar.md",
+  "./plugins.spar.md",
+  "./access.spar.md",
+  "./reach.spar.md",
+  "./remote_desktop.spar.md",
+  "./break_glass.spar.md",
+)
+
+| Looking after the server, hosts, profiles, machines, plugins and access.

@@ -9,20 +9,20 @@ import (
 )
 
 func TestManifest(t *testing.T) {
-	m, err := plugindef.ParseManifest([]byte(`{"id":"fixture","name":"Fixture","version":"2.0.0","entry":{"definition":"plugin.heron"},"permissions":["machines:apply"]}`))
+	m, err := plugindef.ParseManifest([]byte(`{"id":"fixture","name":"Fixture","version":"2.0.0","entry":{"definition":"plugin.spar"},"permissions":["machines:apply"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != "fixture" || m.Entry.Definition != "plugin.heron" || !m.Allows("machines:apply") {
+	if m.ID != "fixture" || m.Entry.Definition != "plugin.spar" || !m.Allows("machines:apply") {
 		t.Fatalf("%+v", m)
 	}
-	const entry = `"entry":{"definition":"plugin.heron"}`
+	const entry = `"entry":{"definition":"plugin.spar"}`
 	for _, bad := range []string{
 		`{"id":"Bad","name":"x","version":"1.0.0",` + entry + `}`,
 		`{"id":"rookery","name":"x","version":"1.0.0",` + entry + `}`,
 		`{"id":"x","name":"x","version":"one",` + entry + `}`,
 		`{"id":"x","name":"x","version":"1.0.0"}`,
-		`{"id":"x","name":"x","version":"1.0.0","entry":{"definition":"../evil.heron"}}`,
+		`{"id":"x","name":"x","version":"1.0.0","entry":{"definition":"../evil.spar"}}`,
 		`{"id":"x","name":"x","version":"1.0.0",` + entry + `,"contributes":{}}`,
 		`{"id":"x","name":"x","version":"1.0.0",` + entry + `,"permissions":["root"]}`,
 		`{"id":"x","name":"x","version":"1.0.0",` + entry + `,"requires":{"rookery":"soon"}}`,

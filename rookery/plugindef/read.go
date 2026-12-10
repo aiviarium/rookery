@@ -13,7 +13,7 @@ import (
 
 // ReadDir reads the plugin in the folder dir: it refuses a link that
 // leaves the folder before reading any file, refuses a definition of the
-// earlier format, and evaluates plugin.heron through a root that holds
+// earlier format, and evaluates plugin.spar through a root that holds
 // every read inside the folder.
 func ReadDir(ctx context.Context, dir string) (*Evaluation, error) {
 	real, err := realDir(dir)
@@ -47,7 +47,7 @@ func MigrateDir(ctx context.Context, dir, feature, from string, config map[strin
 }
 
 // RefuseTypeScript refuses a plugin folder that holds plugin.ts or
-// plugin.json and lacks plugin.heron, by the id its plugin.json gives or
+// plugin.json and lacks plugin.spar, by the id its plugin.json gives or
 // else by the folder's name.
 func RefuseTypeScript(fsys fs.FS, folder string) error {
 	has := func(name string) bool { _, err := fs.Stat(fsys, name); return err == nil }
