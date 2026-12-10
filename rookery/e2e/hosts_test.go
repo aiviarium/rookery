@@ -265,4 +265,72 @@ func enrolHosts(t *testing.T, ready <-chan error, bin, key string) {
 	if out := rkMust(t, ctx, "host", "list"); !strings.Contains(out, add.name) || !strings.Contains(out, join.name) || strings.Count(out, "online") < 2 {
 		t.Fatalf("host list:\n%s", out)
 	}
+	rctx, rcancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer rcancel()
+	relinks(t, rctx, join)
+}
+
+// relinks checks the links' fallback and redial (rookery.network.links):
+// a host whose packets to the hub's port the server drops links with
+// WebSocket on TCP port 443, and every host links again after the hub
+// restarts.
+func relinks(t *testing.T, ctx context.Context, h hostBox) {
+	link := func(name string) (string, error) {
+		var st struct {
+			Status struct{ Link *struct{ Transport string } }
+		}
+		out, errOut, code := rk(t, ctx, nil, "host", "status", name, "--json")
+		if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.Status.Link == nil {
+			return "", fmt.Errorf("host status %s: %s%s", name, out, errOut)
+		}
+		return st.Status.Link.Transport, nil
+	}
+	waitFor := func(what string, ok func() error) {
+		t.Helper()
+		deadline := time.Now().Add(time.Minute)
+		for {
+			err := ok()
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				o, _ := run(t, 30*time.Second, nil, "incus", "exec", h.name, "--", "sh", "-c", "journalctl -n 20 --no-pager -u rookeryd")
+				t.Fatalf("%s within 1 min: %v\n%s", what, err, o)
+			}
+			time.Sleep(time.Second)
+		}
+	}
+	timed(t, "a link over WebSocket on 443, with the hub's port dropped", func() {
+		if tr, err := link(h.name); err != nil || tr != "quic" {
+			t.Fatalf("%s links over %q, not quic: %v", h.name, tr, err)
+		}
+		drop := fmt.Sprintf("nft add table inet rke2e && nft add chain inet rke2e in '{ type filter hook input priority -10; }' && "+
+			"nft add rule inet rke2e in ip saddr %s udp dport 7443 drop && nft add rule inet rke2e in ip saddr %s tcp dport 7443 drop", h.addr, h.addr)
+		if o, err := inside(t, 10*time.Second, drop); err != nil {
+			t.Fatalf("dropping %s's packets to the hub's port: %v %s", h.name, err, o)
+		}
+		defer func() { _, _ = inside(t, 10*time.Second, "nft delete table inet rke2e") }()
+		if o, err := run(t, 30*time.Second, nil, "incus", "exec", h.name, "--", "systemctl", "restart", "rookeryd"); err != nil {
+			t.Fatalf("restart rookeryd: %v %s", err, o)
+		}
+		waitFor(h.name+" links over websocket", func() error {
+			if tr, err := link(h.name); err != nil || tr != "websocket" {
+				return fmt.Errorf("transport %q: %v", tr, err)
+			}
+			return nil
+		})
+	})
+	timed(t, "every host links again after the hub restarts", func() {
+		if o, err := inside(t, time.Minute, "systemctl restart rookery-hub"); err != nil {
+			t.Fatalf("restart the hub: %v %s", err, o)
+		}
+		for _, b := range hostBoxes {
+			waitFor(b.name+" answers again", func() error {
+				if out, errOut, code := rk(t, ctx, nil, "exec", b.name, "--", "true"); code != 0 {
+					return fmt.Errorf("exec: %s%s", out, errOut)
+				}
+				return nil
+			})
+		}
+	})
 }

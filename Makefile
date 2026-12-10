@@ -27,12 +27,12 @@ help:
 	@echo "dist           the release's files in $(DIST): rookery for each system, the install scripts, the manifest, cli.json and SHA256SUMS"
 	@echo "The checks are scripts/check."
 
-# rookery/e2e is its own module, outside go.work (GOWORK from the environment
-# may name a workspace that has it, as scripts/go-work writes). It needs Incus (a
-# member of incus-admin) and Docker. e2e is the
+# rookery/e2e is its own module, outside go.work; the workspace scripts/go-work
+# writes has it and the Sparrow checkout, unless GOWORK names another. It needs
+# Incus (a member of incus-admin) and Docker. e2e is the
 # whole of it, from the install over SSH; e2e-machines only the machines,
 # from a server in the test's process.
-E2E = cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) GOWORK=$${GOWORK:-off} $(GO) test -tags e2e -count=1 -v
+E2E = export GOWORK=$${GOWORK:-$$(scripts/go-work)} && cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) $(GO) test -tags e2e -count=1 -v
 
 e2e: machine-images
 	$(E2E) -timeout $(E2E_TIMEOUT) -run TestInstallOverSSH ./

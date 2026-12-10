@@ -27,20 +27,23 @@ const (
 
 // SparrowHub is the part of the sparrow hub's config Rookery writes.
 type SparrowHub struct {
-	SchemaName    string             `json:"schemaName"`
-	Listen        []SparrowListen    `json:"listen"`
-	SignInFrom    []string           `json:"signInFrom,omitempty"`
-	TLS           SparrowTLS         `json:"tls"`
-	SelfSigned    bool               `json:"selfSigned"`
-	Hosts         []string           `json:"hosts,omitempty"`
-	DataDir       string             `json:"dataDir"`
-	Bootstrap     []SparrowBootstrap `json:"bootstrap"`
-	Issuers       []SparrowIssuer    `json:"issuers,omitempty"`
-	PublicURL     string             `json:"publicUrl,omitempty"`
-	Keys          bool               `json:"keys"`
-	ClassicalKeys string             `json:"classicalKeys,omitempty"`
-	Enroll        bool               `json:"enroll,omitempty"`
-	Anonymous     bool               `json:"anonymous,omitempty"`
+	SchemaName string             `json:"schemaName"`
+	Listen     []SparrowListen    `json:"listen"`
+	SignInFrom []string           `json:"signInFrom,omitempty"`
+	TLS        SparrowTLS         `json:"tls"`
+	SelfSigned bool               `json:"selfSigned"`
+	Hosts      []string           `json:"hosts,omitempty"`
+	DataDir    string             `json:"dataDir"`
+	Bootstrap  []SparrowBootstrap `json:"bootstrap"`
+	Issuers    []SparrowIssuer    `json:"issuers,omitempty"`
+	// Web is the Web Profile: /sparrow/connect, where people sign in with
+	// the issuer's tokens, and the protocols Rookery's hub document hosts.
+	Web           bool   `json:"web"`
+	PublicURL     string `json:"publicUrl,omitempty"`
+	Keys          bool   `json:"keys"`
+	ClassicalKeys string `json:"classicalKeys,omitempty"`
+	Enroll        bool   `json:"enroll,omitempty"`
+	Anonymous     bool   `json:"anonymous,omitempty"`
 }
 
 type SparrowListen struct {
@@ -83,6 +86,7 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 	s := &SparrowHub{
 		SchemaName:    "rookery-hub",
 		SelfSigned:    true,
+		Web:           true,
 		Hosts:         c.Names,
 		DataDir:       dir,
 		TLS:           SparrowTLS{Cert: c.CertFile, Key: filepath.Join(dir, HubKeyFile)},

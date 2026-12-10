@@ -68,15 +68,21 @@ func exportMachineImages(t *testing.T) <-chan machineFiles {
 		var f machineFiles
 		defer func() { done <- f }()
 		name := machineImage()
-		fp, err := run(t, 30*time.Second, nil, "incus", "image", "list", name, "--format", "csv", "-c", "F")
-		if err != nil || strings.TrimSpace(fp) == "" {
+		// The alias itself: `incus image list NAME` also lists NAME-apply
+		// and NAME-vm, whose fingerprint would key a stale export.
+		out, err := run(t, 30*time.Second, nil, "incus", "query", "/1.0/images/aliases/"+name)
+		var alias struct{ Target string }
+		if err != nil || json.Unmarshal([]byte(out), &alias) != nil || len(alias.Target) < 16 {
 			t.Logf("the Incus image %s is missing: run make machine-images", name)
 			return
 		}
-		fp = strings.TrimSpace(strings.Split(fp, "\n")[0])
-		dir := filepath.Join(cacheDir(t), "machine-"+fp[:16])
+		dir := filepath.Join(cacheDir(t), "machine-"+alias.Target[:16])
 		if ents, _ := os.ReadDir(dir); len(ents) < 2 {
-			_ = os.RemoveAll(dir)
+			// Only the current image's files stay in the cache.
+			old, _ := filepath.Glob(filepath.Join(cacheDir(t), "machine-*"))
+			for _, o := range old {
+				_ = os.RemoveAll(o)
+			}
 			_ = os.MkdirAll(dir, 0o700)
 			if _, err := run(t, 2*time.Minute, nil, "incus", "image", "export", name, dir+"/"); err != nil {
 				t.Logf("export %s: %v", name, err)

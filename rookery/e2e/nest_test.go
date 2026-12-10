@@ -137,7 +137,7 @@ func TestServerNest(t *testing.T) {
 	// server stays a nest, its rookeryd online.
 	timed(t, "the install again, without --nest", func() {
 		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private --edge-address "+address+" --address "+address+" --admin-email "+adminMail+
-			" --no-firewall-confirm --no-invite --sparrow /root/.rookery-install/sparrow 2>&1")
+			" --no-firewall-confirm --sparrow /root/.rookery-install/sparrow 2>&1")
 		if err != nil || !strings.Contains(o, container+", online") {
 			t.Fatalf("%v\n%s", err, o)
 		}

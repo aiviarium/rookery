@@ -40,7 +40,6 @@ A Rookery server is one Ubuntu 24.04 or 26.04 machine with systemd. `rookery ser
 | `--nest` | off | Make the server a nest of its own, which makes machines here. A server that is one stays one |
 | `--nest-name NAME` | the host name | With `--nest`: the server's host name in Rookery |
 | `--nest-feature F` | `incus/server`, `docker/engine` | With `--nest`: the nest's features, repeatable |
-| `--no-invite` | | Don't make an invite at the end |
 | `--no-firewall-confirm` | | Leave the firewall to revert unless you confirm it, below |
 | `--plan`, `--yes` | | Print the plan only; take every default |
 

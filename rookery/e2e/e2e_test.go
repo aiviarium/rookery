@@ -212,14 +212,14 @@ func cacheDir(t *testing.T) string {
 
 func build(t *testing.T) string {
 	p := filepath.Join(t.TempDir(), "rookery")
-	// The binary builds in the workspace, as a release would.
+	// The binary builds in the test's workspace (GOWORK), as a release would.
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", "-X main.version=e2e", "-o", p, "./rookery/cmd/rookery")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOWORK="+filepath.Join(root, "go.work"))
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
@@ -240,7 +240,7 @@ func sparrowBinary(t *testing.T, bin string) string {
 	}
 	cmd := exec.Command("go", "build", "-trimpath", "-o", p, "github.com/aiviarium/sparrow/go/cmd/sparrow")
 	cmd.Dir = filepath.Join(root, "rookery")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOWORK="+filepath.Join(root, "go.work"))
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build sparrow: %v\n%s", err, out)
 	}
@@ -455,7 +455,7 @@ func TestInstallOverSSH(t *testing.T) {
 	// it changes nothing.
 	timed(t, "the install again, changing nothing", func() {
 		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private --edge-address "+address+" --address "+address+" --admin-email "+adminMail+
-			" --no-firewall-confirm --no-invite --sparrow /root/.rookery-install/sparrow 2>&1")
+			" --no-firewall-confirm --sparrow /root/.rookery-install/sparrow 2>&1")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, o)
 		}
