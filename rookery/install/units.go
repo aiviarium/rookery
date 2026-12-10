@@ -39,8 +39,8 @@ WantedBy=multi-user.target
 func serveUnit() string {
 	return `[Unit]
 Description=Rookery (rookery serve, node rookery)
-After=network-online.target ` + HubUnit + `
-Wants=network-online.target ` + HubUnit + `
+After=network-online.target ` + HubUnit + ` ` + PostgresUnit + `
+Wants=network-online.target ` + HubUnit + ` ` + PostgresUnit + `
 
 [Service]
 User=` + config.Account + `

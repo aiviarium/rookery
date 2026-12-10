@@ -1,8 +1,9 @@
 # The server image (spec: rookery.setup.docker): Rookery, the Sparrow hub
 # that `rookery server run` runs beside rookery serve, and the CA
 # certificates, with iproute2 for the address `rookery server run --address`
-# puts on the loopback device. It is built for linux/amd64 and linux/arm64
-# and published to ghcr.io/aiviarium/rookery.
+# puts on the loopback device, and the Postgres client programs that back up
+# and restore the server's database. It is built for linux/amd64 and
+# linux/arm64 and published to ghcr.io/aiviarium/rookery.
 #
 # The rookery binary comes from the build context, where `make dist` put it
 # as dist/rookery-linux-<arch>; the Sparrow hub is fetched from the release
@@ -16,13 +17,24 @@ LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
 ARG TARGETARCH
 ARG ROOKERY_VERSION=dev
 ARG SPARROW_VERSION
+# The major release of the project's Postgres service (install.PostgresImage):
+# pg_dump reads a server of its own major or an older one, and not a newer one.
+ARG POSTGRES_MAJOR=19
 
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-      ca-certificates curl git iproute2 \
- && rm -rf /var/lib/apt/lists/*
+# The client programs come from the PostgreSQL project's own archive, which
+# carries every major release for the current Debian.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl git iproute2; \
+    install -d /usr/share/postgresql-common/pgdg; \
+    curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc; \
+    . /etc/os-release; \
+    echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends "postgresql-client-${POSTGRES_MAJOR}"; \
+    rm -rf /var/lib/apt/lists/*
 
 # The account the units use on a Linux host, so server.json and the state
 # are owned as they are there.

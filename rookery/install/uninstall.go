@@ -56,8 +56,12 @@ func Uninstall(ctx context.Context, o UninstallOptions) error {
 	}
 	fmt.Fprintln(o.Out, "To keep a backup first: rookery server backup --out FILE")
 	if o.Purge {
-		fmt.Fprintf(o.Out, "This removes the server for good: %s, %s (its keys, state and backups), the account %s and the firewall.\n",
-			config.EtcDir, config.DataDir, config.Account)
+		database := ""
+		if o.managesDatabase() {
+			database = "the database " + DatabaseName + " that the install made in Postgres, "
+		}
+		fmt.Fprintf(o.Out, "This removes the server for good: %s, %s (its keys, state and backups), %sthe account %s and the firewall.\n",
+			config.EtcDir, config.DataDir, database, config.Account)
 		if err := confirmPurge(o.Yes, o.In, o.Out, "pass --yes to remove the configuration, the state and the account"); err != nil {
 			return err
 		}
@@ -81,6 +85,11 @@ func Uninstall(ctx context.Context, o UninstallOptions) error {
 	}
 	if _, err := o.System.Run(ctx, nil, "systemctl", "daemon-reload"); err != nil {
 		return err
+	}
+	if o.Purge {
+		if err := o.dropDatabase(ctx); err != nil {
+			return err
+		}
 	}
 	if err := os.Remove(o.path(SparrowPath)); err == nil {
 		fmt.Fprintf(o.Out, "removed %s\n", SparrowPath)
@@ -116,6 +125,30 @@ func Uninstall(ctx context.Context, o UninstallOptions) error {
 		}
 	}
 	fmt.Fprintln(o.Out, "The server, its configuration, state and account are gone.")
+	return nil
+}
+
+// managesDatabase says the server's database is one the install made in the
+// machine's Postgres: not the operator's own, and not a Docker project's.
+func (o UninstallOptions) managesDatabase() bool {
+	c, err := config.ReadServer(o.path(config.ServerFile))
+	return err == nil && c.Database != nil && c.Install != nil && !c.Install.Docker && c.Install.Database == ""
+}
+
+// dropDatabase removes the database and the role the install made in the
+// machine's Postgres, whose package stays: the database holds values sealed
+// with a key that goes with the purge, so a server installed again must
+// not find it.
+func (o UninstallOptions) dropDatabase(ctx context.Context) error {
+	if !o.managesDatabase() {
+		return nil
+	}
+	for _, q := range []string{"DROP DATABASE IF EXISTS " + DatabaseName + " WITH (FORCE)", "DROP ROLE IF EXISTS " + config.Account} {
+		if _, err := psql(ctx, o.System, q); err != nil {
+			return fmt.Errorf("removing the server's database from Postgres: %w", err)
+		}
+	}
+	fmt.Fprintf(o.Out, "removed the database %s and its role\n", DatabaseName)
 	return nil
 }
 

@@ -30,8 +30,8 @@
 </rule>
 
 <rule id="server_uninstall" refs="system.command_line">
-<must>remove a server installed with systemd with `rookery server uninstall`, as root on it, stopping and removing its units, its hub program and its names in `/etc/hosts`, and keeping its configuration, its state and the firewall, and remove those and the system account too only with `--purge`, after a confirmation that names them, which `--yes` gives</must>
-<then>the command first prints the backup command, the program stays while the machine's own host runs it, and an install after an uninstall without `--purge` finds the server as it was</then>
+<must>remove a server installed with systemd with `rookery server uninstall`, as root on it, stopping and removing its units, its hub program and its names in `/etc/hosts`, and keeping its configuration, its state, its database and the firewall, and remove those and the system account too only with `--purge`, after a confirmation that names them, which `--yes` gives</must>
+<then>the command first prints the backup command, the program stays while the machine's own host runs it, an install after an uninstall without `--purge` finds the server as it was, and a purge drops the database and role that the install made in Ubuntu's Postgres, never the package nor the database that `--database` named</then>
 </rule>
 
 <rule id="server_uninstall_remote" refs="system.command_line">

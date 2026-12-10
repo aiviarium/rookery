@@ -32,6 +32,9 @@ type installFlags struct {
 	sshOptions  multiFlag
 	j           loginFlags
 	relay       bool
+	// database says --database was given on this command line, whose
+	// password standard input then holds.
+	database bool
 }
 
 // bind defines the flags; each takes the value in f as its default.
@@ -53,6 +56,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&a.Domain, "domain", a.Domain, "name the hub hub.DOMAIN and the identity provider id.DOMAIN (default: names on sslip.io for the edge's address)")
 	fs.StringVar(&a.HubName, "hub-name", a.HubName, "the hub's name on the edge (default hub.DOMAIN)")
 	fs.BoolVar(&f.relay, "relay", false, "pair with a relay (rookery relay install), whose link is read from standard input or asked for without echo: the relay's public address becomes the edge, and nothing is open here but SSH")
+	fs.StringVar(&a.Database, "database", a.Database, "keep everything in your own Postgres, at this URL without its password, which is read from standard input or asked for without echo (default: Ubuntu's Postgres on a host, a Postgres service in a Docker project)")
 	fs.StringVar(&a.IdentityName, "identity-name", a.IdentityName, "the sign-in's name on the edge, which may be behind a proxy such as Cloudflare's (default id.DOMAIN)")
 	fs.BoolVar(&a.NoPasswords, "no-passwords", a.NoPasswords, "turn passwords off at the built-in issuer, so that only passkeys sign in (--no-passwords=false turns them on again)")
 	fs.StringVar(&a.Sparrow, "sparrow", "", "install the hub's sparrow program from this file (the Sparrow release's sparrow-linux-ARCH) instead of downloading it")
@@ -107,6 +111,7 @@ func parseInstall(e *Env, args []string, saved *config.Install) (*installFlags, 
 		return nil, "", usagef("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
 	f.a.NestFeatures = f.nest.list
+	fs.Visit(func(fl *flag.Flag) { f.database = f.database || fl.Name == "database" })
 	return f, target, nil
 }
 
@@ -125,6 +130,13 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 		default:
 			return usagef("--inside-docker needs --docker-stage %s, %s or %s", install.DockerStageFiles, install.DockerStageConfig, install.DockerStageFinish)
 		}
+		if f.database && f.dockerStage == install.DockerStageFiles {
+			pw, err := readDatabasePassword(e)
+			if err != nil {
+				return err
+			}
+			f.a.DatabasePassword = pw
+		}
 		return install.Run(ctx, install.Options{Answers: f.a, Plan: f.plan, Yes: f.yes, In: e.Stdin, Out: e.Stdout,
 			NewSecretKey: e.Wiring.NewSecretKey, Version: e.Version, InsideDocker: true, DockerStage: f.dockerStage})
 	}
@@ -141,6 +153,13 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 		if f.plan {
 			return usagef("--plan is for an install from the server's shell; --docker starts the project, so there is no plan to print")
 		}
+		if f.database {
+			pw, err := readDatabasePassword(e)
+			if err != nil {
+				return err
+			}
+			f.a.DatabasePassword = pw
+		}
 		return install.InstallDocker(ctx, install.DockerOptions{Dir: f.dir, LocalHost: f.localHost, Answers: f.a,
 			Version: e.Version, Commit: e.Commit, NewSecretKey: e.Wiring.NewSecretKey, System: install.Exec{}, Out: e.Stdout})
 	}
@@ -150,6 +169,13 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 		f.a.RelayLink = link
+	}
+	if f.database {
+		pw, err := readDatabasePassword(e)
+		if err != nil {
+			return err
+		}
+		f.a.DatabasePassword = pw
 	}
 	if target != "" {
 		if f.plan {

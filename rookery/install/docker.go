@@ -82,6 +82,9 @@ type DockerCompose struct {
 	Address   string
 	Ports     []string
 	LocalHost bool
+	// Postgres adds the project's own Postgres service: without it the
+	// server keeps its state in the operator's database.
+	Postgres bool
 }
 
 // addressPrefix is an address as an interface prefix: /32 for IPv4 and
@@ -104,9 +107,10 @@ func dockerPorts(edge string, hubPort int) []string {
 	}
 }
 
-// dockerComposeTemplate writes the project: the one rookery service, and a
-// host beside it with --local-host (rookery.setup.docker.docker_install,
-// docker_volumes, docker_no_socket, docker_local_host).
+// dockerComposeTemplate writes the project: the rookery service, Postgres
+// beside it unless the operator's database serves, and a host with
+// --local-host (rookery.setup.docker.docker_install, docker_volumes,
+// docker_no_socket, docker_local_host, rookery.topology.shape.managed_postgres).
 var dockerComposeTemplate = template.Must(template.New("compose").Parse(`name: ` + DockerProjectName + `
 services:
   ` + DockerService + `:
@@ -121,7 +125,10 @@ services:
       interval: 30s
       timeout: 10s
       start_period: 1m
-    ports:
+{{if .Postgres}}    depends_on:
+      ` + PostgresService + `:
+        condition: service_healthy
+{{end}}    ports:
 {{range .Ports}}      - "{{.}}"
 {{end}}    volumes:
       - etc:` + config.EtcDir + `
@@ -134,7 +141,23 @@ services:
           - hub
           - "{{.HubName}}"
           - "{{.IdentityName}}"
-{{if .LocalHost}}  host:
+{{if .Postgres}}  ` + PostgresService + `:
+    image: ` + PostgresImage + `
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ` + DatabaseName + `
+      POSTGRES_DB: ` + DatabaseName + `
+      POSTGRES_PASSWORD_FILE: ` + config.EtcDir + `/` + PostgresPasswordFile + `
+    volumes:
+      - etc:` + config.EtcDir + `:ro
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the image's first start answers on its socket while it initialises.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "` + DatabaseName + `", "-d", "` + DatabaseName + `"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+{{end}}{{if .LocalHost}}  host:
     image: ` + DockerMachineImageRepo + `:{{.Tag}}
     restart: unless-stopped
     privileged: true
@@ -150,7 +173,8 @@ services:
 {{end}}volumes:
   state:
   etc:
-{{if .LocalHost}}  host-docker:
+{{if .Postgres}}  postgres:
+{{end}}{{if .LocalHost}}  host-docker:
   host-containerd:
 {{end}}`))
 
@@ -235,6 +259,9 @@ func dockerSetupArgs(a Answers) []string {
 	}
 	if a.NoPasswords {
 		args = append(args, "--no-passwords")
+	}
+	if a.Database != "" {
+		args = append(args, "--database", a.Database)
 	}
 	return args
 }
@@ -382,7 +409,7 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	}
 	tag := DockerTag(o.Version, o.Commit)
 	composeText, err := Compose(DockerCompose{Tag: tag, HubName: a.HubName, IdentityName: a.IdentityName,
-		Address: addressPrefix(a.Address), Ports: dockerPorts(a.EdgeAddress, a.HubPort), LocalHost: o.LocalHost})
+		Address: addressPrefix(a.Address), Ports: dockerPorts(a.EdgeAddress, a.HubPort), LocalHost: o.LocalHost, Postgres: a.Database == ""})
 	if err != nil {
 		return err
 	}
@@ -394,12 +421,17 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 		return err
 	}
 	stage := func(s string) []string {
-		args := []string{"compose", "-f", project, "run", "--rm", "--no-deps", DockerService, "server", "install", "--inside-docker", "--docker-stage", s}
+		// -T: the files stage reads the operator's database password on its standard input.
+		args := []string{"compose", "-f", project, "run", "--rm", "--no-deps", "-T", DockerService, "server", "install", "--inside-docker", "--docker-stage", s}
 		args = append(args, dockerSetupArgs(a)...)
 		return append(args, "--yes")
 	}
 	fmt.Fprintln(o.Out, "Running the server's setup: its files.")
-	if err := runLong(ctx, o.System, nil, o.Out, "docker", stage(DockerStageFiles)...); err != nil {
+	var password io.Reader
+	if a.DatabasePassword != "" {
+		password = strings.NewReader(a.DatabasePassword + "\n")
+	}
+	if err := runLong(ctx, o.System, password, o.Out, "docker", stage(DockerStageFiles)...); err != nil {
 		return fmt.Errorf("the setup's files stage: %w", err)
 	}
 	fmt.Fprintln(o.Out, "Running the server's setup: its configuration.")

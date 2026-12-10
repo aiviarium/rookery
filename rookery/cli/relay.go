@@ -23,29 +23,49 @@ import (
 	"github.com/aiviarium/rookery/rookery/release"
 )
 
-// readRelayLink reads the relay link for `server install --relay`: from a
-// terminal without echo, else a line of standard input. It holds a
-// pairing token, so it is never an argument.
-func readRelayLink(e *Env) (string, error) {
-	var v string
+// secretLine reads one secret of `server install`: from a terminal without
+// echo, else the next line of standard input. A secret is never an
+// argument, so a pipe holds the secrets of the command line one per line,
+// in the order of their flags: --relay's link, then --database's password.
+func secretLine(e *Env, prompt, flag, what string) (string, error) {
 	if f, ok := e.Stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		fmt.Fprint(e.Stderr, "Relay link (from rookery relay install or rookery relay token): ")
+		fmt.Fprint(e.Stderr, prompt)
 		b, err := term.ReadPassword(int(f.Fd()))
 		fmt.Fprintln(e.Stderr)
-		if err != nil {
-			return "", err
-		}
-		v = string(b)
-	} else {
-		line, err := bufio.NewReader(io.LimitReader(e.Stdin, 64<<10)).ReadString('\n')
-		if err != nil && (!errors.Is(err, io.EOF) || line == "") {
-			return "", usagef("--relay reads the relay link from standard input, which has none")
-		}
-		v = line
+		return strings.TrimSpace(string(b)), err
 	}
-	v = strings.TrimSpace(v)
+	if e.lines == nil {
+		e.lines = bufio.NewReader(io.LimitReader(e.Stdin, 64<<10))
+	}
+	line, err := e.lines.ReadString('\n')
+	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
+		return "", usagef("%s reads %s from standard input, which has none", flag, what)
+	}
+	return strings.TrimSpace(line), nil
+}
+
+// readRelayLink reads the relay link for `server install --relay`. It holds
+// a pairing token, so it is never an argument.
+func readRelayLink(e *Env) (string, error) {
+	v, err := secretLine(e, "Relay link (from rookery relay install or rookery relay token): ", "--relay", "the relay link")
+	if err != nil {
+		return "", err
+	}
 	if _, err := relay.ParseLink(v); err != nil {
 		return "", usageError{err}
+	}
+	return v, nil
+}
+
+// readDatabasePassword reads the password of the database
+// `server install --database` names.
+func readDatabasePassword(e *Env) (string, error) {
+	v, err := secretLine(e, "The database's password: ", "--database", "the database's password")
+	if err != nil {
+		return "", err
+	}
+	if v == "" {
+		return "", usagef("--database needs the database's password, which is empty")
 	}
 	return v, nil
 }

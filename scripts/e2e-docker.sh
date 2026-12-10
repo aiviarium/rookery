@@ -153,7 +153,7 @@ step "Check that no identity containers run"
 # The sign-in is serve's own: the project has the one rookery service and
 # the local host, and nothing else (rookery.setup.docker.docker_install).
 services=$(docker compose -f "$dir/compose.yaml" config --services | sort | tr '\n' ' ')
-[ "$services" = "host rookery " ] || die "the project's services are: $services"
+[ "$services" = "host postgres rookery " ] || die "the project's services are: $services"
 # No container is given the Docker socket (rookery.setup.docker.docker_no_socket).
 if docker compose -f "$dir/compose.yaml" config | grep -q docker.sock; then
   die "a service mounts the Docker socket"
@@ -195,12 +195,12 @@ curl --fail --silent --show-error --insecure \
 step "Back up"
 "$bin" server backup --docker "$dir" --out "$dir/b.tar.gz"
 listing=$(tar tzf "$dir/b.tar.gz")
-# The sign-in's accounts are in the state, which the archive holds; no
-# identity database or container goes with it.
-if ! printf '%s\n' "$listing" | grep -qx 'state/store.db' || printf '%s\n' "$listing" | grep -q '^identity/'; then
+# The sign-in's accounts are in the database, whose dump the archive holds;
+# no identity database or container goes with it.
+if ! printf '%s\n' "$listing" | grep -qx 'state/store.dump' || printf '%s\n' "$listing" | grep -q '^identity/'; then
   echo "e2e-docker: the backup holds:" >&2
   printf '%s\n' "$listing" >&2
-  die "the backup holds no state, or an identity folder"
+  die "the backup holds no database dump, or an identity folder"
 fi
 
 # This release runs no mesh, so there is none to back up.

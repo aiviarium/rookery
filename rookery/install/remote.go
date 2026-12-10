@@ -246,10 +246,19 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	}
 	// The relay link holds a pairing token: it goes on the install's
 	// standard input, never in its arguments.
-	var stdin io.Reader
+	// The database's password goes there too, on the line after it.
+	var secrets string
 	if a.RelayLink != "" {
 		args = append(args, "--relay")
-		stdin = strings.NewReader(a.RelayLink + "\n")
+		secrets += a.RelayLink + "\n"
+	}
+	if a.Database != "" {
+		args = append(args, "--database", a.Database)
+		secrets += a.DatabasePassword + "\n"
+	}
+	var stdin io.Reader
+	if secrets != "" {
+		stdin = strings.NewReader(secrets)
 	}
 	var q []string
 	for _, s := range args {

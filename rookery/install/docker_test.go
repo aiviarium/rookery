@@ -252,8 +252,8 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 		what  string
 		exact bool
 	}{
-		{"run --rm --no-deps rookery server install --inside-docker --docker-stage files", false},
-		{"run --rm --no-deps rookery server install --inside-docker --docker-stage config", false},
+		{"run --rm --no-deps -T rookery server install --inside-docker --docker-stage files", false},
+		{"run --rm --no-deps -T rookery server install --inside-docker --docker-stage config", false},
 		{prefix + " up -d --remove-orphans", true},
 		{"cp rookery:" + config.CAFile + " " + filepath.Join(dir, "ca.pem"), false},
 		{"exec -T rookery rookery server install --inside-docker --docker-stage finish", false},
@@ -428,7 +428,7 @@ func TestDockerStageSteps(t *testing.T) {
 		stage string
 		want  []string
 	}{
-		{DockerStageFiles, []string{"directories", "secrets", "certificates"}},
+		{DockerStageFiles, []string{"directories", "secrets", "database", "certificates"}},
 		{DockerStageConfig, []string{"server config"}},
 		{DockerStageFinish, []string{"hub and serve", "first administrator"}},
 	} {

@@ -20,7 +20,7 @@
 | `rookery-hub.service` | `rookery hub`, as `rookery` |
 | `rookery-serve.service` | `rookery serve`, as `rookery` |
 | `rookery-firewall.service` | Loads the firewall at boot |
-| `rookery-postgres` | Postgres on `127.0.0.1:5433` |
+| `postgresql.service` | Ubuntu's Postgres, with the database `rookery`, which `rookery serve` reaches over its Unix socket as the `rookery` account |
 
 ## On every host {#on_every_host}
 

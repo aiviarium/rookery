@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -51,6 +52,8 @@ type Env struct {
 	// local is the global --local: every command dials rookery serve's
 	// local socket instead of the hub.
 	local bool
+	// lines reads the secrets standard input holds, one per line.
+	lines *bufio.Reader
 }
 
 type command struct {

@@ -75,6 +75,7 @@ func (i *Installer) steps() []step {
 		s = append(s, step{name: "no relay", plan: "stop " + RelayLinkUnit + " and forget the relay: the edge is no longer relayed", do: i.noRelayStep})
 	}
 	s = append(s, step{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", docker: DockerStageFiles, do: i.secrets})
+	s = append(s, step{name: "database", plan: i.a.databasePlan(), docker: DockerStageFiles, do: i.database})
 	if i.certified() {
 		s = append(s, step{name: "certificates", plan: "a CA of Rookery's own (" + config.CAFile + "), and " + i.certPlan(), docker: DockerStageFiles, do: i.certificates})
 	}
@@ -470,7 +471,8 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 			caFile = ""
 		}
 	}
-	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Hub: h, Install: i.saved, ACME: acme, HubFront: i.hubFront()}
+	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Database: &config.Database{URLFile: secretPath(DatabaseURLFile)},
+		Hub: h, Install: i.saved, ACME: acme, HubFront: i.hubFront()}
 	if n.EdgeTLS == EdgeACME && acme == nil {
 		return "", errors.New("the edge is certified by Let's Encrypt without an edge")
 	}

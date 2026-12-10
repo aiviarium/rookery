@@ -90,6 +90,12 @@ type Answers struct {
 	// NoPasswords turns passwords off at the built-in issuer, so that only
 	// passkeys sign in; they are on unless it is set.
 	NoPasswords bool
+	// Database is the operator's own Postgres, as a URL without its
+	// password; "" has the install make one (rookery.topology.shape.managed_postgres).
+	Database string
+	// DatabasePassword is its password, read from standard input for
+	// --database and never kept in the answers: the database's URL file holds it.
+	DatabasePassword string
 }
 
 // Saved is what server.json keeps of the answers (config.Install). given
@@ -99,7 +105,7 @@ func Saved(given, resolved Answers) *config.Install {
 	return &config.Install{Address: resolved.Address, AdminEmail: resolved.AdminEmail, HubPort: given.HubPort, IdentityPort: given.IdentityPort,
 		Private: given.Private, EdgeAddress: given.EdgeAddress, Domain: given.Domain, HubName: given.HubName,
 		IdentityName: given.IdentityName, Relay: given.Relay, Nest: given.Nest, NestName: given.NestName, NestFeatures: given.NestFeatures,
-		Docker: given.Docker, NoPasswords: given.NoPasswords}
+		Docker: given.Docker, NoPasswords: given.NoPasswords, Database: given.Database}
 }
 
 // FromSaved is the answers server.json kept: what an install again starts
@@ -111,7 +117,7 @@ func FromSaved(c *config.Install) Answers {
 	return Answers{Address: c.Address, AdminEmail: c.AdminEmail, HubPort: c.HubPort, IdentityPort: c.IdentityPort,
 		Private:     c.Private,
 		EdgeAddress: c.EdgeAddress, Domain: c.Domain, HubName: c.HubName, IdentityName: c.IdentityName, Relay: c.Relay, Nest: c.Nest,
-		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...), Docker: c.Docker, NoPasswords: c.NoPasswords}
+		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...), Docker: c.Docker, NoPasswords: c.NoPasswords, Database: c.Database}
 }
 
 // Defaults fills in what has a default.

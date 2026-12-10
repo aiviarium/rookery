@@ -1149,6 +1149,7 @@ rookery server install [root@ADDRESS] [--plan] [--yes] [...]
 | `--address VALUE` | this server's public address, where machines reach its lighthouse (default: the address of the default route) |
 | `--admin-email VALUE` | the email address of the first admin, who gets an invite to the sign-in rookery serve serves |
 | `--binary VALUE` | over SSH: the rookery binary for the server (default: this one) |
+| `--database VALUE` | keep everything in your own Postgres, at this URL without its password, which is read from standard input or asked for without echo (default: Ubuntu's Postgres on a host, a Postgres service in a Docker project) |
 | `--device` | over SSH: sign in with a code on another device |
 | `--dir VALUE` | with --docker: the project folder (default ~/.rookery/docker) |
 | `--docker` | run the server as a Docker Compose project of published images, on any machine with Docker (Linux, or macOS and Windows with Docker Desktop) |

@@ -140,7 +140,7 @@ The units' logs are `journalctl -u UNIT`.
 
 To restart one, `sudo systemctl restart rookery`. Hosts and their terminals keep running while `rookery serve` restarts, since data paths go through the hub only.
 
-`sudo rookery server uninstall` stops and removes the units, the hub's program and the server's names in `/etc/hosts`. It keeps `/etc/rookery`, `/var/lib/rookery` and the firewall, so `rookery server install` brings the same server back. `--purge` removes those and the `rookery` account too, after asking; `--yes` answers for you. The `rookery` program stays while `rookeryd` runs it. From your own machine, `rookery server uninstall root@ADDRESS` does the same over SSH; it asks for a `--purge` there, before anything on the server changes.
+`sudo rookery server uninstall` stops and removes the units, the hub's program and the server's names in `/etc/hosts`. It keeps `/etc/rookery`, `/var/lib/rookery`, the database and the firewall, so `rookery server install` brings the same server back. `--purge` removes those and the `rookery` account too, and drops the database `rookery` that the install made in Ubuntu's Postgres, after asking. It leaves the Postgres package and a database that `--database` named alone; `--yes` answers for you. The `rookery` program stays while `rookeryd` runs it. From your own machine, `rookery server uninstall root@ADDRESS` does the same over SSH; it asks for a `--purge` there, before anything on the server changes.
 
 ## Upgrading {#upgrading}
 
