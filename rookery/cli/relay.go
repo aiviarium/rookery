@@ -117,6 +117,9 @@ func runRelayInstall(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	fmt.Fprintf(e.Stderr, "The relay runs at %s. Its link pairs one server, once, within a day; it holds a secret:\n", link.Address)
+	if !install.GloballyRoutable(link.Address) {
+		fmt.Fprintf(e.Stderr, "%s is not a public address: only clients on its network reach the edge through it, and the server's own CA certifies the edge.\n", link.Address)
+	}
 	fmt.Fprintln(e.Stdout, link.String())
 	fmt.Fprintln(e.Stderr, "Give it to the server's install on standard input: rookery server install --relay [root@SERVER]")
 	return nil

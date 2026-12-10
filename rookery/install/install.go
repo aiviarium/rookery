@@ -179,8 +179,9 @@ const (
 
 // EdgeTLS is how the edge's names are certified: by Let's Encrypt when
 // the edge is on a public address, which its HTTP-01 challenge reaches,
-// else by Rookery's CA (a private network, Tailscale's 100.64.0.0/10).
-// It is "" without an edge.
+// also a relay's, else by Rookery's CA (a private network, Tailscale's
+// 100.64.0.0/10) (rookery.network.edge.edge_certificates). It is ""
+// without an edge.
 func (a *Answers) EdgeTLS() string {
 	if a.Private {
 		if a.EdgeAddress == "" {
@@ -192,9 +193,6 @@ func (a *Answers) EdgeTLS() string {
 		// Docker mode publishes the edge on an address of the machine,
 		// which Let's Encrypt cannot reach: Rookery's CA signs it.
 		return EdgeCA
-	}
-	if a.Relay != "" {
-		return EdgeACME
 	}
 	ip, err := netip.ParseAddr(a.EdgeAddress)
 	if err != nil {
@@ -610,8 +608,10 @@ func (i *Installer) printPlan(steps []step) {
 	}
 	fmt.Fprintf(i.out, "  hub              %s (listening on %s)\n", n.HubWeb(), strings.Join(listen, ", "))
 	switch {
-	case n.Relayed():
+	case n.Relayed() && n.EdgeTLS == EdgeACME:
 		fmt.Fprintf(i.out, "  edge             %s, the relay's public address, which carries it to this server's link; nothing open here but SSH; certificates from Let's Encrypt (DNS must give %s for %s and %s)\n", n.Edge, n.Edge, n.HubName, n.IdentityName)
+	case n.Relayed():
+		fmt.Fprintf(i.out, "  edge             %s, the relay's address, which carries it to this server's link; nothing open here but SSH; certificates from Rookery's CA (%s), which clients must trust\n", n.Edge, config.CAFile)
 	case n.EdgeTLS == EdgeACME:
 		fmt.Fprintf(i.out, "  edge             %s, certificates from Let's Encrypt (DNS must give %s for %s and %s)\n", n.Edge, n.Edge, n.HubName, n.IdentityName)
 	case n.EdgeTLS == EdgeCA && i.a.Private:

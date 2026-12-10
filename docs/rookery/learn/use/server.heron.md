@@ -70,7 +70,7 @@ Programs call every facet over HTTP, JSON-RPC, gRPC and Connect through the hub'
 | --- | --- | --- |
 | Public, the default | none, or `--domain` | Let's Encrypt |
 | Another tunnel, such as Tailscale | `--edge-address 100.101.102.103 --domain D` | Rookery's CA, since Let's Encrypt can't reach the address. Clients trust `/etc/rookery/ca.pem` |
-| Behind a relay host | `--relay` with the relay link, `--domain D` | Let's Encrypt, through the relay |
+| Behind a relay host | `--relay` with the relay link, `--domain D` | Let's Encrypt, through the relay. A relay on a private address gets Rookery's CA |
 | Private, such as a LAN or Tailscale address | `--private --edge-address IP` | Rookery's CA |
 
 Running the install again with other edge flags switches the server over. The sign-in takes the new name with its accounts, so people sign in again and keep them. Tokens from the old name stop working.
@@ -107,7 +107,7 @@ A rerun keeps the nest as it is. To stop it being one, `rookery host remove NAME
 
 ## The firewall {#the_firewall}
 
-The install loads an nftables table, `rookery_fw`, from `/etc/rookery/firewall.nft`. From outside it lets in SSH on port 22, DHCP and the edge, and everything else is dropped. The edge is the hub's port, TCP and UDP, on the edge's address. Docker publishes the proxy's port 443, and with Let's Encrypt its port 80, on that address only. Postgres is on loopback only, and with `--private` the edge is on the private address, while behind a relay only SSH is open. On a server that is a nest, the Incus bridges (`incusbr*` and every bridge Incus manages when the install runs) get DHCP and DNS from the server too; the machines' other traffic passes forward. A bridge made later is let in by the next install run.
+The install loads an nftables table, `rookery_fw`, from `/etc/rookery/firewall.nft`. From outside it lets in SSH on port 22, DHCP and the edge, and everything else is dropped. The edge is the hub's port, TCP and UDP, on the edge's address. Docker publishes the proxy's port 443, and with Let's Encrypt its port 80, on that address only. Postgres is on loopback only, and with `--private` the edge is on the private address, while behind a relay only SSH is open, and what comes from the relay's link port. On a server that is a nest, the Incus bridges (`incusbr*` and every bridge Incus manages when the install runs) get DHCP and DNS from the server too; the machines' other traffic passes forward. A bridge made later is let in by the next install run.
 
 The table is loaded with an automatic revert after 3 minutes. Unless told otherwise, the install confirms it at once. With `--no-firewall-confirm`, open a new SSH connection to the server and confirm it from there, which shows that SSH still works:
 

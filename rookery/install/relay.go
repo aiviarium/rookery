@@ -124,11 +124,12 @@ func RelayInstall(ctx context.Context, sys System, c RelayConfig, version string
 	if os.Geteuid() != 0 {
 		return relay.Link{}, errors.New("installing a relay needs root: run it with sudo")
 	}
+	// An address given may be a private one, which only clients on its
+	// network reach (rookery.network.relay.relay_address).
 	if c.Address == "" {
-		c.Address = DefaultAddress()
-	}
-	if !GloballyRoutable(c.Address) {
-		return relay.Link{}, fmt.Errorf("%s is not a public address: pass --address with the address of this machine that clients reach", c.Address)
+		if c.Address = DefaultAddress(); !GloballyRoutable(c.Address) {
+			return relay.Link{}, fmt.Errorf("%s is not a public address: pass --address with the address of this machine that clients reach", c.Address)
+		}
 	}
 	if _, err := user.Lookup(RelayAccount); err != nil {
 		if _, err := i.run(ctx, "useradd", "--system", "--home-dir", RelayDir, "--no-create-home", "--shell", "/usr/sbin/nologin", "--user-group", RelayAccount); err != nil {

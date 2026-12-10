@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/netip"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -126,7 +127,7 @@ func TestNetwork(t *testing.T) {
 }
 
 func TestFirewallRules(t *testing.T) {
-	r := FirewallRules(22, "", 7443, nil, nil)
+	r := FirewallRules(22, "", 7443, nil, netip.AddrPort{}, nil)
 	for _, want := range []string{"policy drop", "tcp dport 22 accept", "delete table inet rookery_fw"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
@@ -135,20 +136,20 @@ func TestFirewallRules(t *testing.T) {
 	if strings.Contains(r, "7443") || strings.Contains(r, "4242") || strings.Contains(r, "nebula") {
 		t.Errorf("a server without an edge opens the hub or a mesh:\n%s", r)
 	}
-	r = FirewallRules(22, "54.37.87.209", 7443, []int{443, 80}, nil)
+	r = FirewallRules(22, "54.37.87.209", 7443, []int{443, 80}, netip.AddrPort{}, nil)
 	for _, want := range []string{"ip daddr 54.37.87.209 tcp dport 7443 accept", "ip daddr 54.37.87.209 udp dport 7443 accept",
 		"ip daddr 54.37.87.209 tcp dport 443 accept", "ip daddr 54.37.87.209 tcp dport 80 accept"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
 		}
 	}
-	if r := FirewallRules(22, "2001:db8::1", 7443, []int{443}, nil); !strings.Contains(r, "ip6 daddr 2001:db8::1 tcp dport 7443 accept") {
+	if r := FirewallRules(22, "2001:db8::1", 7443, []int{443}, netip.AddrPort{}, nil); !strings.Contains(r, "ip6 daddr 2001:db8::1 tcp dport 7443 accept") {
 		t.Errorf("IPv6 edge:\n%s", r)
 	}
 }
 
 func TestFirewallRulesNest(t *testing.T) {
-	r := FirewallRules(22, "54.37.87.209", 7443, nil, []string{"incusbr*", "lab0"})
+	r := FirewallRules(22, "54.37.87.209", 7443, nil, netip.AddrPort{}, []string{"incusbr*", "lab0"})
 	for _, want := range []string{`iifname "incusbr*" udp dport { 53, 67, 547 } accept`, `iifname "incusbr*" tcp dport 53 accept`,
 		`iifname "lab0" udp dport { 53, 67, 547 } accept`} {
 		if !strings.Contains(r, want) {
@@ -159,7 +160,7 @@ func TestFirewallRulesNest(t *testing.T) {
 	if strings.Contains(r, `iifname "incusbr*" accept`) || strings.Contains(r, `iifname "lab0" accept`) {
 		t.Errorf("a bridge is let in whole:\n%s", r)
 	}
-	if strings.Contains(FirewallRules(22, "", 7443, nil, nil), "incusbr") {
+	if strings.Contains(FirewallRules(22, "", 7443, nil, netip.AddrPort{}, nil), "incusbr") {
 		t.Error("a server that is no nest opens the Incus bridges")
 	}
 }
@@ -409,12 +410,22 @@ func TestFirstPartyRelay(t *testing.T) {
 		n.EdgeListen() != RelayBind+":7443" || strings.Join(n.IssuerListen(), " ") != "127.0.0.1:443 "+RelayBind+":443" {
 		t.Fatalf("network %+v, edge %s, issuer %v", n, n.EdgeListen(), n.IssuerListen())
 	}
+	// A relay on a private address carries a private edge, which Let's
+	// Encrypt does not reach: Rookery's CA certifies it.
+	p := Answers{Address: "10.0.0.5", Relay: "10.0.0.7"}
+	p.Defaults()
+	if n := p.Network(); !n.Relayed() || n.EdgeTLS != EdgeCA {
+		t.Errorf("a relay on a private address: %+v", n)
+	}
 	// The hub's name on 443 goes to the hub's listener on the relay's bind.
 	if f := (&Installer{a: a}).hubFront(); f == nil || f.Name != "hub.example.com" || f.Target != RelayBind+":7443" || len(f.Listen) != 0 {
 		t.Errorf("the hub's front: %+v", f)
 	}
-	if rules := FirewallRules(22, "", n.HubPort, nil, nil); strings.Contains(rules, "7443") || strings.Contains(rules, "198.51.100.7") {
-		t.Errorf("the firewall lets the edge in:\n%s", rules)
+	// Only the link's packets come in, also those of a link that came up
+	// before the firewall did.
+	if rules := FirewallRules(22, "", n.HubPort, nil, netip.MustParseAddrPort("198.51.100.7:7445"), nil); strings.Contains(rules, "7443") ||
+		!strings.Contains(rules, "ip saddr 198.51.100.7 udp sport 7445 accept") || !strings.Contains(rules, "ip saddr 198.51.100.7 tcp sport 7445 accept") {
+		t.Errorf("the firewall lets the edge in, or not the link:\n%s", rules)
 	}
 	// The link is checked before anything runs.
 	for _, bad := range []Answers{

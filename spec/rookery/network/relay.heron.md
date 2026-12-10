@@ -28,6 +28,11 @@ SHA-256 pin of the relay's key and a one-time pairing token.
 <must>install a relay with `rookery relay install`, on the machine it runs on or over SSH by copying itself there and running the local install, as a service that starts at boot, and print its [relay link](#network.relay.relay_link) once</must>
 </rule>
 
+<rule id="relay_address" refs="system.command_line">
+<must>take as the relay's address the one `--address` gives, also one that isn't globally routable, else the globally routable address of its machine's default route or of the SSH target, and refuse to guess a private one</must>
+<then>a relay on a private network carries the edge for a server that network has no route to, certified by the server's own authority like any edge that isn't public</then>
+</rule>
+
 <rule id="relay_firewall" refs="system.command_line">
 <must>install, with the relay, a firewall on the relay's machine that admits only SSH, 80 and 443, the hub's port and the link's port, loopback, ICMP, established connections and DHCP, keep it across upgrades and reinstalls, and drop everything else</must>
 </rule>
@@ -123,6 +128,11 @@ SHA-256 pin of the relay's key and a one-time pairing token.
 
 <rule id="no_inbound_with_relay" refs="system.command_line">
 <must>install a server that has a relay with no inbound port open but SSH, and no public listener</must>
+</rule>
+
+<rule id="link_through_firewall" refs="system.command_line">
+<must>let in, through the server's firewall, the packets that come from its relay's address and link port</must>
+<then>a firewall loaded after the link came up, which connection tracking may not have seen start, drops none of its packets</then>
 </rule>
 
 ## Keeping a relay current {#current}

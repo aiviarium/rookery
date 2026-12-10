@@ -46,8 +46,11 @@ const (
 )
 
 // RelayStatusFile is where the server's link to its relay says how it
-// runs, for rookery serve.
-func RelayStatusFile(dataDir string) string { return filepath.Join(dataDir, "relay-status.json") }
+// runs, for rookery serve: in serve's folder, which the account both run
+// as writes, as it does not write the data directory itself.
+func RelayStatusFile(dataDir string) string {
+	return filepath.Join(ServeDir(dataDir), "relay-status.json")
+}
 
 // The data directory's parts.
 const (

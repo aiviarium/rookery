@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/relay"
 )
 
 // The host firewall: from outside only SSH and the client edge are open. The edge is the hub's port (TCP and UDP) on the edge's
@@ -40,11 +41,14 @@ const (
 
 // FirewallRules is the nft script: it replaces the table whole. edge, if
 // set, is the edge's address, where the hub's port is open, and edgeTCP
-// are its further TCP ports. bridges, on a server that is a nest of its
-// own, are the Incus bridges its machines are on (names may end in *):
-// they get DHCP and DNS from the bridge's dnsmasq here, and everything
-// else of theirs passes forward.
-func FirewallRules(sshPort int, edge string, hubPort int, edgeTCP []int, bridges []string) string {
+// are its further TCP ports. relay, if set, is the link port of the relay
+// that carries the edge, whose packets come in whether or not connection
+// tracking saw the link start: it may have, before this table, untracked
+// (rookery.network.relay.link_through_firewall). bridges, on a server that
+// is a nest of its own, are the Incus bridges its machines are on (names
+// may end in *): they get DHCP and DNS from the bridge's dnsmasq here, and
+// everything else of theirs passes forward.
+func FirewallRules(sshPort int, edge string, hubPort int, edgeTCP []int, relay netip.AddrPort, bridges []string) string {
 	head := "# Written by rookery server install. Only SSH from outside.\n"
 	edgeRules := ""
 	if edge != "" {
@@ -57,6 +61,14 @@ func FirewallRules(sshPort int, edge string, hubPort int, edgeTCP []int, bridges
 		for _, p := range edgeTCP {
 			edgeRules += fmt.Sprintf("\t\t%s daddr %s tcp dport %d accept\n", fam, edge, p)
 		}
+	}
+	if relay.IsValid() {
+		fam := "ip"
+		if !relay.Addr().Unmap().Is4() {
+			fam = "ip6"
+		}
+		head = "# Written by rookery server install. From outside: SSH, and the link to\n# the relay at " + relay.String() + ", which carries the edge.\n"
+		edgeRules += fmt.Sprintf("\t\t%[1]s saddr %[2]s udp sport %[3]d accept\n\t\t%[1]s saddr %[2]s tcp sport %[3]d accept\n", fam, relay.Addr().Unmap(), relay.Port())
 	}
 	return head + fmt.Sprintf(`table inet %[1]s
 delete table inet %[1]s
@@ -188,9 +200,17 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	}
 	n := i.a.Network()
 	edge := n.Edge
+	var link netip.AddrPort
 	if n.Relayed() {
 		// A relay reaches it over the link this server dials out.
 		edge = ""
+		port := relay.DefaultLinkPort
+		if p, err := ReadPaired(config.RelayFile); err == nil {
+			port = p.Port
+		}
+		if a, err := netip.ParseAddr(n.Relay); err == nil {
+			link = netip.AddrPortFrom(a, uint16(port))
+		}
 	}
 	var bridges []string
 	if i.nest() {
@@ -203,7 +223,7 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	if edge != "" && n.EdgeTLS == EdgeACME {
 		edgeTCP = append(edgeTCP, 80)
 	}
-	rules := FirewallRules(22, edge, n.HubPort, edgeTCP, bridges)
+	rules := FirewallRules(22, edge, n.HubPort, edgeTCP, link, bridges)
 	fileChanged, err := writeIfChanged(FirewallFile, []byte(rules), 0o644)
 	if err != nil {
 		return "", err
