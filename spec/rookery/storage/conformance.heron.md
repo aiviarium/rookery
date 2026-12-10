@@ -67,9 +67,9 @@ store. A backend conforms when it passes all of it; nothing else counts as proof
 </scenario>
 
 <scenario id="sequence_after_failure" refs="storage.collections.writes.sequence_numbers">
-<given>a space whose last issue has the number 7</given>
-<when>an insert of an issue fails after taking a number, and another then commits</when>
-<then>the committed issue has the number 8</then>
+<given>a space whose last row has the number 7</given>
+<when>an insert of a row fails after taking a number, and another then commits</when>
+<then>the committed row has the number 8</then>
 </scenario>
 
 <scenario id="code_point_order" refs="storage.backend.text_by_code_point">

@@ -1,4 +1,4 @@
-// Package rank orders things by hand, such as issues on a board or the
+// Package rank orders things by hand, such as cards on a board or the
 // pages under a page. A rank is a string of base-62 digits that compare
 // byte by byte (0-9, A-Z, a-z in ASCII order) and never ends in 0, so
 // there is always another between two: moving a thing writes only its own
@@ -13,7 +13,7 @@ const digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 // "" for b the end. a must sort before b.
 //
 // At either end it steps one digit instead of halving the gap, since
-// boards add most issues at the top or the bottom: ranks then grow a digit
+// boards add most items at the top or the bottom: ranks then grow a digit
 // in about thirty adds, not six.
 func Between(a, b string) string {
 	if a == "" && b != "" {

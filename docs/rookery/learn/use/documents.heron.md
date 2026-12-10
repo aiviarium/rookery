@@ -12,7 +12,7 @@ Documents and their pages are rows of the documents app, on `rookery.documents`.
 
 ## Pages {#pages}
 
-A page is a document attached to a space or to another page, so pages make a tree in each space. Other documents, such as an issue's description, belong to the entity they're attached to.
+A page is a document attached to a space or to another page, so pages make a tree in each space. Other documents belong to the entity they're attached to.
 
 `Documents.list` gives the documents attached to an entity in their order. Each has a `rank`, a string that sorts byte by byte. A new document goes last.
 
@@ -35,7 +35,7 @@ A page that moves takes its new parent's grants. When it goes to another space, 
 
 ## Search and backlinks {#search_and_backlinks}
 
-Each document is an entity, `document://<id>`, with its title, space, parent and plain text. `Entities.search` with the scheme `document` finds documents by their words. A mention in a document, a link to an entity such as `[Ada](user://<id>)` or `[ROOK-12](issue://ROOK-12)`, is a reference, so `Entities.references` toward an entity lists the documents that mention it. A person who is newly mentioned gets a notification of the kind `rookery.mention`.
+Each document is an entity, `document://<id>`, with its title, space, parent and plain text. `Entities.search` with the scheme `document` finds documents by their words. A mention in a document, a link to an entity such as `[Ada](user://<id>)` or `[the plan](document://<id>)`, is a reference, so `Entities.references` toward an entity lists the documents that mention it. A person who is newly mentioned gets a notification of the kind `rookery.mention`.
 
 ## Markdown {#markdown}
 

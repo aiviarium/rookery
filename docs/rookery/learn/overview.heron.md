@@ -11,7 +11,7 @@ A Rookery server is one Ubuntu machine. `rookery server install` puts everything
 - **Machines.** A *nest* with the Incus or Docker feature makes containers and virtual machines. Each new machine joins as a host and is applied, with no SSH.
 - **Plugins.** Plugins come from folders and git repositories, pinned by commit. Their `plugin.heron` definitions add host features, provisioners and services, which people reach through views and the CLI.
 - **Access.** People sign in at the server's own sign-in. Rookery keeps their grants on hosts and records and writes them into the hub's policy.
-- **Apps.** Documents, issues, messages and sources are apps on Rookery's primitives: collections, entities, jobs, blobs, events, settings and sealing, which plugins' services use too.
+- **Apps.** Documents and messages are apps on Rookery's primitives: collections, entities, jobs, blobs, events, settings and sealing, which plugins' services use too.
 - **Every client.** Every capability is a Sparrow facet. The CLI, a renderer that draws its views, and programs over HTTP, JSON-RPC, gRPC or Connect through the hub's bridges all make the same calls.
 
 ## Ways to bring in a host {#ways_to_bring_in_a_host}

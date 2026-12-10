@@ -28,16 +28,9 @@ var (
 		retire(schema.SpaceType, 79, 80).retire(schema.SpaceType, 136, 138).retire(schema.SpaceType, 141, 142).retire(schema.SpaceType, 147, 147).
 		retire(schema.SpaceMethod, 7, 7).retire(schema.SpaceMethod, 11, 11).
 		retire(schema.SpaceSigil, 129, 129).retire(schema.SpaceSigil, 131, 131)
-	// Issues is the issues of projects and teams.
-	Issues = define("rookery.issues", "1.0.0", "rookery.issues on node rookery",
-		"The issues of spaces with a key, such as projects and teams: numbered by the key, with workflow states from the space's settings, priorities, assignees, labels, estimates, due dates, cycles, sub-issues and relations, a manual order for boards, saved views, comments, activity, descriptions as documents, issue:// entities, notifications and a live watch.")
 	// Messages is channels and conversations.
 	Messages = define("rookery.messages", "1.0.0", "rookery.messages on node rookery",
 		"Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.")
-	// Sources is repositories, change requests, statuses, actions and
-	// timelines.
-	Sources = define("rookery.sources", "1.0.0", "rookery.sources on node rookery",
-		"What Rookery keeps about code, whichever provider holds it: repositories registered as a version-control facet and a locator, change requests, statuses any app sets, actions apps offer and people run, and a timeline of events. Workflows such as merge queues are apps built on these.")
 	// Storage is stored values by key.
 	Storage = define("rookery.storage", "1.0.0", "rookery.storage on node rookery",
 		"Values by key with revisions, for a namespace's own state, globally, per space or per person.")
@@ -65,6 +58,6 @@ var (
 // Platform returns the interfaces of the platform's facets, in the order
 // of their reference; Access, Secrets, Jobs and Audit are Rookery's.
 func Platform() []*Def {
-	return []*Def{Apps, Data, Spaces, Entities, Documents, Issues, Messages, Sources, Storage, Settings,
+	return []*Def{Apps, Data, Spaces, Entities, Documents, Messages, Storage, Settings,
 		Blobs, Events, Notify, Users}
 }

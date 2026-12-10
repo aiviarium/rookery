@@ -38,7 +38,7 @@ another page.
 </rule>
 
 <rule id="pages_tree" refs="system.server">
-<must>treat only documents attached to a space or another [page](#projects.documents.page) as movable pages, keeping documents attached to other entities, such as an issue's description, bound to their entity</must>
+<must>treat only documents attached to a space or another [page](#projects.documents.page) as movable pages, keeping documents attached to other entities bound to their entity</must>
 </rule>
 
 <rule id="page_order" refs="system.server">

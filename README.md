@@ -18,8 +18,8 @@ real hardware.
 
 Rookery's platform holds the application primitives
 (collections, entities, jobs, schedules, hooks, connections, blobs, events,
-settings and sealing) behind storage interfaces, on Postgres or SQLite, and
-the first-party apps built on them: documents, issues and messages. It is in
+settings, sealing, spaces, documents and messages) behind storage interfaces,
+on Postgres or SQLite. It is in
 [`rookery/platform/`](rookery/platform/README.md), part of the rookery
 module, with its own program and installer for now.
 

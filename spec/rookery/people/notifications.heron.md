@@ -11,7 +11,7 @@ and chosen answer.
 
 <term id="notification_kind" aliases={["notification kind"]}>
 A dotted identifier naming a category of notification, such as `rookery.mention` or
-`rookery.issues.assigned`, that people may mute or route individually.
+`rookery.messages.reply`, that people may mute or route individually.
 </term>
 
 <rule id="who_sends" refs="system.server">

@@ -1,7 +1,7 @@
 # Services {#services}
 
 Rookery's shared services are facets of the node `rookery`, each with an interface of its own
-([interfaces](#topology.interfaces)). Rookery's own parts, its first-party apps, its features,
+([interfaces](#topology.interfaces)). Rookery's own parts, its features,
 its plugins and every other app use the same ones, under one access model.
 
 <rule id="app_collections_apart" refs="system.server">

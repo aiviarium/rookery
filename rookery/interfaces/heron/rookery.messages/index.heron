@@ -194,7 +194,7 @@ Message: type {
   attachments: List(Attachment)
   /// Its reactions, the first first.
   reactions: List(Reaction)
-  /// The entities it links to, such as user://, issue:// and document://, in order.
+  /// The entities it links to, such as user:// and document://, in order.
   mentions: List(Uri)
   /// How many answers its thread has.
   replies: u64

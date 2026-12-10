@@ -19,11 +19,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/documents"
 	"github.com/aiviarium/rookery/rookery/platform/entities"
 	"github.com/aiviarium/rookery/rookery/platform/facets"
-	"github.com/aiviarium/rookery/rookery/platform/issues"
 	"github.com/aiviarium/rookery/rookery/platform/messages"
 	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/platform/settings"
-	"github.com/aiviarium/rookery/rookery/platform/sources"
 )
 
 // Storages are the parts' storage, from a backend (pg.Storages or
@@ -34,12 +32,9 @@ type Storages struct {
 	Blobs    blobs.Storage
 	Entities entities.Storage
 	Settings settings.Storage
-	// Sources is made once the entities are.
-	Sources func(sources.Deps) (sources.Storage, error)
 	// The apps reach their tables themselves until a later change moves them onto
 	// the primitives: the backend makes them with its database.
 	Documents func(documents.Options) (*documents.Documents, error)
-	Issues    func(issues.Options) (*issues.Issues, error)
 	Messages  func(messages.Options) (*messages.Messages, error)
 }
 
@@ -71,9 +66,7 @@ type Parts struct {
 	Settings  *settings.Settings
 	Blobs     *blobs.Blobs
 	Documents *documents.Documents
-	Issues    *issues.Issues
 	Messages  *messages.Messages
-	Sources   sources.Storage
 }
 
 // Open builds every part. It starts nothing; Background is their
@@ -112,7 +105,7 @@ func Open(ctx context.Context, o Options) (*Parts, error) {
 		return
 	})
 	step("settings", func() (e error) {
-		p.Settings, e = settings.New(settings.Options{Storage: o.Storages.Settings, Key: o.Key, Builtin: append(slices.Clone(settings.Platform), issues.Setting, messages.Setting),
+		p.Settings, e = settings.New(settings.Options{Storage: o.Storages.Settings, Key: o.Key, Builtin: append(slices.Clone(settings.Platform), messages.Setting),
 			Deployment: o.SettingsDefaults, Fixed: o.SettingsFixed, Log: log.With("part", "settings")})
 		return
 	})
@@ -138,23 +131,12 @@ func Open(ctx context.Context, o Options) (*Parts, error) {
 			return
 		})
 	}
-	if o.Storages.Issues != nil {
-		step("issues", func() (e error) {
-			p.Issues, e = o.Storages.Issues(issues.Options{Platform: o.Platform, Settings: p.Settings, Entities: p.Entities,
-				Documents: p.Documents, Signals: o.Signals, Log: log.With("part", "issues")})
-			return
-		})
-	}
 	step("messages", func() (e error) {
 		if o.Storages.Messages == nil {
 			return nil
 		}
 		p.Messages, e = o.Storages.Messages(messages.Options{Platform: o.Platform, Settings: p.Settings, Entities: p.Entities,
 			Signals: o.Signals, Log: log.With("part", "messages")})
-		return
-	})
-	step("sources", func() (e error) {
-		p.Sources, e = o.Storages.Sources(sources.Deps{Platform: o.Platform, Entities: p.Entities, Signals: o.Signals, Log: log.With("part", "sources")})
 		return
 	})
 	if err != nil {
@@ -167,7 +149,7 @@ func Open(ctx context.Context, o Options) (*Parts, error) {
 func (p *Parts) Deps(d facets.Deps) facets.Deps {
 	d.Apps, d.Data, d.Entities = p.Apps, p.Data, p.Entities
 	d.Settings, d.Blobs = p.Settings, p.Blobs
-	d.Documents, d.Issues, d.Messages, d.Sources = p.Documents, p.Issues, p.Messages, p.Sources
+	d.Documents, d.Messages = p.Documents, p.Messages
 	return d
 }
 

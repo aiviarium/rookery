@@ -16,7 +16,6 @@ include(
   "./rookery_secrets_v1.heron.md",
   "./rookery_server_v1.heron.md",
   "./rookery_services_v1.heron.md",
-  "./rookery_vcs_v1.heron.md",
 )
 
 | Every interface Rookery publishes, one page each, copied from the interface documents in `rookery/interfaces/`.

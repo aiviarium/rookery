@@ -2,7 +2,6 @@ include(
   "./plugins.heron.md",
   "./features.heron.md",
   "./services.heron.md",
-  "./program_status.heron.md",
   "./data.heron.md",
 )
 

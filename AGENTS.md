@@ -1,6 +1,6 @@
 # Working on Rookery
 
-Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Heron, add features. Its platform, in `rookery/platform/`, holds the primitives and the first-party apps, whose facets `rookery serve` publishes too: read `rookery/platform/AGENTS.md` before you change it.
+Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Heron, add features. Its platform, in `rookery/platform/`, holds the primitives, documents, messages and spaces among them, whose facets `rookery serve` publishes too: read `rookery/platform/AGENTS.md` before you change it.
 
 ## Layout
 
@@ -9,7 +9,7 @@ Rookery provisions and manages development machines: one Go program, `rookery`, 
 | `rookery/` | The one Go module of Rookery. `cli/` has the table of commands, `install/` the server install, `serve/` and its facets the server, `store/` its records on the platform's storage, `hostd/` the host daemon, `machine/` the Incus and Docker provisioner, `provision/` the Ansible role and bundles, `term/` terminals |
 | `rookery/plugin/`, `rookery/plugins/` | The plugin kinds (a Heron package) and the built-in plugins, embedded, each defined by its `plugin.heron` |
 | `rookery/interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
-| `rookery/platform/` | The platform: the primitives, the first-party apps and their facets |
+| `rookery/platform/` | The platform: the primitives and their facets |
 | `spec/` | The spec, in Heron: `rookery/`, one package for the whole system. `index.heron` imports it |
 | `docs/rookery/` | The pages for people, in Heron |
 | `scripts/`, `recipes/`, `docker/` | The checks and release tools, the host recipes, the server image |

@@ -548,15 +548,6 @@ func (d *Daemon) terminalSend(ctx context.Context, call *session.ServerCall, c *
 	}
 	deadline := time.Now().Add(timeoutOf(f, waitDefault))
 	st, turn, _ := d.terms.state(l)
-	if force, _ := f["force"].(bool); !force {
-		if s := l.info.Status; s != nil && s.State == "blocked" {
-			kind := s.Kind
-			if kind == "" {
-				kind = "blocked"
-			}
-			return nil, fmt.Errorf("%w: the program waits on a person (%s): answer it, or send with force", errPrecondition, kind)
-		}
-	}
 	if only := sval.String(f, "onlyIf"); only != "" {
 		if only != "idle" && only != "working" {
 			return nil, fmt.Errorf("%w: onlyIf is idle or working", errInvalid)
@@ -676,12 +667,7 @@ func (d *Daemon) terminalInterrupt(ctx context.Context, call *session.ServerCall
 	if !l.live() {
 		return nil, fmt.Errorf("%w: the session has ended", errPrecondition)
 	}
-	// A program that reports its status is stopped with esc.
-	agent := l.info.Status != nil
 	key := "ctrl+c"
-	if agent {
-		key = "esc"
-	}
 	if k := sval.String(f, "key"); k != "" {
 		if k != "esc" && k != "ctrl+c" {
 			return nil, fmt.Errorf("%w: key is esc or ctrl+c", errInvalid)
@@ -708,19 +694,14 @@ func (d *Daemon) terminalInterrupt(ctx context.Context, call *session.ServerCall
 		if _, err := l.call(ctx, &holder.Request{Op: "get"}); err != nil {
 			return nil, err
 		}
-		st, _, changed := d.terms.state(l)
+		_, _, changed := d.terms.state(l)
 		switch {
 		case !l.live():
 			return outcome("exited")
-		case agent && st == "idle":
-			return outcome("stopped")
-		case !agent && l.info.Foreground != nil && l.info.Foreground.PID != fg:
+		case l.info.Foreground != nil && l.info.Foreground.PID != fg:
 			return outcome("stopped")
 		}
 		if !d.sleepUntil(ctx, changed, deadline, 100*time.Millisecond) {
-			if agent {
-				return outcome("still_working")
-			}
 			return outcome("unknown")
 		}
 	}

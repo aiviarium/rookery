@@ -61,10 +61,6 @@ type terminal struct {
 	viewers    map[*viewer]struct{}
 	lastOutput time.Time
 	lastInput  time.Time
-	// recs are the program's reports, by source, and status what shows
-	// of them (status.go).
-	recs   [2]*statusRec
-	status *Status
 
 	// writers counts the attached viewers that type, whose emulators
 	// answer the program's queries; with none the holder's does.
@@ -88,7 +84,6 @@ func newTerminal(s *Server, id string, spec RunSpec) *terminal {
 			}
 		}
 	})
-	t.emu.HandleOSC(term.ProgramStatusOSC, t.statusOSC)
 	return t
 }
 
@@ -135,7 +130,7 @@ func (t *terminal) spawnLocked(tty *os.File, argv []string, done chan struct{}) 
 	if err != nil {
 		return err
 	}
-	cmd := &exec.Cmd{Path: path, Args: argv, Env: t.programEnv(), Dir: t.spec.Dir, Stdin: tty, Stdout: tty, Stderr: tty,
+	cmd := &exec.Cmd{Path: path, Args: argv, Env: t.spec.Env, Dir: t.spec.Dir, Stdin: tty, Stdout: tty, Stderr: tty,
 		SysProcAttr: &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}}
 	if err := cmd.Start(); err != nil {
 		return err
@@ -186,8 +181,6 @@ func (t *terminal) wait(cmd *exec.Cmd, done chan struct{}) {
 	} else if err != nil {
 		code = 127
 	}
-	// Its status ends with it, before what follows is told.
-	t.clearStatus()
 	t.mu.Lock()
 	if t.keep && !t.killing && len(t.spec.Shell) > 0 {
 		tty, err := os.OpenFile(t.ttyName, os.O_RDWR|syscall.O_NOCTTY, 0)
@@ -218,12 +211,7 @@ func (t *terminal) finish(code int, sig *int) {
 	now := time.Now()
 	t.mu.Lock()
 	t.finished, t.exitCode, t.signum, t.cmd = &now, &code, sig, nil
-	t.recs = [2]*statusRec{}
-	cleared := t.settleLocked()
 	t.mu.Unlock()
-	if cleared {
-		t.publishStatus()
-	}
 	t.s.publish(Event{Kind: "changed", Change: "finished", ID: t.id, Info: t.info()})
 }
 
@@ -307,14 +295,10 @@ func (t *terminal) output(b []byte) {
 	title := t.emu.Title()
 	changed := title != t.title
 	t.title = title
-	statusChanged := t.settleLocked()
 	t.mu.Unlock()
 	t.s.wrote(t.id)
 	if changed {
 		t.s.publish(Event{Kind: "changed", Change: "title", ID: t.id, Info: t.info()})
-	}
-	if statusChanged {
-		t.publishStatus()
 	}
 }
 
@@ -517,7 +501,6 @@ func (t *terminal) info() *Info {
 	if fg > 0 {
 		i.Foreground = &Process{PID: fg, Name: processName(fg)}
 	}
-	i.Status = cloneStatus(t.status)
 	return i
 }
 

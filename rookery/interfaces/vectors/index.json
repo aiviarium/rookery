@@ -1,14 +1,14 @@
 [
   {
     "interface": "rookery.host@1",
-    "version": "1.22.0",
-    "hash": "01172559167f480ccb6ddf949766d3c1ba9f293a1a527cbe9463f8512b9448869e",
+    "version": "1.23.0",
+    "hash": "0181091c060f08ef0a7a1501258e323c1a45d4bb033c63fa1dc473b5e9b7d5733e",
     "implementers": "host.<id>, published by rookeryd on every managed host",
     "vectors": "vectors/rookery.host@1.json",
     "docs": "docs/rookery.host@1.md",
-    "types": 147,
-    "services": 14,
-    "methods": 80,
+    "types": 144,
+    "services": 13,
+    "methods": 78,
     "sigils": 73
   },
   {
@@ -118,30 +118,6 @@
     "services": 1,
     "methods": 6,
     "sigils": 3
-  },
-  {
-    "interface": "rookery.vcs@1",
-    "version": "1.4.0",
-    "hash": "01d42f2866b3e899bd2e5c4837939f119a7c501494679a4814276b40602b3bdf2a",
-    "implementers": "a provider's facet, such as host.<id>.vcs, published by rookeryd for the git checkouts on a host, or by a plugin",
-    "vectors": "vectors/rookery.vcs@1.json",
-    "docs": "docs/rookery.vcs@1.md",
-    "types": 44,
-    "services": 2,
-    "methods": 35,
-    "sigils": 24
-  },
-  {
-    "interface": "rookery.forges@1",
-    "version": "1.0.0",
-    "hash": "019875cc5906e57526958dbc80ad6c09bdbc32ba78b1b06cd79fdd534483dbf957",
-    "implementers": "host.<id>.forges, published by rookeryd for the code hosts the host's agent account is signed in to",
-    "vectors": "vectors/rookery.forges@1.json",
-    "docs": "docs/rookery.forges@1.md",
-    "types": 6,
-    "services": 1,
-    "methods": 4,
-    "sigils": 0
   },
   {
     "interface": "rookery.catalogue@1",
@@ -312,21 +288,9 @@
     "sigils": 7
   },
   {
-    "interface": "rookery.issues@1",
-    "version": "1.0.0",
-    "hash": "010cc37152a6ec80ec685d1c0949dcf4ce81c0b269613116c3e5f31562503da920",
-    "implementers": "rookery.issues on node rookery",
-    "vectors": "vectors/rookery.issues@1.json",
-    "docs": "docs/rookery.issues@1.md",
-    "types": 39,
-    "services": 5,
-    "methods": 28,
-    "sigils": 23
-  },
-  {
     "interface": "rookery.messages@1",
     "version": "1.0.0",
-    "hash": "0115bec0a99eb53bfe7b017fed7b032444108b54c93f81d1dea6eee2d1ae8edb8d",
+    "hash": "010d4c893c7211494ceebc8aafcb17504169ce5f34763a66845a4e7b0a63583ce2",
     "implementers": "rookery.messages on node rookery",
     "vectors": "vectors/rookery.messages@1.json",
     "docs": "docs/rookery.messages@1.md",
@@ -334,18 +298,6 @@
     "services": 2,
     "methods": 18,
     "sigils": 6
-  },
-  {
-    "interface": "rookery.sources@1",
-    "version": "1.0.0",
-    "hash": "01a92e5bbb0fa8cc253a4e1cbd7a038fbf55e6e63ad0fd3bb40856d460f1de9c29",
-    "implementers": "rookery.sources on node rookery",
-    "vectors": "vectors/rookery.sources@1.json",
-    "docs": "docs/rookery.sources@1.md",
-    "types": 48,
-    "services": 6,
-    "methods": 28,
-    "sigils": 34
   },
   {
     "interface": "rookery.storage@1",

@@ -98,7 +98,7 @@ applied.
 
 <rule id="service_uses" refs="system.host_daemon">
 <must>offer a feature's service each facet of the hub that implements an interface its definition lists in `uses`, under the hub facet's own name, pass the service's calls on to the hub as the host's node with their deadline, credit and context, follow the hub's facets as they come and go, and offer nothing else of the hub</must>
-<then>a plugin's service can use the hub's other services, and only those its feature declares; `rookery.vcs` is the one Rookery interface a service may use, and only its own host's facet</then>
+<then>a plugin's service can use the hub's other services, and only those its feature declares</then>
 </rule>
 
 <rule id="feature_service_environment" refs="system.host_daemon">

@@ -6,7 +6,7 @@ Conversations people write in: channels of spaces, direct and group conversation
 
 - Version: 1.0.0
 - Implemented by: rookery.messages on node rookery
-- Hash: `0115bec0a99eb53bfe7b017fed7b032444108b54c93f81d1dea6eee2d1ae8edb8d`
+- Hash: `010d4c893c7211494ceebc8aafcb17504169ce5f34763a66845a4e7b0a63583ce2`
 - Vectors: [vectors/rookery.messages@1.json](../vectors/rookery.messages@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -211,7 +211,7 @@ struct 139. A message.
 | 6 | `body` | string | Its text, Markdown. Empty once deleted. |
 | 7 | `attachments` | list<[Attachment](#attachment)> | Its files. |
 | 8 | `reactions` | list<[Reaction](#reaction)> | Its reactions, the first first. |
-| 9 | `mentions` | list<[Uri](#uri)> | The entities it links to, such as user://, issue:// and document://, in order. |
+| 9 | `mentions` | list<[Uri](#uri)> | The entities it links to, such as user:// and document://, in order. |
 | 10 | `replies` | uint | How many answers its thread has. |
 | 11 | `lastReplyAt` | timestamp, optional | When its thread was last answered. |
 | 12 | `createdAt` | timestamp | When it was posted. |

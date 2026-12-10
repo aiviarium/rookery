@@ -44,7 +44,7 @@ func (d *Documents) index(ctx context.Context, id [16]byte) {
 
 // IsPage reports whether an entity may hold pages: a space or a document.
 // Only pages move between parents, since other documents belong to the
-// thing they are attached to, such as an issue's description.
+// thing they are attached to.
 func IsPage(parent string) bool {
 	if rest, ok := strings.CutPrefix(parent, "space://"); ok {
 		_, ok := ids.Parse(rest)

@@ -5,8 +5,8 @@ facet's name says where it comes from: the machine's node first, then what is in
 
 | Node        | Its facets                                                                                     |
 | ----------- | ---------------------------------------------------------------------------------------------- |
-| `rookery`   | One facet per [interface](#topology.interfaces) of the server, each named as its interface, such as `rookery.hosts` and `rookery.issues` |
-| `host.<id>` | The host itself, `host.<id>`; one `host.<id>.f2.<plugin>.<feature>` per applied feature; one `host.<id>.svc.<plugin>.<feature>.<name>` per feature service facet; one `host.<id>.prov.<plugin>.<type>` per offered provisioner; `host.<id>.vcs`, `host.<id>.forges` and `host.<id>.packages` |
+| `rookery`   | One facet per [interface](#topology.interfaces) of the server, each named as its interface, such as `rookery.hosts` and `rookery.messages` |
+| `host.<id>` | The host itself, `host.<id>`; one `host.<id>.f2.<plugin>.<feature>` per applied feature; one `host.<id>.svc.<plugin>.<feature>.<name>` per feature service facet; one `host.<id>.prov.<plugin>.<type>` per offered provisioner; and `host.<id>.packages` |
 
 <term id="host_id" aliases={["host id"]}>
 A host's identity: 32 lower-case hexadecimal digits that never change, unlike its name.
@@ -163,7 +163,7 @@ hub `sparrow hub` runs there with none.
 
 Every interface is Rookery's, named `rookery.<name>`, and each concern has one. The facets of
 the node `rookery` implement the first group; the local socket's facet the second; the host
-daemon's facets, and a plugin's for `rookery.vcs`, the third.
+daemon's facets the third.
 
 | Interface               | What it is                                                                        |
 | ----------------------- | --------------------------------------------------------------------------------- |
@@ -192,16 +192,12 @@ daemon's facets, and a plugin's for `rookery.vcs`, the third.
 | `rookery.spaces`        | Spaces: personal, team and project spaces, and the kinds apps declare             |
 | `rookery.notify`        | Each person's inbox of notifications, answers and preferences                     |
 | `rookery.documents`     | Markdown documents and pages, with versions                                       |
-| `rookery.issues`        | Issues of keyed spaces: workflow states, cycles, relations, comments and history  |
 | `rookery.messages`      | Channels and conversations: threads, reactions, mentions, read state and retention |
-| `rookery.sources`       | Repositories, change requests, statuses, actions and timelines                    |
 | `rookery.directory`     | `sparrow.directory`: people's names, pictures and groups for any client           |
 | `rookery.local`         | This `rookery serve`'s own state, on the local socket only                        |
 | `rookery.host`          | The host controller                                                               |
 | `rookery.feature`       | An applied plugin feature: its state, and its actions as methods                  |
 | `rookery.provisioner`   | An engine adapter on a nest                                                       |
-| `rookery.vcs`           | A version control provider                                                        |
-| `rookery.forges`        | The code hosts a host's agent account is signed in to                             |
 | `rookery.packages`      | The packages a host's package managers know                                       |
 
 <rule id="one_interface_each" refs="system.server">
@@ -219,5 +215,5 @@ daemon's facets, and a plugin's for `rookery.vcs`, the third.
 </rule>
 
 <rule id="service_interfaces" refs="system.host_daemon">
-<must>implement `rookery.host`, `rookery.feature`, `rookery.provisioner`, `rookery.vcs`, `rookery.forges` and `rookery.packages` as service interfaces of their trees (Sparrow's language, `std/sparrow` 3.0), whose ids the trees' `sparrow.lock` holds once a release has them</must>
+<must>implement `rookery.host`, `rookery.feature`, `rookery.provisioner` and `rookery.packages` as service interfaces of their trees (Sparrow's language, `std/sparrow` 3.0), whose ids the trees' `sparrow.lock` holds once a release has them</must>
 </rule>

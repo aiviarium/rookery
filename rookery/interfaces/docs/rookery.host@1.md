@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.22.0
+- Version: 1.23.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01172559167f480ccb6ddf949766d3c1ba9f293a1a527cbe9463f8512b9448869e`
+- Hash: `0181091c060f08ef0a7a1501258e323c1a45d4bb033c63fa1dc473b5e9b7d5733e`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -115,15 +115,6 @@ Port forwards and endpoint dialing, as byte streams.
 | 91 | `connect` | [PortConnect](#portconnect) | bytes stream | use | invalid_argument, permission_denied, unavailable | A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte. |
 | 92 | `dial` | [EndpointDial](#endpointdial) | bytes stream | manage | invalid_argument, permission_denied, unavailable | A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources. |
 | 93 | `ports` | unit | list<[ForwardPort](#forwardport)> | use |  | The ports Network.connect reaches: those the applied features declare. (idempotent) |
-
-## Service 13: Lsp
-
-Language servers for the code editor, run as the agent account next to the files.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 100 | `servers` | unit | list<[LspServer](#lspserver)> | use |  | The servers the host offers: the built-in gopls, typescript-language-server and rust-analyzer, and those declared in /etc/rookery/lsp.d/*.json, with whether each is installed. (idempotent) |
-| 101 | `connect` | [LspConnect](#lspconnect) | bytes stream | use | invalid_argument, not_found, resource_exhausted, unavailable | Starts a server in a workspace as the agent account and relays its stdin and stdout, which carry LSP frames unchanged, as byte streams. The server ends when the call does. |
 
 ## Service 40: Docker
 
@@ -566,7 +557,7 @@ struct 146. A terminal or a process on the host.
 | 14 | `outputBytes` | uint | How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB. |
 | 15 | `lasting` | bool, optional | Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these. |
 | 16 | `labels` | map<string, string>, optional | Labels of a terminal, key=value, for people and programs. |
-| 17 | `agent` | [TerminalAgent](#terminalagent), optional | What the program in the terminal reports about its work. Absent when it reports nothing. |
+| 17 | `agent` | bytes | Removed. |
 | 18 | `template` | string, optional | The template a terminal was started from. |
 | 19 | `keep` | bool, optional | Whether a terminal replaces a lost program with a shell. |
 
@@ -1136,29 +1127,6 @@ struct 211. An account the file methods may act as.
 | 3 | `home` | string | Its home folder. |
 | 4 | `roots` | list<[FileRoot](#fileroot)> | Where it may go, its home or the whole system first. |
 
-### LspServer
-
-struct 212. A language server rookeryd can run for the editor.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, such as gopls. |
-| 1 | `languages` | list<string> | The language ids it serves: go, typescript, rust... |
-| 2 | `extensions` | list<string> | The file extensions it serves, with the dot, to pick a server for a file. |
-| 3 | `rootMarkers` | list<string> | File names that mark a project's root, such as go.mod: the workspace is the nearest folder above a file that has one. |
-| 4 | `source` | string | builtin, or config for one a file in /etc/rookery/lsp.d declares. |
-| 5 | `available` | bool | Whether its program is on the agent's PATH. |
-
-### LspConnect
-
-struct 213. A language server to run, and the stream to it.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `server` | string | A server's name from Lsp.servers. |
-| 1 | `workspace` | string | The project's folder: an absolute path, where the server runs. |
-| 2 | `data` | bytes stream | What the client sends the server, as LSP frames (Content-Length headers), until it ends the call. |
-
 ### ComposeFile
 
 struct 400. A file of a project, written beside its compose.yaml.
@@ -1316,21 +1284,6 @@ struct 412. Which volumes.
 | 0 | `all` | bool | Every volume, not only Rookery's. |
 | 1 | `sizes` | bool | Measure how much each holds, which takes longer. |
 
-### TerminalAgent
-
-struct 413. What the program in a terminal reports about its work, through the Program Status Protocol (OSC 7501) in its output or its terminal's status socket.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `state` | string | idle, working, blocked, done or error, as the program reports it. Readers treat other words as idle. |
-| 1 | `message` | string, optional | What it says about it. |
-| 2 | `title` | string, optional | What it works on: its own title, else the terminal's. |
-| 3 | `app` | string, optional | The program, by the id it reports. |
-| 4 | `blockedOn` | string, optional | When blocked: permission, question or auth. |
-| 5 | `progress` | uint, optional | From 0 to 100, when it says. |
-| 6 | `since` | timestamp, optional | When the state last changed. |
-| 7 | `source` | string, optional | Where it came from: report, through the terminal's status socket, or terminal, from the program's OSC 7501 sequences in its output. |
-
 ### SessionEvent
 
 struct 414. A change to the sessions.
@@ -1340,7 +1293,7 @@ struct 414. A change to the sessions.
 | 0 | `kind` | [SessionEventKind](#sessioneventkind) | What it tells. |
 | 1 | `sessions` | list<[Session](#session)> | The sessions: all of them in a snapshot, the one that changed otherwise. |
 | 2 | `removed` | [SessionId](#sessionid), optional | The session that is gone. |
-| 3 | `change` | string, optional | What changed, such as created, status, title, labels, size, finished or keep. |
+| 3 | `change` | string, optional | What changed, such as created, title, labels, size, finished or keep. |
 
 ### TerminalsStatus
 
@@ -1426,7 +1379,7 @@ struct 421. Text to paste into a terminal and submit with Enter.
 |---|---|---|---|
 | 0 | `session` | [SessionId](#sessionid) | The terminal. |
 | 1 | `text` | string | The text. It is never recorded. |
-| 2 | `force` | bool | Type although the terminal's program reports it waits on a person (blocked). Without it, send refuses then. |
+| 2 | `force` | bool | Removed. |
 | 3 | `onlyIf` | string, optional | idle or working: type only when the program is exactly this. |
 | 4 | `wait` | bool | Then wait for the turn it started. |
 | 5 | `timeoutMs` | uint, optional | With wait: at most this long, 180 seconds by default. |
@@ -1458,7 +1411,7 @@ struct 424. Stopping what a terminal's program does.
 |---|---|---|---|
 | 0 | `session` | [SessionId](#sessionid) | The terminal. |
 | 1 | `timeoutMs` | uint, optional | How long to watch for an effect, 10 seconds by default. |
-| 2 | `key` | string, optional | esc or ctrl+c. Absent: esc when the terminal's program reports its status, else ctrl+c. |
+| 2 | `key` | string, optional | esc or ctrl+c. Absent: ctrl+c. |
 
 ### TerminalInterrupted
 
@@ -1466,7 +1419,7 @@ struct 425. What pressing the stop key did.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `outcome` | string | stopped, exited, still_working or unknown. |
+| 0 | `outcome` | string | stopped, exited or unknown. |
 | 1 | `key` | string | The key pressed. |
 
 ### TerminalPut

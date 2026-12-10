@@ -50,13 +50,6 @@ const (
 
 var serviceFacet = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-// serviceUsable is the one Rookery interface a feature's service may call.
-// It is a plugin's own host's facet, which hostd offers under that host's node.
-var serviceUsable = map[string]bool{"rookery.vcs": true}
-
-// ServiceUsable reports whether a service may declare this interface in uses.
-func ServiceUsable(name string) bool { return serviceUsable[name] }
-
 // reservedInterface reports whether an interface name is one a plugin may
 // not bring: Rookery's own and Sparrow's.
 func reservedInterface(name string) bool {
@@ -116,7 +109,7 @@ func (s *Service) check() error {
 			return fmt.Errorf("the interface %q has no major version", u)
 		}
 		_, local := names.SplitPeer(name)
-		if reservedInterface(local) && !serviceUsable[local] {
+		if reservedInterface(local) {
 			return fmt.Errorf("it uses %s: rookery.* and sparrow.* are not a service's to call", name)
 		}
 		if used[u] {

@@ -9,7 +9,7 @@
 | `rookery/plugin/` | The Heron kinds a plugin's `plugin.heron` is written in, at the version of Rookery's plugin API |
 | `rookery/plugins/` | The built-in plugins, embedded in the program with their Heron definitions |
 | `rookery/provision/ansible/` | The Ansible role an apply runs on a host, embedded in the program |
-| `rookery/platform/` | The platform: the primitives and the first-party apps, with a program and installer of their own for now |
+| `rookery/platform/` | The platform: the primitives, with a program and installer of their own for now |
 | `spec/`, `docs/rookery/` | The specs, in Heron, and these pages |
 | `recipes/rescue-install/` | Installing Ubuntu from a provider's rescue system |
 

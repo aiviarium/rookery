@@ -38,12 +38,16 @@ programs and their emulators, keeping its binary version until it holds no termi
 <must>share every session of the [agent account](#hosts.hosts.agent_account) with everyone who holds `use` on the host, restrict sessions of other accounts to their opener and callers with `manage` who adopt them, and let any caller who may use a session attach interactively or as an [observer](#terminals.sessions.observer)</must>
 </rule>
 
+<rule id="session_env" refs="system.host_daemon">
+<must>give every program a session starts `ROOKERY_SESSION`, the id of its session</must>
+</rule>
+
 <rule id="size_owner" refs="system.host_daemon">
 <must>size a terminal by the interactive attached callers that send resizes, ignoring resizes from observers, and announce size changes to session watchers</must>
 </rule>
 
 <rule id="replies_tagged" refs="system.host_daemon">
-<must>carry an attached viewer's emulator replies on the control stream apart from typed input so they do not count as typing, let interactive viewers answer the program's terminal queries while any is attached, and answer queries from the host's own emulator when none is attached, except OSC 7501 queries, which the holder always answers</must>
+<must>carry an attached viewer's emulator replies on the control stream apart from typed input so they do not count as typing, let interactive viewers answer the program's terminal queries while any is attached, and answer queries from the host's own emulator when none is attached</must>
 </rule>
 
 <rule id="terminals_survive" refs="system.host_daemon">
@@ -60,7 +64,7 @@ programs and their emulators, keeping its binary version until it holds no termi
 </rule>
 
 <rule id="programmatic_terminals" refs="system.host_daemon">
-<must>let callers start lasting terminals directly or from host templates, send text once a typing person pauses (refusing while the terminal's [program status](#terminals.status.program_status) is blocked unless forced), press named keys encoded for the terminal's keyboard modes, wait for quiet, text or exit, interrupt with a single stop key, Esc for a program that reports its status and Ctrl+C otherwise unless the caller names one, without escalating, place temporary files beside a terminal that are removed with it, and read the terminal's program status</must>
+<must>let callers start lasting terminals directly or from host templates, send text once a typing person pauses, press named keys encoded for the terminal's keyboard modes, wait for quiet, text or exit, interrupt with a single stop key, Ctrl+C unless the caller names Esc, without escalating, and place temporary files beside a terminal that are removed with it</must>
 </rule>
 
 <rule id="close_and_kill_session" refs="system.host_daemon">
@@ -69,5 +73,5 @@ programs and their emulators, keeping its binary version until it holds no termi
 </rule>
 
 <rule id="session_events" refs="system.host_daemon">
-<must>stream the sessions a caller may use as an initial snapshot followed by every change, including start, status, title, labels, size, keep, exit and removal, until the caller ends the call</must>
+<must>stream the sessions a caller may use as an initial snapshot followed by every change, including start, title, labels, size, keep, exit and removal, until the caller ends the call</must>
 </rule>

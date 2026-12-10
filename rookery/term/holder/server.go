@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -70,10 +69,6 @@ type Server struct {
 	ln      *net.UnixListener
 	sock    os.FileInfo // the socket file Listen made, so only it is removed
 	started time.Time
-	// statusLn and statusSrv serve the status socket (status.go); nil
-	// when it could not be made.
-	statusLn  *net.UnixListener
-	statusSrv *http.Server
 
 	mu    sync.Mutex
 	terms map[string]*terminal
@@ -125,7 +120,6 @@ func Listen(o Options) (*Server, error) {
 	}
 	sock, _ := os.Lstat(path)
 	s := &Server{o: o, ln: ln, sock: sock, started: time.Now(), terms: map[string]*terminal{}, subs: map[*sub]struct{}{}, conns: map[net.Conn]struct{}{}, starting: map[string]struct{}{}, quit: make(chan struct{})}
-	s.listenStatus()
 	return s, nil
 }
 
@@ -143,11 +137,6 @@ func (s *Server) Serve(ctx context.Context) error {
 		_ = s.ln.Close()
 	}()
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		s.serveStatus()
-	}()
 	for {
 		c, err := s.ln.AcceptUnix()
 		if err != nil {
@@ -167,7 +156,6 @@ func (s *Server) Serve(ctx context.Context) error {
 		}()
 	}
 	s.shutdown()
-	s.closeStatus()
 	wg.Wait()
 	s.unlinkSocket()
 	return nil

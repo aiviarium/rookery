@@ -1,23 +1,110 @@
 package facets_test
 
 import (
+	"context"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/data"
+	"github.com/aiviarium/rookery/rookery/platform/documents"
 	"github.com/aiviarium/rookery/rookery/platform/entities"
+	"github.com/aiviarium/rookery/rookery/platform/facets"
 	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
-	"github.com/aiviarium/rookery/rookery/platform/issues"
+	pgdata "github.com/aiviarium/rookery/rookery/platform/pg/data"
+	pgentities "github.com/aiviarium/rookery/rookery/platform/pg/entities"
+	"github.com/aiviarium/rookery/rookery/platform/pg/pgtest"
+	"github.com/aiviarium/rookery/rookery/platform/pg/store"
 )
+
+// pagesEnv serves rookery.documents, rookery.spaces and rookery.entities on
+// a store. ada is the administrator; mo a person who sees what grants
+// give; the team PLAT holds the project ROOK.
+type pagesEnv struct {
+	*env
+	st      *store.Store
+	ents    *entities.Entities
+	docs    *documents.Documents
+	data    data.Storage
+	team    [16]byte
+	project [16]byte
+}
+
+func newPagesEnv(t *testing.T) *pagesEnv {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	t.Cleanup(cancel)
+	st, err := store.Open(ctx, store.Options{URL: pgtest.URL(t), Key: pgtest.Key(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	d, err := pgdata.New(pgdata.Options{Pool: st.Pool(), Platform: st, Signals: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ents, err := entities.New(entities.Options{Storage: pgentities.Storage{Pool: st.Pool()}, Platform: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := documents.New(documents.Options{Data: d, Platform: st, Entities: ents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := facets.Build(facets.Deps{Platform: st, Data: d, Entities: ents, Documents: docs, Caller: testCaller})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := node.New(node.Options{ID: "rookery"})
+	for _, f := range fs {
+		if _, err := srv.Add(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, s := mem.Pipe(mem.Options{})
+	go func() { _ = srv.Serve(ctx, s, nil) }()
+	client := node.New(node.Options{})
+	if err := client.Connect(ctx, c, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	e := &env{t: t, ctx: ctx, client: client, types: map[string]*sval.Types{}}
+	for _, f := range fs {
+		e.types[f.Def.Name] = sval.New(&f.Def)
+	}
+	e.seen()
+	pe := &pagesEnv{env: e, st: st, ents: ents, docs: docs, data: d}
+	admin := api.Actor{Principal: ada}
+	team, err := d.CreateSpace(ctx, admin, data.NewSpace{Name: "Platform", Kind: "team", Key: "PLAT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := d.CreateSpace(ctx, admin, data.NewSpace{Name: "Rook", Kind: "project", Key: "ROOK", Parent: &team.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pe.team, pe.project = team.ID, project.ID
+	return pe
+}
+
+func (e *pagesEnv) grant(principal string, space [16]byte, l api.Level) {
+	e.t.Helper()
+	if _, err := e.st.Access().Grant(e.ctx, api.ResourceGrant{Resource: "space://" + ids.Hex(space), Principal: principal, Level: l, CreatedBy: ada}); err != nil {
+		e.t.Fatal(err)
+	}
+}
 
 // Documents as pages: ordered by rank, moved between spaces and pages,
 // found by search, with backlinks from their mentions.
 func TestDocumentPages(t *testing.T) {
-	e := newIssueEnv(t)
+	e := newPagesEnv(t)
 	dt := e.ty("rookery.documents")
 	et := e.ty("rookery.entities")
 	e.grant(mo, e.project, api.LevelUse)
@@ -26,7 +113,7 @@ func TestDocumentPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.grant(mo, garden.ID, api.LevelUse)
-	home := issues.SpaceURI(e.project)
+	home := "space://" + ids.Hex(e.project)
 
 	info := func(v any) map[string]any { return e.fields("rookery.documents", "DocumentInfo", v) }
 	create := func(as, parent, title string) map[string]any {
@@ -147,9 +234,9 @@ func TestDocumentPages(t *testing.T) {
 	}
 
 	// To another space: mo has use there, but not manage on Alder.
-	_, err = update(mo, a, map[string]any{"parent": issues.SpaceURI(garden.ID)})
+	_, err = update(mo, a, map[string]any{"parent": "space://" + ids.Hex(garden.ID)})
 	wantCode(t, "mo moves Alder to another space", err, status.PermissionDenied)
-	moved, err = update(ada, a, map[string]any{"parent": issues.SpaceURI(garden.ID)})
+	moved, err = update(ada, a, map[string]any{"parent": "space://" + ids.Hex(garden.ID)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +254,10 @@ func TestDocumentPages(t *testing.T) {
 	}
 	want(home, "Cedar")
 
-	// An issue's description stays with its issue.
-	one := e.create(mo, "Prune", nil)
-	desc := info(e.must(mo, "rookery.documents", "Documents.get", one["description"]))
-	_, err = update(mo, desc, map[string]any{"parent": home})
-	wantCode(t, "move a description", err, status.InvalidArgument)
+	// A document attached to anything but a space or a document stays with it.
+	note := create(ada, "note://kestrel", "Attached")
+	_, err = update(ada, note, map[string]any{"parent": home})
+	wantCode(t, "move an attached document", err, status.InvalidArgument)
 
 	// Deleting takes it out of the index.
 	e.must(ada, "rookery.documents", "Documents.delete", d["id"])
@@ -189,7 +275,7 @@ func uuidOf(t *testing.T, doc map[string]any) [16]byte {
 	return id
 }
 
-func entity(t *testing.T, e *issueEnv, uri string) entities.Entity {
+func entity(t *testing.T, e *pagesEnv, uri string) entities.Entity {
 	t.Helper()
 	got, err := e.ents.Get(e.ctx, entities.Viewer{Admin: true}, uri)
 	if err != nil {

@@ -56,8 +56,6 @@ jobs:
       - uses: ./repo/.github/actions/setup
         with:
           job: rookery
-      # The host's language-server tests run the real gopls and skip without it.
-      - run: go install golang.org/x/tools/gopls@v0.24.0
       - run: scripts/check rookery
         env:
           SHARDS: 4

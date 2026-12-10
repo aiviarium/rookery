@@ -1,6 +1,6 @@
 # The platform
 
-Rookery's platform provides application primitives (collections, entities, jobs, schedules, hooks, connections, blobs, events, settings and sealing) behind storage interfaces, on Postgres or SQLite, with blobs on a filesystem or S3-compatible storage. On them it builds documents, issues and messages.
+Rookery's platform provides application primitives (collections, entities, jobs, schedules, hooks, connections, blobs, events, settings, sealing, spaces, documents and messages) behind storage interfaces, on Postgres or SQLite, with blobs on a filesystem or S3-compatible storage.
 
 `rookery serve` publishes its facets on node rookery, beside the machine facets. Its spec is in [`spec/rookery/`](../../spec/rookery/), and [AGENTS.md](AGENTS.md) maps the code.
 

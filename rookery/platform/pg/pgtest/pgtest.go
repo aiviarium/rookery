@@ -83,6 +83,18 @@ func StoreKey(t testing.TB, url string, key *seal.Key) *store.Store {
 // It is dropped when the test ends.
 func URL(t testing.TB) string {
 	t.Helper()
+	return newDatabase(t, true)
+}
+
+// Empty returns the URL of a new database with nothing in it, for tests of
+// the migrations themselves. It is dropped when the test ends.
+func Empty(t testing.TB) string {
+	t.Helper()
+	return newDatabase(t, false)
+}
+
+func newDatabase(t testing.TB, migrated bool) string {
+	t.Helper()
 	base := os.Getenv(Env)
 	if base == "" {
 		if os.Getenv("CI") != "" {
@@ -90,9 +102,13 @@ func URL(t testing.TB) string {
 		}
 		t.Skipf("%s is not set; run `make pg-up` and export what it prints to run this test", Env)
 	}
-	once.Do(func() { template, onceErr = ensureTemplate(base) })
-	if onceErr != nil {
-		t.Fatalf("pgtest: the template database: %v", onceErr)
+	create := "CREATE DATABASE %s"
+	if migrated {
+		once.Do(func() { template, onceErr = ensureTemplate(base) })
+		if onceErr != nil {
+			t.Fatalf("pgtest: the template database: %v", onceErr)
+		}
+		create += " TEMPLATE " + template
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -102,7 +118,7 @@ func URL(t testing.TB) string {
 	}
 	defer conn.Close(context.Background())
 	name := "rkt_" + randHex(6)
-	if _, err := conn.Exec(ctx, fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", name, template)); err != nil {
+	if _, err := conn.Exec(ctx, fmt.Sprintf(create, name)); err != nil {
 		t.Fatalf("pgtest: create database: %v", err)
 	}
 	t.Cleanup(func() {

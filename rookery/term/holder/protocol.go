@@ -32,9 +32,6 @@ const Protocol = 1
 const (
 	SocketName = "holder.sock"
 	FilesName  = "files"
-	// StatusSocketName is the status socket, in the same folder: programs
-	// in terminals report their status on it (status.go).
-	StatusSocketName = "status.sock"
 )
 
 // Request is one call. Op says which; the other fields are its arguments.
@@ -127,35 +124,6 @@ type Info struct {
 	// not.
 	LastInput time.Time `json:"lastInput"`
 	Viewers   int       `json:"viewers"`
-	// Status is what the program reports about its work, when it does.
-	// A holder of an earlier build has none.
-	Status *Status `json:"status,omitempty"`
-}
-
-// Where a Status came from.
-const (
-	// SourceTerminal is the program's own OSC 7501 reports in its output.
-	SourceTerminal = "terminal"
-	// SourceReport is a report on the status socket.
-	SourceReport = "report"
-)
-
-// Status is a terminal's program status (the Program Status Protocol):
-// what the report that shows says, when its state last changed, and where
-// it came from.
-type Status struct {
-	// State is idle, working, blocked, done or error.
-	State string `json:"state"`
-	// Kind is permission, question or auth, when blocked.
-	Kind  string `json:"kind,omitempty"`
-	App   string `json:"app,omitempty"`
-	Title string `json:"title,omitempty"`
-	Msg   string `json:"msg,omitempty"`
-	// Progress is from 0 to 100, when the program says.
-	Progress *int      `json:"progress,omitempty"`
-	Since    time.Time `json:"since"`
-	// Source is SourceTerminal or SourceReport.
-	Source string `json:"source"`
 }
 
 // Running reports whether the terminal's program runs.

@@ -12,15 +12,12 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/documents"
-	"github.com/aiviarium/rookery/rookery/platform/issues"
 	"github.com/aiviarium/rookery/rookery/platform/messages"
 	"github.com/aiviarium/rookery/rookery/platform/parts"
 	"github.com/aiviarium/rookery/rookery/platform/pg/apps"
 	"github.com/aiviarium/rookery/rookery/platform/pg/blobs"
 	"github.com/aiviarium/rookery/rookery/platform/pg/entities"
 	"github.com/aiviarium/rookery/rookery/platform/pg/settings"
-	pgsources "github.com/aiviarium/rookery/rookery/platform/pg/sources"
-	"github.com/aiviarium/rookery/rookery/platform/sources"
 )
 
 // Storages are the parts' storage in pool. The data layer checks access
@@ -31,16 +28,9 @@ func Storages(pool *pgxpool.Pool, platform api.Facilities, signals data.Signals,
 		return parts.Storages{}, err
 	}
 	return parts.Storages{Data: d, Apps: apps.Storage{Pool: pool}, Blobs: blobs.Storage{Pool: pool}, Entities: entities.Storage{Pool: pool}, Settings: settings.Storage{Pool: pool},
-		Sources: func(d sources.Deps) (sources.Storage, error) {
-			return pgsources.New(pgsources.Options{Pool: pool, Platform: d.Platform, Entities: d.Entities, Signals: d.Signals, Log: d.Log})
-		},
 		Documents: func(o documents.Options) (*documents.Documents, error) {
 			o.Data = d
 			return documents.New(o)
-		},
-		Issues: func(o issues.Options) (*issues.Issues, error) {
-			o.Data = d
-			return issues.New(o)
 		},
 		Messages: func(o messages.Options) (*messages.Messages, error) {
 			o.Data = d

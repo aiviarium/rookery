@@ -1,7 +1,7 @@
 # Entities {#entities}
 
 The index of everything with a URI that apps and Rookery register, so that others can find,
-reference and search it: a row of an entity collection, a document, an issue.
+reference and search it: a row of an entity collection, a document, a message.
 
 <term id="entity">
 A thing in the index, named by a URI `scheme://id` of at most 2048 characters whose scheme is
@@ -11,7 +11,7 @@ its owner, its references and its text.
 </term>
 
 <term id="alias">
-A URI that resolves to another entity, such as an issue's old key after it moved.
+A URI that resolves to another entity, such as a thing's old key after it moved.
 </term>
 
 <term id="reference">

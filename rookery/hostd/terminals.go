@@ -514,9 +514,6 @@ func (d *Daemon) ltermValue(l *lterm) value.Struct {
 	if tmpl := t.Labels[labelTemplate]; tmpl != "" {
 		f["template"] = tmpl
 	}
-	if a := d.terms.agentOf(l); a != nil {
-		f["agent"] = a
-	}
 	return d.t.MustStruct("Session", f)
 }
 
@@ -613,38 +610,6 @@ func (ts *terminals) quiet(id [16]byte) {
 	close(a.changed)
 	a.changed = make(chan struct{})
 	ts.mu.Unlock()
-}
-
-// agentOf is what the program in a terminal reports about its work, or
-// nil when it reports nothing.
-func (ts *terminals) agentOf(l *lterm) value.Struct {
-	if s := l.info.Status; s != nil && l.live() {
-		title := s.Title
-		if title == "" {
-			title = l.info.Labels[labelTitle]
-		}
-		if title == "" {
-			title = l.info.Title
-		}
-		f := map[string]any{"state": s.State, "since": s.Since, "source": s.Source}
-		if s.Kind != "" {
-			f["blockedOn"] = s.Kind
-		}
-		if s.Msg != "" {
-			f["message"] = s.Msg
-		}
-		if title != "" {
-			f["title"] = title
-		}
-		if s.App != "" {
-			f["app"] = s.App
-		}
-		if s.Progress != nil {
-			f["progress"] = uint64(*s.Progress)
-		}
-		return ts.d.t.MustStruct("TerminalAgent", f)
-	}
-	return nil
 }
 
 // ---- watching
@@ -895,4 +860,12 @@ func holderRunArgs(unit string, a *Account) []string {
 		run = append(run, "--slice=user-"+strconv.FormatUint(uint64(a.UID), 10)+".slice")
 	}
 	return append(run, "--")
+}
+
+func strs(l []string) []any {
+	out := make([]any, 0, len(l))
+	for _, s := range l {
+		out = append(out, s)
+	}
+	return out
 }

@@ -7,6 +7,15 @@ Notable changes, newest first. A release's notes on GitHub list every pull reque
 Rookery is rewritten in Go on Sparrow and Nebula. There is no migration from
 the earlier releases: install a new server and enrol the hosts again.
 
+- Issues (`rookery.issues`), code sources (`rookery.sources`), version control
+  (`rookery.vcs`, with the git checkouts on a host), forges (`rookery.forges`),
+  the language-server relay (`Lsp` of `rookery.host`) and the status a program
+  in a terminal reports (`Session.agent`, `ROOKERY_STATUS_SOCKET`) are gone,
+  and with them the entities, notifications and workflow setting they kept.
+  `rookery.host` 1.23.0 retires their ids. `Terminals.send` has no `force`, and
+  `Terminals.interrupt` presses ctrl+c unless told otherwise. A server's
+  database drops their tables in migration 0007 (Postgres) and 0008 (SQLite).
+  The forge plugins stay: they install a command line.
 - A server install keeps its state in Postgres: the install makes Ubuntu's `postgresql` package serve the role and database `rookery` over its Unix socket with peer authentication, so there is no password to keep, a Docker project runs the official `postgres` image beside the server with its password in a file of the volume `etc`, and `--database URL` uses your own Postgres, its password read from standard input. A backup of a server on Postgres holds `pg_dump`'s custom-format dump, and its manifest names the database's kind and schema version; a restore loads it in one transaction. An upgrade keeps a dump of the database before it replaces anything and loads it again when it rolls back. `rookery server uninstall --purge` drops the database the install made, and no more. The server image carries Postgres's client programs. A single-machine install keeps SQLite
 - The hub offers a view of its own for `rookery.hosts`, `rookery.machines` and `rookery.jobs`, written with `view(...)` in their Heron sources: a list of the items with the action each item takes, and a page for one. Every facet describes its types, fields and methods by `sparrow.doc`, taken from the doc comments, so a renderer draws forms from the schema alone
 - `rookery serve` with no server configuration runs a single machine on the local hub `sparrow hub` starts with none: it finds the hub by Sparrow's `running.json`, takes it over with the administrator's key, keeps SQLite, blobs and its sealing key in `~/.local/state/rookery`, counts the key's holder as its one administrator and publishes no `rookery.accounts`. The machine itself is the one host: `rookery host invite` and `host add` are refused. The CLI reaches that hub with the key when no hub is configured.
@@ -72,13 +81,7 @@ the earlier releases: install a new server and enrol the hosts again.
   screen drawn as it is, full-screen programs included. The outside terminal
   core rookeryd installed is gone, with `Terminals.connect` and
   `Terminals.update`.
-- A program in a terminal reports its status, which `Session.agent` shows with
-  where it came from: rookeryd reads the Program Status Protocol (OSC 7501) from
-  its output and answers the query programs send first, and each terminal has a
-  status socket for reports from outside the terminal, named by
-  `ROOKERY_STATUS_SOCKET`. A report on the socket shows over the program's own.
-  `Terminals.send` refuses a blocked program unless forced, and
-  `Terminals.interrupt` takes a `key`. Rookery no longer reads a screen to find
+- `Terminals.interrupt` takes a `key`. Rookery no longer reads a screen to find
   a program's state: `rookery/term/tui`, the profiles, `Terminals.tree`,
   `locate`, `waitFor`, `act`, `select` and `profiles`, and the feature field
   `terminalProfiles` are gone (a plugin that still declares it loads), and so

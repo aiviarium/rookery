@@ -54,7 +54,7 @@ A message's text is Markdown, up to 40,000 bytes. Each message has a `seq`: its 
 
 The caller can attach only files they may read. Once attached, a file can be read by anyone who may read the conversation.
 
-A link to an entity mentions it: `[Ada](user://<id>)`, `issue://ROOK-12` or `document://<id>`. Web links don't count. A message in a channel is an entity too, `message://<id>`. So it shows in search for those who may read the channel, and an issue or document it mentions lists it among its references. Messages in direct and group conversations stay out of search.
+A link to an entity mentions it: `[Ada](user://<id>)` or `document://<id>`. Web links don't count. A message in a channel is an entity too, `message://<id>`. So it shows in search for those who may read the channel, and a document it mentions lists it among its references. Messages in direct and group conversations stay out of search.
 
 ## Notifications {#notifications}
 

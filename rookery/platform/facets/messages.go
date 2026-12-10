@@ -687,3 +687,15 @@ func (f *messagesFacet) inbox(ctx context.Context, call *session.ServerCall, c c
 	}
 	return nil, err
 }
+
+// isNotFound reports a not-found error of the facet or the platform.
+func isNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, api.ErrNotFound) {
+		return true
+	}
+	var se *session.Error
+	return errors.As(err, &se) && se.Code == status.NotFound
+}

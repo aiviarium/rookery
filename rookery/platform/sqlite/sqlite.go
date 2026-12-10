@@ -9,17 +9,14 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/documents"
-	"github.com/aiviarium/rookery/rookery/platform/issues"
 	"github.com/aiviarium/rookery/rookery/platform/messages"
 	"github.com/aiviarium/rookery/rookery/platform/parts"
-	"github.com/aiviarium/rookery/rookery/platform/sources"
 	sqlapps "github.com/aiviarium/rookery/rookery/platform/sqlite/apps"
 	sqlblobs "github.com/aiviarium/rookery/rookery/platform/sqlite/blobs"
 	sqldata "github.com/aiviarium/rookery/rookery/platform/sqlite/data"
 	sqlentities "github.com/aiviarium/rookery/rookery/platform/sqlite/entities"
 	"github.com/aiviarium/rookery/rookery/platform/sqlite/migrations"
 	sqlsettings "github.com/aiviarium/rookery/rookery/platform/sqlite/settings"
-	sqlsources "github.com/aiviarium/rookery/rookery/platform/sqlite/sources"
 	"github.com/aiviarium/rookery/rookery/platform/sqlite/store"
 )
 
@@ -40,16 +37,9 @@ func Storages(st *store.Store, platform api.Facilities, signals data.Signals, lo
 			return documents.New(o)
 		},
 		Settings: sqlsettings.Storage{DB: st.Writer()},
-		Sources: func(d sources.Deps) (sources.Storage, error) {
-			return sqlsources.New(sqlsources.Options{DB: st.Writer(), Platform: d.Platform, Entities: d.Entities, Log: d.Log})
-		},
 		Messages: func(o messages.Options) (*messages.Messages, error) {
 			o.Data = d
 			return messages.New(o)
-		},
-		Issues: func(o issues.Options) (*issues.Issues, error) {
-			o.Data = d
-			return issues.New(o)
 		},
 	}, nil
 }

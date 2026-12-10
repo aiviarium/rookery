@@ -3,12 +3,15 @@
 package hostd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -47,25 +50,100 @@ type packagesFacet struct {
 // packagesCommand runs programs and finds them as the agent.
 type packagesCommand struct{ d *Daemon }
 
+// agentPath is the PATH the daemon gives a program run as the agent.
+func agentPath() string { return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }
+
+// lookPath finds a program on path, as exec.LookPath would with that PATH.
+func lookPath(prog, path string) string {
+	if strings.Contains(prog, "/") {
+		if st, err := os.Stat(prog); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return prog
+		}
+		return ""
+	}
+	for _, dir := range filepath.SplitList(path) {
+		p := filepath.Join(dir, prog)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
+}
+
 // Find answers a program's path on the agent's PATH, or in mise's shims.
 func (h packagesCommand) Find(program string) string {
-	if p := lookLsp(program, forgesPath()); p != "" {
+	if p := lookPath(program, agentPath()); p != "" {
 		return p
 	}
 	a, err := h.d.resolve("agent")
 	if err != nil {
 		return ""
 	}
-	if p := lookLsp(program, filepath.Join(a.Home, ".local/share/mise/shims")); p != "" {
+	if p := lookPath(program, filepath.Join(a.Home, ".local/share/mise/shims")); p != "" {
 		return p
 	}
 	return ""
 }
 
+// Run runs a program as the agent, found on the PATH the daemon gives the
+// agent, and answers what it wrote to its standard output.
 func (h packagesCommand) Run(ctx context.Context, argv []string, env map[string]string) ([]byte, error) {
+	if len(argv) == 0 {
+		return nil, fmt.Errorf("%w: no program", errInvalid)
+	}
+	prog := argv[0]
+	if !strings.Contains(prog, "/") {
+		if prog = lookPath(prog, agentPath()); prog == "" {
+			return nil, fmt.Errorf("%w: %s is not on the agent's PATH", errUnavailable, argv[0])
+		}
+	}
+	a, err := h.d.resolve("agent")
+	if err != nil {
+		return nil, err
+	}
+	c, err := h.d.command(a, "agent", append([]string{prog}, argv[1:]...), "", env)
+	if err != nil {
+		return nil, err
+	}
+	var out, errb bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errb
 	ctx, cancel := context.WithTimeout(ctx, packagesTimeout)
 	defer cancel()
-	return forgesHost(h).Run(ctx, argv, env)
+	if err := c.Start(); err != nil {
+		return nil, fmt.Errorf("running %s: %w", argv[0], err)
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = c.Process.Kill()
+		case <-done:
+		}
+	}()
+	err = c.Wait()
+	close(done)
+	if ctx.Err() != nil {
+		return out.Bytes(), ctx.Err()
+	}
+	if err != nil {
+		return out.Bytes(), fmt.Errorf("%s: %s", argv[0], failure(err, errb.String()))
+	}
+	return out.Bytes(), nil
+}
+
+// failure is a program's error, with the last of what it said.
+func failure(err error, stderr string) string {
+	msg := strings.TrimSpace(stderr)
+	if msg == "" {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return fmt.Sprintf("exit status %d", ee.ExitCode())
+		}
+		return err.Error()
+	}
+	if len(msg) > 4096 {
+		msg = msg[len(msg)-4096:]
+	}
+	return msg
 }
 
 // packagesFacet builds the host's packages facet.

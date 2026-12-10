@@ -78,10 +78,6 @@ another, or a workstation's apply names one.
 <must>answer the sockets listening on the host, each with its address, port, protocol and the program that holds it when known, when `rookery.host` is asked for `listeners`, which needs `use`</must>
 </rule>
 
-<rule id="host_lsp_servers" refs="system.host_daemon">
-<must>answer the language servers the host offers, the built-in ones and those its configuration declares, each with its languages, file extensions, root markers and whether it is installed for the [agent account](#hosts.hosts.agent_account), when `rookery.host` is asked for `servers`, which needs `use`</must>
-</rule>
-
 <rule id="host_files_as" refs="system.host_daemon">
 <must>act as the account a call names, `root`, `agent`, `operator` or a person's account, within that account's roots, in the `rookery.host` file methods `stat_as`, `list_as`, `read_as`, `write_as`, `remove_as` and `rename_as`, which need `manage`, writing what it makes as that account and refusing an account the host has not got</must>
 </rule>
@@ -186,10 +182,6 @@ of the host's own facet, `Sessions`, `Files` and `Units`.
 
 <rule id="rookery_host_logs_methods" refs="system.host_daemon">
 <must>offer each `Logs` method of `rookery.host` as its declaration gives it: `follow` at `manage` answers journal entries, then each one as it is logged, until the caller ends the call; `read` at `manage` answers journal entries, oldest first</must>
-</rule>
-
-<rule id="rookery_host_lsp_methods" refs="system.host_daemon">
-<must>offer each `Lsp` method of `rookery.host` as its declaration gives it: `connect` at `use` starts a server in a workspace as the agent account and relays its stdin and stdout, which carry LSP frames unchanged, as byte streams</must>
 </rule>
 
 <rule id="rookery_host_network_methods" refs="system.host_daemon">

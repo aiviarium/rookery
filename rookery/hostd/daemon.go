@@ -56,8 +56,6 @@ type Options struct {
 	// Link, if set, tunes hubclient.DialLink (tests: a short QUIC timeout,
 	// the WebSocket fallback's port).
 	Link hubclient.LinkOptions
-	// LspDir, if set, replaces LspDir, where more language servers are declared (tests).
-	LspDir string
 	// Holder, if set, starts a role's terminal holder of a build serving
 	// in dir instead of the rookery program as the account: tests serve
 	// one in their own process, where terminals outlive the Daemon but not
@@ -292,20 +290,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Interfaces: interfaces.Docs(interfaces.HostSide()...),
 	})
 	if _, err := hub.Add(ctx, hostFacet); err != nil {
-		return err
-	}
-	vcsFacet, err := d.vcsFacet()
-	if err != nil {
-		return err
-	}
-	if _, err := hub.Add(ctx, vcsFacet); err != nil {
-		return err
-	}
-	forgesFacet, err := d.forgesFacet()
-	if err != nil {
-		return err
-	}
-	if _, err := hub.Add(ctx, forgesFacet); err != nil {
 		return err
 	}
 	packagesFacet, err := d.packagesFacet()
@@ -652,9 +636,6 @@ func (d *Daemon) handlers() map[string]handler {
 		"Network.connect":   d.connectPort,
 		"Network.ports":     d.ports,
 		"Network.dial":      d.dialEndpoint,
-
-		"Lsp.servers": d.lspServers,
-		"Lsp.connect": d.connectLsp,
 
 		"Terminals.status":    d.terminalsStatus,
 		"Terminals.templates": d.terminalTemplates,

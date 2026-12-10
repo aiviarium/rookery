@@ -1,7 +1,6 @@
 // Package agentfixture is a scripted coding agent with a terminal screen, for tests: a
-// program, fake-agent. A client of a Rookery host can drive a real terminal and the program status it
-// reports (OSC 7501: working while it works, idle at its prompt, blocked at its dialogs) without a model
-// or a vendor's program. Rookery ships none of it; tests install it on the host they make.
+// program, fake-agent. A client of a Rookery host can drive a real terminal with the keys and dialogs of
+// a coding agent without a model or a vendor's program. Rookery ships none of it; tests install it on the host they make.
 //
 // The agent draws a screen like the coding agents' (a prompt between two rules, a spinner line while it
 // works, numbered dialogs) and does what a prompt's directives say:
@@ -78,35 +77,14 @@ type agent struct {
 	turn       int
 	paste      bool
 	ended      bool
-	reported   string // the last status body sent
 }
 
 func (a *agent) write(s string) { _, _ = io.WriteString(a.out, s) }
-
-// report tells the terminal the program's state, as a Program Status Protocol report (OSC 7501), when it
-// changed.
-func (a *agent) report(b *strings.Builder) {
-	body := "state=idle"
-	switch a.mode {
-	case working:
-		body = "state=working"
-	case approving:
-		body = "state=blocked:kind=permission"
-	case asking:
-		body = "state=blocked:kind=question"
-	}
-	body += ":app=" + Name
-	if body != a.reported {
-		a.reported = body
-		b.WriteString("\x1b]7501;" + body + "\x1b\\")
-	}
-}
 
 // draw repaints the whole screen as one synchronized update, writing over the last frame: a screen that is
 // cleared and drawn again shows a blank one between.
 func (a *agent) draw() {
 	var b strings.Builder
-	a.report(&b)
 	b.WriteString("\x1b[?2026h\x1b[H")
 	line := func(s string) { b.WriteString(s + "\x1b[K\r\n") }
 	line(Name + " v1.0.0")

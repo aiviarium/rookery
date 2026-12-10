@@ -6,10 +6,8 @@
 package term
 
 import (
-	"bytes"
 	"fmt"
 	"io"
-	"strconv"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -276,17 +274,4 @@ func trimSpaces(s string) string {
 		s = s[:len(s)-1]
 	}
 	return s
-}
-
-// HandleOSC calls fn with the body of each OSC sequence numbered cmd (what
-// follows "cmd;"), from the goroutine that feeds the emulator, while it is
-// fed. fn must not call the emulator.
-func (e *Emulator) HandleOSC(cmd int, fn func(body []byte)) {
-	prefix := strconv.Itoa(cmd)
-	e.vt.RegisterOscHandler(cmd, func(data []byte) bool {
-		body, _ := bytes.CutPrefix(data, []byte(prefix))
-		body, _ = bytes.CutPrefix(body, []byte(";"))
-		fn(body)
-		return true
-	})
 }

@@ -7,7 +7,7 @@ import "github.com/aiviarium/sparrow/go/schema"
 // annotation sparrow.interfaceDocuments (node.Options.Interfaces), so a
 // host built from an older release links with its own documents and the
 // hub holds none of them.
-func HostSide() []*Def { return []*Def{Host, Provisioner, Feature, Vcs, Forges, Packages} }
+func HostSide() []*Def { return []*Def{Host, Provisioner, Feature, Packages} }
 
 // Docs are the interface documents of defs, for node.Options.Interfaces.
 func Docs(defs ...*Def) []*schema.Interface {

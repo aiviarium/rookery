@@ -41,10 +41,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/documents"
 	"github.com/aiviarium/rookery/rookery/platform/entities"
 	"github.com/aiviarium/rookery/rookery/platform/internal/codes"
-	"github.com/aiviarium/rookery/rookery/platform/issues"
 	"github.com/aiviarium/rookery/rookery/platform/messages"
 	"github.com/aiviarium/rookery/rookery/platform/settings"
-	"github.com/aiviarium/rookery/rookery/platform/sources"
 )
 
 // Deps is what the facets use.
@@ -67,12 +65,8 @@ type Deps struct {
 	Blobs    *blobs.Blobs
 	// Documents serves rookery.documents.
 	Documents *documents.Documents
-	// Issues serves rookery.issues.
-	Issues *issues.Issues
 	// Messages serves rookery.messages.
 	Messages *messages.Messages
-	// Sources serves rookery.sources.
-	Sources sources.Storage
 	// AdminGroups are the hub's groups whose members administer the platform
 	// (server.json's access.admins), beside the built-in admins group and
 	// the issuer's admin group.
@@ -100,9 +94,7 @@ var builders = []struct {
 	{"rookery.documents", buildDocuments},
 	{"rookery.entities", buildEntities},
 	{"rookery.events", buildEvents},
-	{"rookery.issues", buildIssues},
 	{"rookery.messages", buildMessages},
-	{"rookery.sources", buildSources},
 	{"rookery.notify", buildNotify},
 	{"rookery.settings", buildSettings},
 	{"rookery.spaces", buildSpaces},

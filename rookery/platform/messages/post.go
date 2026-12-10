@@ -129,7 +129,7 @@ var mention = regexp.MustCompile("[a-z][a-z0-9.+-]*://[^\\s()<>\\[\\]\"'`]+")
 
 var webSchemes = map[string]bool{"http": true, "https": true, "ftp": true, "ws": true, "wss": true, "file": true}
 
-// Mentions are the entities a text links to, such as user://, issue:// and
+// Mentions are the entities a text links to, such as user:// and
 // document://, in order, each once.
 func Mentions(text string) []string {
 	out := []string{}

@@ -3,7 +3,9 @@
 package migrations
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"path"
 	"sort"
@@ -55,15 +57,15 @@ func All() ([]Migration, error) {
 	return out, nil
 }
 
-// Hash is a stable name for the list, for a test template.
+// Hash identifies the list, for the name of a test template.
 func Hash() string {
 	ms, err := All()
 	if err != nil {
 		return "bad"
 	}
-	var b strings.Builder
+	h := sha256.New()
 	for _, m := range ms {
-		fmt.Fprintf(&b, "%d:%s:%d;", m.Version, m.Name, len(m.SQL))
+		fmt.Fprintf(h, "%d %s\n%s\n", m.Version, m.Name, m.SQL)
 	}
-	return fmt.Sprintf("%x", b.String())
+	return hex.EncodeToString(h.Sum(nil))[:12]
 }

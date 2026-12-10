@@ -1,16 +1,15 @@
 include(
   "./spaces.heron.md",
-  "./issues.heron.md",
   "./messages.heron.md",
   "./documents.heron.md",
 )
 
-| Spaces, the teams and projects they make, their issues, conversations and documents, and the
-| space every call is made in: Rookery's first-party apps, built on the
-| [primitives](#storage) like any other app.
+| Spaces, the teams and projects they make, their conversations and documents, and the space
+| every call is made in: primitives of the platform, kept through the [storage](#storage) like
+| the others.
 
-work_in_projects: goal(measure = "A project inherits its team's members, workflow and settings without copying them.") {{
+work_in_projects: goal(measure = "A project inherits its team's members and settings without copying them.") {{
   People organise work in teams and projects that nest, share access and settings through
-  that nesting, track issues and talk in channels or private conversations, and every service
-  knows which space a call is made in.
+  that nesting, talk in channels or private conversations, and every service knows which
+  space a call is made in.
 }}

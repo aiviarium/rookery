@@ -132,8 +132,8 @@ func (s *Store) Close() { s.closeOnce.Do(s.p.Close) }
 func (s *Store) Platform() api.Platform { return s.p }
 
 // Parts opens the platform's parts beyond the facilities on the same
-// backend: data, apps, entities, settings, blobs, documents, issues,
-// messages and sources. o names the data directory, the byte store and
+// backend: data, apps, entities, settings, blobs, documents and
+// messages. o names the data directory, the byte store and
 // the settings; the store fills in the rest.
 func (s *Store) Parts(ctx context.Context, o parts.Options) (*parts.Parts, error) {
 	log := s.o.Log

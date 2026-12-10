@@ -303,8 +303,8 @@ func TestMessagesChannels(t *testing.T) {
 
 	// Posting: kit is mentioned but can't read the channel, so kit isn't
 	// told; ada is.
-	first := e.mustPost(mo, id, "Hello [Ada]("+e.userURI(ada)+") and [Kit]("+e.userURI(kit)+"), see issue://ROOK-1 or https://example.com.", nil)
-	if m := first["mentions"].([]any); len(m) != 3 || m[2] != "issue://ROOK-1" || first["seq"] != uint64(1) {
+	first := e.mustPost(mo, id, "Hello [Ada]("+e.userURI(ada)+") and [Kit]("+e.userURI(kit)+"), see note://ROOK-1 or https://example.com.", nil)
+	if m := first["mentions"].([]any); len(m) != 3 || m[2] != "note://ROOK-1" || first["seq"] != uint64(1) {
 		t.Fatalf("the first message: %v", first)
 	}
 	if got := e.told(ada); !slices.Equal(got, []string{messages.TellMention}) {
@@ -312,7 +312,7 @@ func TestMessagesChannels(t *testing.T) {
 	}
 	// What the notification says is plain text: the message's links read as their words.
 	if page, err := e.st.Notify().List(e.ctx, ada, api.NotifyQuery{Limit: 1}); err != nil || len(page.Notifications) != 1 ||
-		page.Notifications[0].Body != "Hello @Ada and @Kit, see issue://ROOK-1 or https://example.com." {
+		page.Notifications[0].Body != "Hello @Ada and @Kit, see note://ROOK-1 or https://example.com." {
 		t.Fatalf("what ada's notification says: %v, %v", page.Notifications, err)
 	}
 	if got := e.told(kit); len(got) != 0 {

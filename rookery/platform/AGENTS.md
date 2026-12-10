@@ -1,6 +1,6 @@
 # Working on the platform
 
-The platform is Rookery's layer of application primitives (collections, entities, jobs, schedules, hooks, connections, blobs, events, settings and sealing) and the first-party apps built on them (documents, issues and messages). Its packages are part of the rookery module, and `rookery serve` publishes its facets on node rookery beside the machine facets. The repository's [AGENTS.md](../../AGENTS.md) has the Sparrow checkout, the lanes and the conventions.
+The platform is Rookery's layer of application primitives: collections, entities, jobs, schedules, hooks, connections, blobs, events, settings, sealing, spaces, documents and messages. Its packages are part of the rookery module, and `rookery serve` publishes its facets on node rookery beside the machine facets. The repository's [AGENTS.md](../../AGENTS.md) has the Sparrow checkout, the lanes and the conventions.
 
 What it does is specified in `spec/rookery/`, in the storage, projects and people sections. Name the spec rules a change implements as `rookery.<section>.<rule>`.
 
@@ -11,8 +11,7 @@ Packages of the rookery module, under `github.com/aiviarium/rookery/rookery/plat
 | Path | What |
 | --- | --- |
 | `api/`, `api/apitest/` | The facilities contract and its conformance helpers |
-| `apps/`, `data/`, `entities/`, `settings/`, `blobs/`, `jobs/`, `events/`, `seal/`, `filter/`, `parts/` | The primitives |
-| `documents/`, `issues/`, `messages/`, `sources/` | The first-party apps |
+| `apps/`, `data/`, `documents/`, `entities/`, `messages/`, `settings/`, `blobs/`, `jobs/`, `events/`, `seal/`, `filter/`, `parts/` | The primitives |
 | `pg/`, `sqlite/` | The Postgres and SQLite backends, the only code that reaches a database |
 | `facets/` | The Sparrow facets that serve it all, bound to their interfaces in `../interfaces/` (`platform.go`) by `../interfaces/conform` |
 | `internal/` | Helpers: ids, names, ranks, signals, and `hubtest` |

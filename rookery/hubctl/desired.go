@@ -96,8 +96,7 @@ func BuiltinGrants(issuerID string) []rk.Grant {
 // PlatformFacets are the platform's facets of node rookery, which every
 // member uses.
 var PlatformFacets = []string{"rookery.apps", "rookery.blobs", "rookery.data", "rookery.directory", "rookery.documents", "rookery.entities",
-	"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.settings", "rookery.sources", "rookery.spaces",
-	"rookery.storage", "rookery.users"}
+	"rookery.events", "rookery.messages", "rookery.notify", "rookery.settings", "rookery.spaces", "rookery.storage", "rookery.users"}
 
 // RoleLevel is the level a caller's groups give everywhere under a facet
 // name, such as host.<hex> or rookery.provisioners: the highest of the

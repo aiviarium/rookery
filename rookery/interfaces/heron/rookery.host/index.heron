@@ -134,14 +134,6 @@ network: service {
   ports(): call(List(ForwardPort))
 }
 
-/// Language servers for the code editor, run as the agent account next to the files.
-lsp: service {
-  /// The servers the host offers: the built-in gopls, typescript-language-server and rust-analyzer, and those declared in /etc/rookery/lsp.d/*.json, with whether each is installed.
-  servers(): call(List(LspServer))
-  /// Starts a server in a workspace as the agent account and relays its stdin and stdout, which carry LSP frames unchanged, as byte streams. The server ends when the call does.
-  connect(request: LspConnect): call(Bytes)
-}
-
 /// Compose projects and volumes on the host's Docker engine, for rookery.services. Needs docker/engine applied.
 docker: service {
   /// Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output.
@@ -501,8 +493,6 @@ Session: type {
   lasting?: Bool
   /// Labels of a terminal, key=value, for people and programs.
   labels?: Map(String, String)
-  /// What the program in the terminal reports about its work. Absent when it reports nothing.
-  agent?: TerminalAgent
   /// The template a terminal was started from.
   template?: String
   /// Whether a terminal replaces a lost program with a shell.
@@ -1131,32 +1121,6 @@ LocalAccount: type {
   roots: List(FileRoot)
 }
 
-/// A language server rookeryd can run for the editor.
-LspServer: type {
-  /// Its name, such as gopls.
-  name: String
-  /// The language ids it serves: go, typescript, rust...
-  languages: List(String)
-  /// The file extensions it serves, with the dot, to pick a server for a file.
-  extensions: List(String)
-  /// File names that mark a project's root, such as go.mod: the workspace is the nearest folder above a file that has one.
-  root_markers: List(String)
-  /// builtin, or config for one a file in /etc/rookery/lsp.d declares.
-  source: String
-  /// Whether its program is on the agent's PATH.
-  available: Bool
-}
-
-/// A language server to run, and the stream to it.
-LspConnect: type {
-  /// A server's name from Lsp.servers.
-  server: String
-  /// The project's folder: an absolute path, where the server runs.
-  workspace: String
-  /// What the client sends the server, as LSP frames (Content-Length headers), until it ends the call.
-  data: sparrow.ByteStream
-}
-
 /// A file of a project, written beside its compose.yaml.
 ComposeFile: type {
   /// Where, relative to the project's folder, such as files/0-nginx.conf. No .. and no absolute paths.
@@ -1341,26 +1305,6 @@ VolumeQuery: type {
   sizes: Bool
 }
 
-/// What the program in a terminal reports about its work, through the Program Status Protocol (OSC 7501) in its output or its terminal's status socket.
-TerminalAgent: type {
-  /// idle, working, blocked, done or error, as the program reports it. Readers treat other words as idle.
-  state: String
-  /// What it says about it.
-  message?: String
-  /// What it works on: its own title, else the terminal's.
-  title?: String
-  /// The program, by the id it reports.
-  app?: String
-  /// When blocked: permission, question or auth.
-  blocked_on?: String
-  /// From 0 to 100, when it says.
-  progress?: u64
-  /// When the state last changed.
-  since?: Timestamp
-  /// Where it came from: report, through the terminal's status socket, or terminal, from the program's OSC 7501 sequences in its output.
-  source?: String
-}
-
 /// A change to the sessions.
 SessionEvent: type {
   /// What it tells.
@@ -1369,7 +1313,7 @@ SessionEvent: type {
   sessions: List(Session)
   /// The session that is gone.
   removed?: SessionId
-  /// What changed, such as created, status, title, labels, size, finished or keep.
+  /// What changed, such as created, title, labels, size, finished or keep.
   change?: String
 }
 
@@ -1467,8 +1411,6 @@ TerminalSend: type {
   session: SessionId
   /// The text. It is never recorded.
   text: String
-  /// Type although the terminal's program reports it waits on a person (blocked). Without it, send refuses then.
-  force: Bool
   /// idle or working: type only when the program is exactly this.
   only_if?: String
   /// Then wait for the turn it started.
@@ -1501,13 +1443,13 @@ TerminalInterrupt: type {
   session: SessionId
   /// How long to watch for an effect, 10 seconds by default.
   timeout_ms?: u64
-  /// esc or ctrl+c. Absent: esc when the terminal's program reports its status, else ctrl+c.
+  /// esc or ctrl+c. Absent: ctrl+c.
   key?: String
 }
 
 /// What pressing the stop key did.
 TerminalInterrupted: type {
-  /// stopped, exited, still_working or unknown.
+  /// stopped, exited or unknown.
   outcome: String
   /// The key pressed.
   key: String
@@ -1729,7 +1671,7 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.23.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -1930,15 +1872,6 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = ca
       annotation("sparrow.level", "use")
     }
   }
-  service(lsp, id = 13, name = "Lsp") {
-    servers = method<idempotent>(100) {
-      annotation("sparrow.level", "use")
-    }
-    connect = method<unwrap, byte_stream>(101) {
-      annotation("rookery.errors", ["invalid_argument", "not_found", "resource_exhausted", "unavailable"])
-      annotation("sparrow.level", "use")
-    }
-  }
   service(docker, id = 40, name = "Docker") {
     deploy = method<unwrap>(400) {
       annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
@@ -2097,7 +2030,10 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = ca
   SessionId = alias(143)
   SessionKind = enum(144, sigils = [131, 132])
   SessionState = enum(145, sigils = [133, 134])
-  Session = struct(146)
+  Session = struct(146) {
+    /// Removed: what the program in the terminal reported about its work.
+    removed(agent?: Bytes, after = labels)
+  }
   OpenSession = struct(147)
   OpenSessionAs = struct(148)
   AttachRequest = struct(149)
@@ -2149,8 +2085,6 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = ca
   WriteAs = struct(209)
   RemoveAs = struct(210)
   LocalAccount = struct(211)
-  LspServer = struct(212)
-  LspConnect = struct(213)
   ComposeFile = struct(400)
   ComposeDeploy = struct(401)
   ComposeVerb = enum(402, sigils = [400, 401, 402, 403])
@@ -2164,7 +2098,6 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = ca
   DockerVolume = struct(410)
   VolumeCreate = struct(411)
   VolumeQuery = struct(412)
-  TerminalAgent = struct(413)
   SessionEvent = struct(414)
   TerminalsStatus = struct(415) {
     /// Removed: the least version of the earlier terminal core.
@@ -2177,7 +2110,10 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = ca
   TerminalRun = struct(418)
   TerminalWaited = struct(419)
   TerminalTurn = struct(420)
-  TerminalSend = struct(421)
+  TerminalSend = struct(421) {
+    /// Removed: sending although the program reported it waited on a person.
+    removed(force?: Bool, after = text)
+  }
   TerminalKeys = struct(422)
   TerminalWait = struct(423)
   TerminalInterrupt = struct(424)
@@ -2223,4 +2159,4 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = ca
 /// The host itself: its terminals and processes, files, units, logs, network, Docker engine and desktop.
 @display("Host")
 @icon("terminal")
-rookery_host: sparrow.facet("rookery.host", version = "1.22.0", case = camel, implements = rookery_host_v1) {}
+rookery_host: sparrow.facet("rookery.host", version = "1.23.0", case = camel, implements = rookery_host_v1) {}

@@ -13,7 +13,6 @@ rookery: package(version = "0.2.0-draft", sealed = true) {
     "./identity/",
     "./hosts/",
     "./terminals/",
-    "./repositories/",
     "./applying/",
     "./plugins/",
     "./machines/",
@@ -36,9 +35,8 @@ rookery: package(version = "0.2.0-draft", sealed = true) {
 
   hosts: feature(hosts.any_machine) {}
 
-  terminals: feature(terminals.terminals_that_last, terminals.programs_report_status) {}
+  terminals: feature(terminals.terminals_that_last) {}
 
-  repositories: feature(repositories.repositories_in_place) {}
   applying: feature(applying.declared_hosts) {}
 
   plugins: feature(plugins.safe_extension, actors.plugin_author) {}
@@ -85,10 +83,10 @@ rookery: package(version = "0.2.0-draft", sealed = true) {
   }}
 
   @display("Primitives, not features")
-  primitives_not_features: goal(measure = "Every app on Rookery, its own records and its first-party apps included, keeps its data through the primitives, with no table, query or migration of its own.") {{
+  primitives_not_features: goal(measure = "Every app on Rookery, its own records included, keeps its data through the primitives, with no table, query or migration of its own.") {{
     Rookery offers primitives that apps are built from: collections, entities, jobs, blobs,
-    events, settings and sealing. An app's own concepts, such as a host, a document, an issue
-    or a message, are rows, entities and jobs, never a special case in the store.
+    events, settings, sealing, spaces, documents and messages. An app's own concepts, such as
+    a host or a machine, are rows, entities and jobs, never a special case in the store.
   }}
 
   no_shell: nongoal {{
@@ -121,8 +119,8 @@ rookery: package(version = "0.2.0-draft", sealed = true) {
   | Rookery provisions and manages development machines for people and coding agents, and is
   | the platform their work runs on. It is a node of a [Sparrow hub](#sparrow.hub) that it
   | deploys and administers, the controller every machine links to over that hub's edge, the
-  | primitives its apps and plugins keep their data through, on Postgres or SQLite, and the
-  | first-party apps built on them: documents, issues, messages and sources.
+  | primitives its apps and plugins keep their data through, on Postgres or SQLite: collections,
+  | entities, jobs, blobs, events, settings, sealing, spaces, documents and messages.
   |
   | Version 0.2.0-draft of the Rookery spec: what Rookery does as seen from its boundary, by
   | its operators, its people, its hosts and the clients that call it. It doesn't say how
