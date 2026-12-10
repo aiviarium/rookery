@@ -1,7 +1,7 @@
 // rookery.provisioner 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/types@2", "std/sparrow@2")
+import("std/sparrow@3")
 include("../lib.heron")
 
 /// Makes and looks after machines on the node's engine.

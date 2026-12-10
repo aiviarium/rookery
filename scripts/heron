@@ -11,7 +11,8 @@ bin="$root/.cache/bin"
 mkdir -p "$bin"
 tmp="$(mktemp "$bin/.heron.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
-(cd "$sparrow/heron" && GOWORK=off go build -o "$tmp" ./cmd/heron)
+# Built in Sparrow's own workspace, which holds the sums of its modules.
+(cd "$sparrow/heron" && env -u GOWORK go build -o "$tmp" ./cmd/heron)
 # A rename, so a heron another check is running keeps its file.
 mv -f "$tmp" "$bin/heron"
 trap - EXIT

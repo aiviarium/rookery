@@ -1,6 +1,6 @@
 import(
   "std/schema@1",
-  "std/site@1",
+  "std/site@2",
   "../../spec/rookery/",
 )
 

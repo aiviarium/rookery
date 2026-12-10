@@ -135,8 +135,12 @@ func HubGrants(issuerID string) []admin.Grant {
 	return out
 }
 
-// HubDocument is have, the hub's document, with Rookery's part: its slice
-// and HubGrants, the grants of an issuer other than issuerID that Rookery
+// Hosted are the protocols the hub hosts besides Sparrow, all of them
+// (rookery.clients.bridges.hosted_protocols).
+var Hosted = []admin.Protocol{admin.HTTP, admin.JSONRPC, admin.GRPC, admin.GRPCWeb, admin.Connect}
+
+// HubDocument is have, the hub's document, with Rookery's part: its slice,
+// every hosted protocol and HubGrants, the grants of an issuer other than issuerID that Rookery
 // put there before gone, and without the nodes and grants in the slice's
 // scope, which the whole document Rookery committed before held. It is
 // nil when have needs no change.
@@ -146,6 +150,10 @@ func HubDocument(have *admin.Config, issuerID string) *admin.Config {
 		want.Slices = map[string]*admin.Slice{}
 	}
 	want.Slices[SliceID] = &admin.Slice{Scope: slices.Clone(Scope)}
+	if want.Host == nil {
+		want.Host = &admin.Hosting{}
+	}
+	want.Host.Protocols = slices.Clone(Hosted)
 	for id := range want.Nodes {
 		if names.InScope(Scope, id) {
 			delete(want.Nodes, id)

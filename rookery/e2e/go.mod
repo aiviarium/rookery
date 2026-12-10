@@ -12,7 +12,6 @@ require (
 )
 
 require (
-	github.com/aiviarium/sparrow/heron v0.0.0 // indirect
 	github.com/aiviarium/sparrow/signin v0.0.0 // indirect
 	github.com/aiviarium/sparrow/upgrade v0.0.0 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect

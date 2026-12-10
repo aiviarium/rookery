@@ -41,7 +41,6 @@ type SparrowHub struct {
 	ClassicalKeys string             `json:"classicalKeys,omitempty"`
 	Enroll        bool               `json:"enroll,omitempty"`
 	Anonymous     bool               `json:"anonymous,omitempty"`
-	Gateway       SparrowGateway     `json:"gateway"`
 }
 
 type SparrowListen struct {
@@ -77,10 +76,6 @@ type SparrowIssuer struct {
 	IntrospectionClientID         string   `json:"introspectionClientId,omitempty"`
 	IntrospectionClientSecretFile string   `json:"introspectionClientSecretFile,omitempty"`
 	CAFile                        string   `json:"caFile,omitempty"`
-}
-
-type SparrowGateway struct {
-	Disabled bool `json:"disabled"`
 }
 
 // Sparrow is the sparrow hub's config for this Hub section, the hub's
@@ -166,7 +161,6 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 		s.Issuers = []SparrowIssuer{{ID: id, Issuer: o.Issuer, ClientID: o.ClientID, Audience: o.Audience, Scopes: o.Scopes,
 			IntrospectionURL: o.IntrospectionURL, IntrospectionClientID: o.IntrospectionClientID,
 			IntrospectionClientSecretFile: o.IntrospectionClientSecretFile, CAFile: o.CAFile}}
-		s.Gateway.Disabled = c.Gateway != nil && !*c.Gateway
 	}
 	return s, nil
 }

@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"maps"
 
-	"github.com/aiviarium/sparrow/heron/library"
+	"github.com/aiviarium/sparrow/go/lang"
 
 	"github.com/aiviarium/rookery/rookery/rk"
 )
@@ -20,7 +20,7 @@ func Migrate(ctx context.Context, fsys fs.FS, feature, from string, config map[s
 	if err != nil {
 		return nil, err
 	}
-	var tree *library.Tree
+	var tree *lang.Tree
 	out := maps.Clone(config)
 	if out == nil {
 		out = map[string]any{}
@@ -80,7 +80,7 @@ func (s MigrationStep) applies(from string) bool {
 // runScripted calls a scripted step's task, without any grant, the
 // environment or the clock, for at most EvaluationTimeout. The map it
 // returns is the feature's config, without the keys it answers with null.
-func runScripted(ctx context.Context, t *library.Tree, s MigrationStep, from string, config map[string]any) (map[string]any, error) {
+func runScripted(ctx context.Context, t *lang.Tree, s MigrationStep, from string, config map[string]any) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, EvaluationTimeout)
 	defer cancel()
 	r, err := t.Call(ctx, s.Task, map[string]any{"feature": s.Feature, "from": from, "config": config})
@@ -89,7 +89,7 @@ func runScripted(ctx context.Context, t *library.Tree, s MigrationStep, from str
 		switch {
 		case errors.Is(err, context.DeadlineExceeded):
 			why = fmt.Sprintf("it ran out of time after %s", EvaluationTimeout)
-		case errors.Is(err, library.ErrSteps):
+		case errors.Is(err, lang.ErrSteps):
 			why = "it took more steps than its budget"
 		}
 		return nil, fmt.Errorf("the migration task %s of %s: %s: %w", s.Task, s.Feature, why, rk.ErrInvalid)

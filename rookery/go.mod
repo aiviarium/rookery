@@ -4,7 +4,6 @@ go 1.27.3
 
 require (
 	github.com/aiviarium/sparrow/go v0.0.0
-	github.com/aiviarium/sparrow/heron v0.0.0
 	github.com/aiviarium/sparrow/signin v0.0.0
 	github.com/aiviarium/sparrow/upgrade v0.0.0
 	github.com/charmbracelet/ultraviolet v0.0.0-20260811164956-006e29f97886

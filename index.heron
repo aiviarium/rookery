@@ -3,7 +3,8 @@
 // commit). Nothing here amends the spec.
 import(
   "std/impl@1",
-  "std/agents@1",
+  "std/agents@2",
+  "std/spec@3",
   "./spec/rookery/",
 )
 
@@ -58,7 +59,4 @@ install_rookery: skill(
     8. A blank machine: `rookery host invite NAME --type workstation --expires 4h` on a signed-in machine, then its line on the new machine as root (`--cloud-init` prints an autoinstall instead).
     9. Check before reporting: `rookery server status` and `rookery server doctor` on the server, `rookery host list` from the user's machine.
   }}
-
-  server_status: verify(run = "rookery server status") {{ what runs on the server, and what is unhealthy }}
-  doctor: verify(run = "rookery server doctor") {{ each problem with the command that fixes it }}
 }

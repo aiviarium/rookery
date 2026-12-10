@@ -2,9 +2,9 @@
 // the version of Rookery's plugin API. A plugin.heron imports them as
 // git+https://github.com/aiviarium/rookery//rookery/plugin@v2, and the
 // server reads that import from the copy its release carries.
-import("std/schema@1", "std/types@2")
+import("std/schema@1", "std/types@3")
 
-rookery_plugin: package(version = "2.0.0") {
+rookery_plugin: package(version = "2.1.0") {
   /// A type of host a feature may be listed on.
   HostType: enum {
     /// rookeryd and box alone.

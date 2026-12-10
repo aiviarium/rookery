@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/lang"
 	"github.com/aiviarium/sparrow/go/status"
-	"github.com/aiviarium/sparrow/heron/library"
 
 	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -150,17 +150,17 @@ func Evaluate(ctx context.Context, fsys fs.FS) (*Evaluation, error) {
 	if err != nil {
 		return nil, err
 	}
-	var errs []library.Diagnostic
+	var errs []lang.Diagnostic
 	var warnings []string
 	for _, d := range t.Diagnostics {
 		switch d.Severity {
-		case library.Error:
+		case lang.Error:
 			errs = append(errs, d)
-		case library.Warning:
+		case lang.Warning:
 			warnings = append(warnings, fmt.Sprintf("%s:%d: %s", d.File, d.Line, d.Message))
 		}
 	}
-	var roots []*library.Node
+	var roots []*lang.Node
 	for _, n := range t.Nodes {
 		if isKind(n, "plugin") {
 			roots = append(roots, n)
@@ -237,8 +237,8 @@ func Evaluate(ctx context.Context, fsys fs.FS) (*Evaluation, error) {
 }
 
 // check reads the definition with the plugin kinds and nothing else.
-func check(ctx context.Context, fsys fs.FS) (*library.Tree, error) {
-	t, err := library.Check(ctx, library.Options{
+func check(ctx context.Context, fsys fs.FS) (*lang.Tree, error) {
+	t, err := lang.Check(ctx, lang.Options{
 		Files: fsys, Entry: DefinitionFile,
 		Packages: map[string]fs.FS{plugin.Import: plugin.FS()},
 		Std:      plugin.Std,
@@ -264,7 +264,7 @@ type invalidError struct{ error }
 
 func (e invalidError) Unwrap() []error { return []error{e.error, rk.ErrInvalid} }
 
-func definitionErrors(errs []library.Diagnostic) error {
+func definitionErrors(errs []lang.Diagnostic) error {
 	lines := []string{fmt.Sprintf("%s doesn't check:", DefinitionFile)}
 	for i, d := range errs {
 		if i == maxErrors {
@@ -277,21 +277,21 @@ func definitionErrors(errs []library.Diagnostic) error {
 }
 
 // isKind reports whether a node is of the plugin kind named kind.
-func isKind(n *library.Node, kind string) bool {
+func isKind(n *lang.Node, kind string) bool {
 	return n.Kind == kind && n.KindPackage == plugin.Name
 }
 
-func stringArg(n *library.Node, name string) string {
+func stringArg(n *lang.Node, name string) string {
 	s, _ := n.Args[name].(string)
 	return s
 }
 
-func listArg(n *library.Node, name string) []any {
+func listArg(n *lang.Node, name string) []any {
 	l, _ := n.Args[name].([]any)
 	return l
 }
 
-func boolArg(n *library.Node, name string) bool {
+func boolArg(n *lang.Node, name string) bool {
 	b, _ := n.Args[name].(bool)
 	return b
 }
@@ -301,7 +301,7 @@ var permissionValues = map[string]string{
 }
 
 // manifestOf reads a plugin's metadata from its plugin node.
-func manifestOf(n *library.Node) (*Manifest, error) {
+func manifestOf(n *lang.Node) (*Manifest, error) {
 	id := idOf(n.Name)
 	if len(id) > 40 {
 		return nil, invalid("the plugin's id %s is over 40 characters", id)
@@ -343,7 +343,7 @@ func asList(v any) []any {
 var configFlagged = regexp.MustCompile(`^(version|commit|tag|ref)$|_(version|token|key|password)$`)
 
 // featureOf reads a feature node: its metadata, its children and its facet.
-func featureOf(ctx context.Context, t *library.Tree, m *Manifest, n *library.Node) (Feature, []string, error) {
+func featureOf(ctx context.Context, t *lang.Tree, m *Manifest, n *lang.Node) (Feature, []string, error) {
 	f := Feature{ID: idOf(n.Name), Label: stringArg(n, "label"), Description: prose(n.Doc),
 		HostTypes: strs(listArg(n, "host_types")), Recommended: strs(listArg(n, "recommended")),
 		Requires: strs(listArg(n, "requires")), Packages: strs(listArg(n, "packages")), Tasks: stringArg(n, "tasks"),
@@ -426,7 +426,7 @@ func featureOf(ctx context.Context, t *library.Tree, m *Manifest, n *library.Nod
 
 // configFields reads a feature's Config: each member as a field, with its
 // help, default, label, choices and group as annotations.
-func configFields(ctx context.Context, t *library.Tree, feature string, n *library.Node) ([]fieldDesc, []string, error) {
+func configFields(ctx context.Context, t *lang.Tree, feature string, n *lang.Node) ([]fieldDesc, []string, error) {
 	var out []fieldDesc
 	var warnings []string
 	for _, mem := range t.Members(ctx, n) {
@@ -443,7 +443,7 @@ func configFields(ctx context.Context, t *library.Tree, feature string, n *libra
 }
 
 // memberField is a Config member or an action's parameter as a struct field.
-func memberField(ctx context.Context, t *library.Tree, mem library.Member) (fieldDesc, error) {
+func memberField(ctx context.Context, t *lang.Tree, mem lang.Member) (fieldDesc, error) {
 	ann := map[string]any{}
 	if prose(mem.Doc) != "" {
 		ann["rookery.ui.help"] = prose(mem.Doc)
@@ -460,7 +460,7 @@ func memberField(ctx context.Context, t *library.Tree, mem library.Member) (fiel
 			ann["rookery.ui.group"] = a.Args["name"]
 		case "choices":
 			switch v := a.Args["values"].(type) {
-			case library.Ref:
+			case lang.Ref:
 				p := string(v)
 				ann["rookery.ui.choices"] = methodNameOf(p[strings.LastIndexByte(p, '.')+1:])
 			case []any:
@@ -502,7 +502,7 @@ func memberField(ctx context.Context, t *library.Tree, mem library.Member) (fiel
 
 // descOf maps a Heron type to a type of the facet, as Heron maps a record
 // type for Sparrow.
-func descOf(ctx context.Context, t *library.Tree, ty library.Type, depth int) (*desc, error) {
+func descOf(ctx context.Context, t *lang.Tree, ty lang.Type, depth int) (*desc, error) {
 	if depth > 16 {
 		return nil, errors.New("its type nests too deep")
 	}
@@ -548,7 +548,7 @@ func descOf(ctx context.Context, t *library.Tree, ty library.Type, depth int) (*
 	return nil, fmt.Errorf("a value of type %s doesn't fit in Sparrow", typeText(ty))
 }
 
-func typeText(ty library.Type) string {
+func typeText(ty lang.Type) string {
 	if ty.Name == "" {
 		return "of a union or a type parameter"
 	}
@@ -575,7 +575,7 @@ func methodNameOf(name string) string {
 }
 
 // actionOf reads an action node as a method of the feature's facet.
-func actionOf(ctx context.Context, t *library.Tree, feature string, n *library.Node, roles map[string]string) (methodDesc, error) {
+func actionOf(ctx context.Context, t *lang.Tree, feature string, n *lang.Node, roles map[string]string) (methodDesc, error) {
 	name := methodNameOf(n.Name)
 	account := stringArg(n, "account")
 	if account == "" {
@@ -636,9 +636,9 @@ func actionOf(ctx context.Context, t *library.Tree, feature string, n *library.N
 }
 
 // stepOf reads a migration step node.
-func stepOf(t *library.Tree, d *Definition, n *library.Node) (MigrationStep, error) {
+func stepOf(t *lang.Tree, d *Definition, n *lang.Node) (MigrationStep, error) {
 	s := MigrationStep{Kind: n.Kind, Before: stringArg(n, "before")}
-	target, _ := n.Args["target"].(library.Ref)
+	target, _ := n.Args["target"].(lang.Ref)
 	tn := t.Node(string(target))
 	if tn == nil || !isKind(tn, "feature") {
 		return s, fmt.Errorf("the migration step %s names no feature of the plugin", n.Name)
@@ -660,7 +660,7 @@ func stepOf(t *library.Tree, d *Definition, n *library.Node) (MigrationStep, err
 	case "setDefault":
 		s.Key, s.Value = stringArg(n, "key"), n.Args["value"]
 	case "scripted":
-		task, _ := n.Args["task"].(library.Ref)
+		task, _ := n.Args["task"].(lang.Ref)
 		s.Task = string(task)
 		if err := checkScripted(t, s.Task); err != nil {
 			return s, fmt.Errorf("the migration step %s: %v", n.Name, err)
@@ -671,7 +671,7 @@ func stepOf(t *library.Tree, d *Definition, n *library.Node) (MigrationStep, err
 
 // checkScripted checks that a scripted step names a task taking feature,
 // from and config and returning a map.
-func checkScripted(t *library.Tree, path string) error {
+func checkScripted(t *lang.Tree, path string) error {
 	n := t.Node(path)
 	if n == nil || n.Kind != "task" || n.KindPackage != "std/core" {
 		return fmt.Errorf("%s is not a task", path)

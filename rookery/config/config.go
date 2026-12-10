@@ -281,9 +281,6 @@ type Hub struct {
 	// (sparrow.hub.enroll); an administrator adopts them, or they bring an
 	// enrollment token one minted.
 	Enroll bool `json:"enroll,omitempty"`
-	// Gateway serves Sparrow's HTTP gateway (POST /sparrow/call/…) for
-	// callers with a bearer token; default on when sign-in is.
-	Gateway *bool `json:"gateway,omitempty"`
 	// ClassicalKeys is "accept" (the default) or "refuse": whether a
 	// program may sign in with an Ed25519 key, or only with a hybrid
 	// mldsa65-ed25519 one. The hub logs the classical sign-ins that are

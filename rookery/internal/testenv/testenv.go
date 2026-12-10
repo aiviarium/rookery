@@ -120,6 +120,9 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		// as the real hub's hub.enroll lets them.
 		Keys:   true,
 		Enroll: &hub.EnrollOptions{},
+		// The hub document Rookery commits lists the hosted protocols,
+		// which a hub that serves the Web Profile accepts.
+		Web: true,
 	})
 	if err != nil {
 		t.Fatal(err)
