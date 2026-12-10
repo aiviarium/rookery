@@ -31,7 +31,7 @@ func TestAgentFixture(t *testing.T) {
 	}
 	send := func(text string) {
 		t.Helper()
-		h.must(t, "Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "text": text, "wait": false}))
+		h.must(t, "Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "force": false, "text": text, "wait": false}))
 	}
 	shows := func(text string) {
 		t.Helper()

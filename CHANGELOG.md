@@ -17,8 +17,12 @@ the earlier releases: install a new server and enrol the hosts again.
   the language-server relay (`Lsp` of `rookery.host`) and the status a program
   in a terminal reports (`Session.agent`, `ROOKERY_STATUS_SOCKET`) are gone,
   and with them the entities, notifications and workflow setting they kept.
-  `rookery.host` 1.23.0 retires their ids. `Terminals.send` has no `force`, and
-  `Terminals.interrupt` presses ctrl+c unless told otherwise. A server's
+  `rookery.host` 1.24.0 retires their ids and stays a compatible successor of
+  1.22.0: `Session.agent` and `TerminalSend.force` stay in their slots, never set
+  and ignored, until the next major version, and `Terminals.interrupt` presses
+  ctrl+c unless told otherwise. `rookery.users` 1.2.0 likewise keeps `User.groups`,
+  always empty. 1.23.0 and 1.1.0 dropped them, which a hub that knew the earlier
+  versions refused as incompatible, quarantining the facets. A server's
   database drops their tables in migration 0007 (Postgres) and 0008 (SQLite).
   The forge plugins stay: they install a command line.
 - Groups are a primitive of their own, in the new facet `rookery.groups` (`list`, `get`, `members`, `of`, `create`, `delete`, `add_member`, `remove_member`). A member is a person, a guest from a peer hub, another group or a group the identity provider holds, and groups nest up to 16 levels, so a grant to a group reaches everyone in the groups inside it. Every access check, for a space, a row, an entity or a facet, counts the call's whole principal set: the groups the hub forwards for the caller and the groups of Rookery's that hold them or the caller, so a grant to a Rookery group reaches the people of a provider's group nested in it. `rookery.users` 1.1.0 lost its `Groups` service and the `groups` field of `User`; ask `rookery.groups` `of`. The team kind of space is gone: a team is a group, granted on the spaces it shares. Spaces that have the kind keep it. Migration 0008 (Postgres) and 0009 (SQLite) keep every membership.

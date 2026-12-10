@@ -47,9 +47,9 @@ var (
 	Notify = define("rookery.notify", "1.0.0", "rookery.notify on node rookery",
 		"Notifications in a person's inbox, answers, preferences, and a stream of new ones.")
 	// Users is people.
-	Users = define("rookery.users", "1.1.0", "rookery.users on node rookery",
+	Users = define("rookery.users", "1.2.0", "rookery.users on node rookery",
 		"The people who sign in.").
-		retire(schema.SpaceType, 128, 128).retire(schema.SpaceType, 135, 137).retire(schema.SpaceService, 1, 1).retire(schema.SpaceMethod, 10, 15)
+		retire(schema.SpaceType, 135, 137).retire(schema.SpaceService, 1, 1).retire(schema.SpaceMethod, 10, 15)
 	// Groups is groups, the sets of members that grants name.
 	Groups = define("rookery.groups", "1.0.0", "rookery.groups on node rookery",
 		"The groups grants can name, each a set of people, guests, other groups and groups the identity provider holds: made, deleted and changed by administrators, nested up to 16 levels, and read as who is in a group and which groups hold a principal.")

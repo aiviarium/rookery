@@ -47,7 +47,7 @@ func buildUsers(d Deps) (*node.Facet, error) {
 
 func (f *usersFacet) userOut(u api.User) value.Struct {
 	return f.mustStruct("User", map[string]any{"id": value.UUID(u.ID), "principal": u.Principal, "name": u.Name,
-		"email": opt(u.Email), "disabled": u.Disabled, "createdAt": u.CreatedAt,
+		"email": opt(u.Email), "disabled": u.Disabled, "groups": []any{}, "createdAt": u.CreatedAt,
 		"lastSeenAt": optTime(u.LastSeenAt), "login": opt(u.Login), "handle": opt(u.Handle), "pronouns": opt(u.Pronouns), "avatar": avatarOut(u.Avatar)})
 }
 
@@ -58,7 +58,7 @@ func (f *usersFacet) userOutFor(c caller, u api.User) value.Struct {
 		return f.userOut(u)
 	}
 	return f.mustStruct("User", map[string]any{"id": value.UUID(u.ID), "principal": u.Principal, "name": u.Name,
-		"disabled": u.Disabled, "createdAt": u.CreatedAt,
+		"disabled": u.Disabled, "groups": []any{}, "createdAt": u.CreatedAt,
 		"handle": opt(u.Handle), "pronouns": opt(u.Pronouns), "avatar": avatarOut(u.Avatar)})
 }
 
@@ -210,7 +210,7 @@ func GuestID(principal string) [16]byte {
 func (f *usersFacet) guestOut(principal string) value.Struct {
 	hub, sub, _ := api.GuestOf(principal)
 	return f.mustStruct("User", map[string]any{"id": value.UUID(GuestID(principal)), "principal": principal, "name": sub,
-		"disabled": false, "createdAt": time.Time{}, "hub": hub})
+		"disabled": false, "groups": []any{}, "createdAt": time.Time{}, "hub": hub})
 }
 
 // members are who belongs to some spaces: the principals granted on them

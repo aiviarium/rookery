@@ -1,4 +1,4 @@
-// rookery.users 1.1.0, generated from its document by heron's
+// rookery.users 1.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -22,6 +22,9 @@ users: service {
   ensure(request: EnsureUser): call(User)
 }
 
+/// What a group's id was, before groups were named by principal. Only User's groups, always empty, still uses it.
+GroupId = Uuid
+
 /// A person.
 User: type {
   /// Their id.
@@ -36,6 +39,8 @@ User: type {
   avatar?: BlobId
   /// Whether they may sign in.
   disabled: Bool
+  /// Always empty: a person's groups are rookery.groups' of. It stays so that rookery.users 1 remains compatible; the next major version drops it.
+  groups: List(GroupId)
   /// When they first signed in, or were invited.
   created_at: Timestamp
   /// When they last made a call.
@@ -118,7 +123,7 @@ EnsureUser: type {
   email?: String
 }
 
-rookery_users_v1: sparrow.interface("rookery.users", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_users_v1: sparrow.interface("rookery.users", version = "1.2.0", case = camel, doc_key = "doc") {
   service(users, id = 0, name = "Users") {
     me = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -151,10 +156,8 @@ rookery_users_v1: sparrow.interface("rookery.users", version = "1.1.0", case = c
   UserId = alias(70)
   SpaceId = alias(71)
   BlobId = alias(75)
-  User = struct(129) {
-    /// Removed: the groups of a person are rookery.groups' of.
-    removed(groups?: Bytes, after = disabled)
-  }
+  GroupId = alias(128)
+  User = struct(129)
   Me = struct(130)
   UserQuery = struct(131)
   UserPage = struct(132)
@@ -169,4 +172,4 @@ rookery_users_v1: sparrow.interface("rookery.users", version = "1.1.0", case = c
 /// The people who sign in.
 @display("People")
 @icon("user")
-rookery_users: sparrow.facet("rookery.users", version = "1.1.0", case = camel, implements = rookery_users_v1) {}
+rookery_users: sparrow.facet("rookery.users", version = "1.2.0", case = camel, implements = rookery_users_v1) {}

@@ -4,9 +4,9 @@
 
 The people who sign in.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.users on node rookery
-- Hash: `019a287939ab3b1cdbbc20156c4a356940638fe002ca2cb995c1e8d243607bbb1e`
+- Hash: `017aba0cab7aebb8b7e1f0cb4dc0ec819323df32f571197f1f5182183ce88c0726`
 - Vectors: `rookery/interfaces/vectors/rookery.users@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -57,6 +57,12 @@ alias 75. A blob's id, a UUIDv7.
 
 Encoded as uuid.
 
+### GroupId {#rookery_users_v1_groupid}
+
+alias 128. What a group's id was, before groups were named by principal. Only User's groups, always empty, still uses it.
+
+Encoded as uuid.
+
 ### User {#rookery_users_v1_user}
 
 struct 129. A person.
@@ -69,7 +75,7 @@ struct 129. A person.
 | 3 | `email` | string, optional | Their email address. |
 | 4 | `avatar` | [BlobId](#rookery_users_v1_blobid), optional | Their picture. |
 | 5 | `disabled` | bool | Whether they may sign in. |
-| 6 | `groups` | bytes | Removed. |
+| 6 | `groups` | list&lt;[GroupId](#rookery_users_v1_groupid)> | Always empty: a person's groups are rookery.groups' of. It stays so that rookery.users 1 remains compatible; the next major version drops it. |
 | 7 | `createdAt` | timestamp | When they first signed in, or were invited. |
 | 8 | `lastSeenAt` | timestamp, optional | When they last made a call. |
 | 9 | `login` | string, optional | How they sign in at the identity provider, such as ada@example.com. |

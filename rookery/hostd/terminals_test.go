@@ -243,7 +243,7 @@ func TestTerminals(t *testing.T) {
 		}
 		waited <- h.fields(t, "TerminalWaited", out)
 	}()
-	h.must(t, "Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "text": "echo waited-$((0))k | tr 0 o", "wait": false}))
+	h.must(t, "Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "force": false, "text": "echo waited-$((0))k | tr 0 o", "wait": false}))
 	if w := <-waited; w == nil || w["reason"] != "output" || w["ended"] != true {
 		t.Fatalf("wait: %v", w)
 	}
@@ -443,7 +443,7 @@ done
 	})
 	// The turn a template's instructions started ends once the program is quiet.
 	h.must(t, "Terminals.wait", h.t.MustStruct("TerminalWait", map[string]any{"session": id, "timeoutMs": uint64(30000)}))
-	turn := h.fields(t, "TerminalTurn", h.must(t, "Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "text": "fix it",
+	turn := h.fields(t, "TerminalTurn", h.must(t, "Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "force": false, "text": "fix it",
 		"wait": true, "onlyIf": "idle", "timeoutMs": uint64(30000)})))
 	w := h.fields(t, "TerminalWaited", turn["waited"])
 	if turn["started"] != true || w["reason"] != "status" || w["status"] != "idle" || w["turn"].(uint64) <= turn["turn"].(uint64) {
@@ -452,7 +452,7 @@ done
 	if !strings.Contains(h.screenText(t, h.ada, id), "done: fix it") {
 		t.Fatal("the agent did not answer the message")
 	}
-	if _, err := h.call("Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "text": "x", "wait": false, "onlyIf": "working"})); session.Code(err) != status.FailedPrecondition {
+	if _, err := h.call("Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "force": false, "text": "x", "wait": false, "onlyIf": "working"})); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("sending only to a working agent: %v", err)
 	}
 	in := h.fields(t, "TerminalInterrupted", h.must(t, "Terminals.interrupt", h.t.MustStruct("TerminalInterrupt", map[string]any{"session": id})))

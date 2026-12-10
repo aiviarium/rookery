@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.23.0
+- Version: 1.24.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0181091c060f08ef0a7a1501258e323c1a45d4bb033c63fa1dc473b5e9b7d5733e`
+- Hash: `0140d0380a8a9e7bc04e449ebfc3607f59397c561b318950cc0f367054fd097613`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -557,7 +557,7 @@ struct 146. A terminal or a process on the host.
 | 14 | `outputBytes` | uint | How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB. |
 | 15 | `lasting` | bool, optional | Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these. |
 | 16 | `labels` | map<string, string>, optional | Labels of a terminal, key=value, for people and programs. |
-| 17 | `agent` | bytes | Removed. |
+| 17 | `agent` | [TerminalAgent](#terminalagent), optional | Never set since the terminal status was removed. It stays, with its type, so that rookery.host 1 remains a compatible successor of the versions that set it; the next major version drops it. |
 | 18 | `template` | string, optional | The template a terminal was started from. |
 | 19 | `keep` | bool, optional | Whether a terminal replaces a lost program with a shell. |
 
@@ -1284,6 +1284,21 @@ struct 412. Which volumes.
 | 0 | `all` | bool | Every volume, not only Rookery's. |
 | 1 | `sizes` | bool | Measure how much each holds, which takes longer. |
 
+### TerminalAgent
+
+struct 413. What a program in a terminal reported about its work, before the terminal status was removed. Nothing sets it now: it is the type of Session's agent, which stays until the next major version.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `state` | string | What the program reported: idle, working, blocked, done or error. |
+| 1 | `message` | string, optional | What it said about it. |
+| 2 | `title` | string, optional | What it worked on. |
+| 3 | `app` | string, optional | The program, by the id it reported. |
+| 4 | `blockedOn` | string, optional | When blocked: permission, question or auth. |
+| 5 | `progress` | uint, optional | From 0 to 100, when it said. |
+| 6 | `since` | timestamp, optional | When the state last changed. |
+| 7 | `source` | string, optional | Where the report came from. |
+
 ### SessionEvent
 
 struct 414. A change to the sessions.
@@ -1379,7 +1394,7 @@ struct 421. Text to paste into a terminal and submit with Enter.
 |---|---|---|---|
 | 0 | `session` | [SessionId](#sessionid) | The terminal. |
 | 1 | `text` | string | The text. It is never recorded. |
-| 2 | `force` | bool | Removed. |
+| 2 | `force` | bool | Ignored since the terminal status was removed: nothing refuses to type now. It stays so that rookery.host 1 remains compatible; the next major version drops it. |
 | 3 | `onlyIf` | string, optional | idle or working: type only when the program is exactly this. |
 | 4 | `wait` | bool | Then wait for the turn it started. |
 | 5 | `timeoutMs` | uint, optional | With wait: at most this long, 180 seconds by default. |

@@ -493,6 +493,8 @@ Session: type {
   lasting?: Bool
   /// Labels of a terminal, key=value, for people and programs.
   labels?: Map(String, String)
+  /// Never set since the terminal status was removed. It stays, with its type, so that rookery.host 1 remains a compatible successor of the versions that set it; the next major version drops it.
+  agent?: TerminalAgent
   /// The template a terminal was started from.
   template?: String
   /// Whether a terminal replaces a lost program with a shell.
@@ -1411,6 +1413,8 @@ TerminalSend: type {
   session: SessionId
   /// The text. It is never recorded.
   text: String
+  /// Ignored since the terminal status was removed: nothing refuses to type now. It stays so that rookery.host 1 remains compatible; the next major version drops it.
+  force: Bool
   /// idle or working: type only when the program is exactly this.
   only_if?: String
   /// Then wait for the turn it started.
@@ -1671,7 +1675,27 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.23.0", case = camel, doc_key = "doc") {
+/// What a program in a terminal reported about its work, before the terminal status was removed. Nothing sets it now: it is the type of Session's agent, which stays until the next major version.
+TerminalAgent: type {
+  /// What the program reported: idle, working, blocked, done or error.
+  state: String
+  /// What it said about it.
+  message?: String
+  /// What it worked on.
+  title?: String
+  /// The program, by the id it reported.
+  app?: String
+  /// When blocked: permission, question or auth.
+  blocked_on?: String
+  /// From 0 to 100, when it said.
+  progress?: u64
+  /// When the state last changed.
+  since?: Timestamp
+  /// Where the report came from.
+  source?: String
+}
+
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.24.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -2030,10 +2054,7 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.23.0", case = ca
   SessionId = alias(143)
   SessionKind = enum(144, sigils = [131, 132])
   SessionState = enum(145, sigils = [133, 134])
-  Session = struct(146) {
-    /// Removed: what the program in the terminal reported about its work.
-    removed(agent?: Bytes, after = labels)
-  }
+  Session = struct(146)
   OpenSession = struct(147)
   OpenSessionAs = struct(148)
   AttachRequest = struct(149)
@@ -2098,6 +2119,7 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.23.0", case = ca
   DockerVolume = struct(410)
   VolumeCreate = struct(411)
   VolumeQuery = struct(412)
+  TerminalAgent = struct(413)
   SessionEvent = struct(414)
   TerminalsStatus = struct(415) {
     /// Removed: the least version of the earlier terminal core.
@@ -2110,10 +2132,7 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.23.0", case = ca
   TerminalRun = struct(418)
   TerminalWaited = struct(419)
   TerminalTurn = struct(420)
-  TerminalSend = struct(421) {
-    /// Removed: sending although the program reported it waited on a person.
-    removed(force?: Bool, after = text)
-  }
+  TerminalSend = struct(421)
   TerminalKeys = struct(422)
   TerminalWait = struct(423)
   TerminalInterrupt = struct(424)
@@ -2159,4 +2178,4 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.23.0", case = ca
 /// The host itself: its terminals and processes, files, units, logs, network, Docker engine and desktop.
 @display("Host")
 @icon("terminal")
-rookery_host: sparrow.facet("rookery.host", version = "1.23.0", case = camel, implements = rookery_host_v1) {}
+rookery_host: sparrow.facet("rookery.host", version = "1.24.0", case = camel, implements = rookery_host_v1) {}
