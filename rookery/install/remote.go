@@ -238,7 +238,7 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 			args = append(args, f.flag, fmt.Sprint(f.v))
 		}
 	}
-	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--sparrow", a.Sparrow},
+	for _, f := range []struct{ flag, v string }{{"--sparrow", a.Sparrow},
 		{"--edge-address", o.Answers.EdgeAddress}, {"--domain", a.Domain}, {"--hub-name", o.Answers.HubName}, {"--identity-name", o.Answers.IdentityName}, {"--nest-name", a.NestName}} {
 		if f.v != "" {
 			args = append(args, f.flag, f.v)

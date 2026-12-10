@@ -104,7 +104,7 @@ type Server struct {
 	// sparrow hub's config.
 	Hub Hub `json:"hub"`
 	// Issuer is the built-in issuer rookery serve runs: it is hub.oidc's
-	// issuer. Nil when people sign in at another OpenID provider.
+	// issuer. Nil where nobody signs in, as on a single machine.
 	Issuer *Issuer `json:"issuer,omitempty"`
 	// HubFront has rookery serve carry the hub's WebSocket endpoint on the
 	// edge's TCP port 443, beside the issuer. Nil serves none.
@@ -219,9 +219,6 @@ type Install struct {
 	IdentityPort int    `json:"identityPort,omitempty"`
 	// PostgresPort is an older install's; it is read and never set.
 	PostgresPort int      `json:"postgresPort,omitempty"`
-	OIDCIssuer   string   `json:"oidcIssuer,omitempty"`
-	OIDCClient   string   `json:"oidcClient,omitempty"`
-	OIDCAudience string   `json:"oidcAudience,omitempty"`
 	Overlay      string   `json:"overlay"`
 	Private      bool     `json:"private,omitempty"`
 	EdgeAddress  string   `json:"edgeAddress,omitempty"`
@@ -346,7 +343,7 @@ type Bootstrap struct {
 	Keys []string `json:"keys,omitempty"`
 }
 
-// OIDC configures sign-in through an OpenID provider.
+// OIDC is the issuer the hub trusts for people: the built-in issuer.
 type OIDC struct {
 	Issuer string `json:"issuer"`
 	// ID is the name the hub gives the issuer: people it signs in are
@@ -354,15 +351,10 @@ type OIDC struct {
 	// the node-ID grammar and is the issuer URL's host by default.
 	ID       string `json:"id,omitempty"`
 	ClientID string `json:"clientId"`
-	// Audience is what access tokens must carry: the client's ID for the
-	// built-in issuer, the project's ID at some other providers.
+	// Audience is what access tokens must carry: the client's ID.
 	Audience string   `json:"audience,omitempty"`
 	Scopes   []string `json:"scopes,omitempty"`
-	// Introspection checks opaque tokens (personal access tokens).
-	IntrospectionURL              string `json:"introspectionUrl,omitempty"`
-	IntrospectionClientID         string `json:"introspectionClientId,omitempty"`
-	IntrospectionClientSecretFile string `json:"introspectionClientSecretFile,omitempty"`
-	// CAFile is the CA that signs the provider's certificate, when it is
+	// CAFile is the CA that signs the issuer's certificate, when it is
 	// not in the system's trust store.
 	CAFile string `json:"caFile,omitempty"`
 }

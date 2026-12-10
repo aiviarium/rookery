@@ -1168,9 +1168,6 @@ rookery server install [root@ADDRESS] [--plan] [--yes] [...]
 | `--no-firewall-confirm VALUE` | leave the firewall to `rookery server firewall confirm` from a new SSH connection; it reverts otherwise |
 | `--no-login` | over SSH: sign in here later |
 | `--no-passwords` | turn passwords off at the built-in issuer, so that only passkeys sign in (--no-passwords=false turns them on again) |
-| `--oidc-audience VALUE` | with --oidc-issuer: the audience the hub expects (default: the client ID) |
-| `--oidc-client VALUE` | with --oidc-issuer: the client ID of Rookery's CLI app there |
-| `--oidc-issuer VALUE` | use this OpenID provider instead of the sign-in rookery serve serves |
 | `--plan` | print what would be done, and change nothing |
 | `--private` | put the edge on a private address (--edge-address), such as a LAN, WireGuard or Tailscale one, and nothing on a public address |
 | `--relay` | pair with a relay (rookery relay install), whose link is read from standard input or asked for without echo: the relay's public address becomes the edge, and nothing is open here but SSH |

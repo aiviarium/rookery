@@ -54,9 +54,6 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&a.HubName, "hub-name", a.HubName, "the hub's name on the edge (default hub.DOMAIN)")
 	fs.BoolVar(&f.relay, "relay", false, "pair with a relay (rookery relay install), whose link is read from standard input or asked for without echo: the relay's public address becomes the edge, and nothing is open here but SSH")
 	fs.StringVar(&a.IdentityName, "identity-name", a.IdentityName, "the sign-in's name on the edge, which may be behind a proxy such as Cloudflare's (default id.DOMAIN)")
-	fs.StringVar(&a.OIDCIssuer, "oidc-issuer", a.OIDCIssuer, "use this OpenID provider instead of the sign-in rookery serve serves")
-	fs.StringVar(&a.OIDCClient, "oidc-client", a.OIDCClient, "with --oidc-issuer: the client ID of Rookery's CLI app there")
-	fs.StringVar(&a.OIDCAudience, "oidc-audience", a.OIDCAudience, "with --oidc-issuer: the audience the hub expects (default: the client ID)")
 	fs.BoolVar(&a.NoPasswords, "no-passwords", a.NoPasswords, "turn passwords off at the built-in issuer, so that only passkeys sign in (--no-passwords=false turns them on again)")
 	fs.StringVar(&a.Sparrow, "sparrow", "", "install the hub's sparrow program from this file (the Sparrow release's sparrow-linux-ARCH) instead of downloading it")
 	fs.BoolVar(&a.NoFirewallConfirm, "no-firewall-confirm", false, "leave the firewall to `rookery server firewall confirm` from a new SSH connection; it reverts otherwise")
@@ -198,9 +195,6 @@ func refuseOutsideDocker(f *installFlags) error {
 	}
 	if f.a.IdentityPort != 0 {
 		bad = append(bad, "--identity-port")
-	}
-	if f.a.OIDCIssuer != "" || f.a.OIDCClient != "" || f.a.OIDCAudience != "" {
-		bad = append(bad, "--oidc-issuer, --oidc-client, --oidc-audience")
 	}
 	if f.a.HubPort == install.DockerEdgePort {
 		bad = append(bad, "--hub-port "+strconv.Itoa(install.DockerEdgePort))

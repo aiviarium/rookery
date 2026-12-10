@@ -30,8 +30,8 @@ the earlier releases: install a new server and enrol the hosts again.
   rookeryd's HTTP API are gone.
 - Rookery runs its own Nebula mesh and is its certificate authority, with an
   offline CA for the infrastructure. No other VPN is needed.
-- People sign in at the issuer `rookery serve` runs, or at another OpenID
-  provider. Local accounts and one-time links are gone; `rookery mesh
+- People sign in at the issuer `rookery serve` runs, and nowhere else: the
+  options of another OpenID provider are gone. Local accounts and one-time links are gone; `rookery mesh
   invite` makes the first credential of a machine.
 - `rookery server install`, here or over SSH as `root@ADDRESS`, replaces the
   `rookery-server` recipe and the server's container. `rookery host add` and

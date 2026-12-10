@@ -252,9 +252,6 @@ func dockerAnswerProblems(a Answers) ProblemsError {
 	if a.IdentityPort != 0 {
 		add("--identity-port is for a Linux host's edge", "leave out --identity-port: a Docker project publishes port 443")
 	}
-	if a.OIDCIssuer != "" || a.OIDCClient != "" || a.OIDCAudience != "" {
-		add("--oidc-issuer, --oidc-client and --oidc-audience are for a Linux host", "leave them out: a Docker project serves its own sign-in")
-	}
 	if a.AdminEmail == "" {
 		add("the admin's email address is not given", "add --admin-email ADDRESS: the first administrator's invite is for it")
 	}

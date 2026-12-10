@@ -81,8 +81,8 @@ type Deps struct {
 	// ReleaseCheckEvery is how often the server reads it (tests).
 	ReleaseCheckEvery time.Duration
 	// Identity manages the accounts of the built-in issuer
-	// (rookery.accounts); nil under another provider, and the facet
-	// answers unavailable.
+	// (rookery.accounts); nil without one, and the facet answers
+	// unavailable.
 	Identity rk.IdentityProvider
 	// PluginSources is the folder uploaded plugin sources live in; "" keeps
 	// none.

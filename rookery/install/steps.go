@@ -83,9 +83,7 @@ func (i *Installer) steps() []step {
 		step{name: "systemd units", plan: HubUnit + " and " + ServeUnit + ", enabled and started", do: i.units},
 		step{name: "hub and serve", plan: "wait until rookery serve is linked to the hub", docker: DockerStageFinish, do: i.waitLinked},
 	)
-	if i.a.Embedded() {
-		s = append(s, step{name: "first administrator", plan: "an invite for " + i.a.AdminEmail + " as the first administrator of the sign-in at " + i.a.Issuer() + ", which rookery serve serves", docker: DockerStageFinish, do: i.firstAdmin})
-	}
+	s = append(s, step{name: "first administrator", plan: "an invite for " + i.a.AdminEmail + " as the first administrator of the sign-in at " + i.a.Issuer() + ", which rookery serve serves", docker: DockerStageFinish, do: i.firstAdmin})
 	if i.nest() {
 		s = append(s, step{name: "nest", plan: i.nestPlan(), do: i.nestStep})
 	}
@@ -138,10 +136,7 @@ func (i *Installer) edgePlan() string {
 // the hub's: the sign-in's, and port 443 for the hub's name where the
 // sign-in does not share it.
 func (i *Installer) edgeTCP() []int {
-	var ports []int
-	if i.a.Embedded() {
-		ports = append(ports, i.a.Network().IdentityPort)
-	}
+	ports := []int{i.a.Network().IdentityPort}
 	if f := i.hubFront(); f != nil && len(f.Listen) > 0 {
 		ports = append(ports, 443)
 	}
@@ -160,7 +155,7 @@ func hubFrontOf(a *Answers) *config.HubFront {
 		return nil
 	}
 	f := &config.HubFront{Name: n.HubName, Target: net.JoinHostPort(n.Bind, strconv.Itoa(n.HubPort))}
-	if !a.Embedded() || n.IdentityPort != 443 {
+	if n.IdentityPort != 443 {
 		f.Listen = []string{net.JoinHostPort(n.Bind, "443")}
 	}
 	return f
@@ -357,7 +352,7 @@ func caNamesOf(a *Answers) (hub []string, identity string) {
 	if n.EdgeTLS == EdgeCA {
 		hub = append(hub, n.HubName)
 	}
-	if a.Embedded() && n.EdgeTLS != EdgeACME {
+	if n.EdgeTLS != EdgeACME {
 		identity = n.IdentityName
 	}
 	return hub, identity
@@ -476,16 +471,11 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		}
 	}
 	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Hub: h, Install: i.saved, ACME: acme, HubFront: i.hubFront()}
-	if i.a.Embedded() {
-		iss := embeddedIssuer(n, i.o.InsideDocker, &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)}, i.a.NoPasswords)
-		if n.EdgeTLS == EdgeACME && acme == nil {
-			return "", errors.New("the edge is certified by Let's Encrypt without an edge")
-		}
-		c.Issuer = iss
-		c.Hub.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: issuer.ClientID, Audience: issuer.ClientID, CAFile: caFile}
-	} else {
-		c.Hub.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
+	if n.EdgeTLS == EdgeACME && acme == nil {
+		return "", errors.New("the edge is certified by Let's Encrypt without an edge")
 	}
+	c.Issuer = embeddedIssuer(n, i.o.InsideDocker, &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)}, i.a.NoPasswords)
+	c.Hub.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: issuer.ClientID, Audience: issuer.ClientID, CAFile: caFile}
 	if cur, err := config.ReadServer(config.ServerFile); err == nil {
 		keepEdits(&c, cur)
 	}

@@ -67,15 +67,12 @@ type SparrowBootstrap struct {
 }
 
 type SparrowIssuer struct {
-	ID                            string   `json:"id"`
-	Issuer                        string   `json:"issuer"`
-	ClientID                      string   `json:"clientId"`
-	Audience                      string   `json:"audience,omitempty"`
-	Scopes                        []string `json:"scopes,omitempty"`
-	IntrospectionURL              string   `json:"introspectionUrl,omitempty"`
-	IntrospectionClientID         string   `json:"introspectionClientId,omitempty"`
-	IntrospectionClientSecretFile string   `json:"introspectionClientSecretFile,omitempty"`
-	CAFile                        string   `json:"caFile,omitempty"`
+	ID       string   `json:"id"`
+	Issuer   string   `json:"issuer"`
+	ClientID string   `json:"clientId"`
+	Audience string   `json:"audience,omitempty"`
+	Scopes   []string `json:"scopes,omitempty"`
+	CAFile   string   `json:"caFile,omitempty"`
 }
 
 // Sparrow is the sparrow hub's config for this Hub section, the hub's
@@ -158,9 +155,7 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.Issuers = []SparrowIssuer{{ID: id, Issuer: o.Issuer, ClientID: o.ClientID, Audience: o.Audience, Scopes: o.Scopes,
-			IntrospectionURL: o.IntrospectionURL, IntrospectionClientID: o.IntrospectionClientID,
-			IntrospectionClientSecretFile: o.IntrospectionClientSecretFile, CAFile: o.CAFile}}
+		s.Issuers = []SparrowIssuer{{ID: id, Issuer: o.Issuer, ClientID: o.ClientID, Audience: o.Audience, Scopes: o.Scopes, CAFile: o.CAFile}}
 	}
 	return s, nil
 }

@@ -31,7 +31,7 @@ const maxPage = 500
 
 type accountsFacet struct {
 	facet.Base
-	// idp is nil under an external issuer, which Rookery does not manage.
+	// idp is nil where no issuer runs, as on a single machine.
 	idp rk.IdentityProvider
 }
 

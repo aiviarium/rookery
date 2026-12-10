@@ -8,7 +8,7 @@ Provisioning and management for development machines, on
 Rookery installs and manages Ubuntu hosts: servers, workstations, laptops and
 the Incus and Docker machines that nests make. Rookery, every host and every
 client are nodes and clients of one Sparrow hub, which the server serves on an
-edge and signs people in to itself or through another OpenID provider. Hosts
+edge and signs people in to itself. Hosts
 are applied from profiles with Ansible, locally on the host, and plugins add
 features. It's one program, `rookery`, written in Go: the CLI, the server's
 units and the host daemon.

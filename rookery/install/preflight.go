@@ -58,7 +58,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 			}
 		}
 	}
-	if i.a.Embedded() && !ours[ServeUnit] {
+	if !ours[ServeUnit] {
 		for _, h := range n.Listen {
 			if present(h) {
 				p = append(p, portFree("tcp", net.JoinHostPort(h, strconv.Itoa(i.a.IdentityPort)), "--identity-port")...)

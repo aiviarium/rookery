@@ -247,60 +247,6 @@ func TestFirstAdministratorSignsIn(t *testing.T) {
 	}
 }
 
-// An account imported from the stack of an earlier release keeps its
-// subject: its link sets its first credential, the hub then sees the same
-// principal as before (the subject under the issuer's ID), with the groups
-// of its role, and the facet manages it by that subject. Importing it again
-// is answered with ErrImported, and a login another account has with
-// rk.ErrExists.
-func TestImportKeepsTheSubject(t *testing.T) {
-	s := newSite(t)
-	const sub = "281474976710656"
-	in := Imported{Subject: sub, Name: "Ada Example", Login: "Ada@Example.test", Email: "ada@example.test", Role: "ops"}
-	link, err := s.iss.Import(s.ctx, in, "user:test")
-	if err != nil || link.URL == "" || !link.Expires.After(time.Now()) {
-		t.Fatalf("import: %+v, %v", link, err)
-	}
-	// Until the person redeems it the account is not active and has no way in.
-	as, _, err := s.iss.Accounts(s.ctx, 10, "")
-	if err != nil || len(as) != 1 || as[0].Subject != sub || as[0].State == rk.AccountActive || as[0].Role != "ops" || as[0].Login != "ada@example.test" {
-		t.Fatalf("the accounts: %+v, %v", as, err)
-	}
-
-	if _, err := s.iss.Import(s.ctx, in, "user:test"); !errors.Is(err, ErrImported) {
-		t.Fatalf("a second import: %v", err)
-	}
-	other := Imported{Subject: "281474976710657", Name: "Other", Login: "ada@example.test", Role: "member"}
-	if _, err := s.iss.Import(s.ctx, other, "user:test"); !errors.Is(err, rk.ErrExists) {
-		t.Fatalf("a login that is taken: %v", err)
-	}
-
-	b := s.browser()
-	if res, body := b.redeem(link.URL, "Ada Example", "correct horse battery"); res.StatusCode != 200 {
-		t.Fatalf("redeeming: %d %s", res.StatusCode, body)
-	}
-	l := s.hubLogin(b)
-	want := names.PersonPrincipal(issuerID, sub)
-	groups := []string{names.IssuerGroup(issuerID, "member"), names.IssuerGroup(issuerID, "ops")}
-	slices.Sort(l.Groups)
-	if l.Principal != want || !slices.Equal(l.Groups, groups) {
-		t.Fatalf("the hub's login: %+v; want %s in %v", l, want, groups)
-	}
-	if got, err := s.iss.Own(want); err != nil || got != sub {
-		t.Fatalf("Own(%s) = %q, %v", want, got, err)
-	}
-	if a, err := s.iss.SetRole(s.ctx, sub, "admin"); err != nil || a.Subject != sub || a.Role != "admin" {
-		t.Fatalf("set role: %+v, %v", a, err)
-	}
-	if a, err := s.iss.SetActive(s.ctx, sub, false); !errors.Is(err, rk.ErrPrecondition) {
-		t.Fatalf("deactivating the only administrator: %+v, %v", a, err)
-	}
-	// An import that came after the first account is no "first administrator".
-	if _, err := s.iss.FirstAdmin(s.ctx); !errors.Is(err, rk.ErrPrecondition) {
-		t.Fatalf("a first administrator beside an active one: %v", err)
-	}
-}
-
 // The operator role is declared: an account in it is one of the ops and
 // member groups, and the facet lists its role.
 func TestOperatorRole(t *testing.T) {

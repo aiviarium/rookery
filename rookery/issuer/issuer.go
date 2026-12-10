@@ -434,34 +434,6 @@ func (i *Issuer) Administrators(ctx context.Context) (bool, error) {
 	}
 }
 
-// Imported is an account of an issuer that served before, such as the
-// Zitadel of an earlier release, which this issuer keeps with its subject.
-type Imported struct {
-	Subject, Name, Login, Email string
-	// Role is admin, ops or member.
-	Role string
-}
-
-// ErrImported says an account has that subject already: it was imported
-// before, or had been made here and removed.
-var ErrImported = errors.New("an account has that subject already")
-
-// Import keeps an account of another issuer, inactive and with no
-// credential, and answers the link that sets its first credential. It
-// answers ErrImported for a subject it has had, so that a second run of an
-// import skips the accounts the first made, and an error wrapping
-// rk.ErrExists for a login that another account has.
-func (i *Issuer) Import(ctx context.Context, in Imported, by string) (rk.Link, error) {
-	inv, err := i.sign.Import(ctx, signin.ImportedAccount{Subject: in.Subject, Name: in.Name, Login: in.Login, Email: in.Email, Role: signin.Role(in.Role), By: by})
-	switch {
-	case errors.Is(err, signin.ErrSubjectTaken):
-		return rk.Link{}, ErrImported
-	case err != nil:
-		return rk.Link{}, wrap(err)
-	}
-	return rk.Link{URL: inv.Link, Expires: inv.Expires}, nil
-}
-
 // FirstAdmin makes the invite for the first administrator while no
 // administrator is active, ending the one made before that nobody
 // redeemed. The link is the caller's to hand to its operator once.

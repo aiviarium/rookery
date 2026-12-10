@@ -60,16 +60,6 @@ func TestPlan(t *testing.T) {
 	}
 }
 
-func TestPlanWithAnotherProvider(t *testing.T) {
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Private: true, EdgeAddress: "10.0.0.5"}, Yes: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "first administrator") || !strings.Contains(out, "https://id.example.com, client cli (another provider)") {
-		t.Fatalf("plan:\n%s", out)
-	}
-}
-
 func stepNames(i *Installer) []string {
 	var n []string
 	for _, s := range i.steps() {
@@ -78,19 +68,16 @@ func stepNames(i *Installer) []string {
 	return n
 }
 
-// No install runs a container: the sign-in is rookery serve's, and
-// another provider leaves it out with its first administrator.
+// No install runs a container: the sign-in is rookery serve's.
 func TestStepsRunNoIdentityContainers(t *testing.T) {
-	with := stepNames(&Installer{a: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.0.0.5"}})
-	without := stepNames(&Installer{a: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com", OIDCClient: "cli", Private: true, EdgeAddress: "10.0.0.5"}})
-	has := func(l []string, n string) bool { return slices.Contains(l, n) }
+	steps := stepNames(&Installer{a: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.0.0.5"}})
 	for _, n := range []string{"docker", "images", "docker network", "postgres", "databases", "login pages", "proxy", "identity"} {
-		if has(with, n) || has(without, n) {
-			t.Errorf("a %q step remains: %v, %v", n, with, without)
+		if slices.Contains(steps, n) {
+			t.Errorf("a %q step remains: %v", n, steps)
 		}
 	}
-	if !has(with, "first administrator") || has(without, "first administrator") {
-		t.Errorf("the first administrator's step is for the built-in issuer only: %v, %v", with, without)
+	if !slices.Contains(steps, "first administrator") {
+		t.Errorf("no step makes the first administrator: %v", steps)
 	}
 }
 
@@ -107,8 +94,8 @@ func TestQuestions(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	// Every problem at once.
-	_, err = plan(t, Options{Answers: Answers{Address: "not-an-ip", AdminEmail: "nope", OIDCIssuer: "https://id.example.com"}, Yes: true})
-	if !errors.As(err, &p) || len(p) != 3 {
+	_, err = plan(t, Options{Answers: Answers{Address: "not-an-ip", AdminEmail: "nope"}, Yes: true})
+	if !errors.As(err, &p) || len(p) != 2 {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -386,11 +373,6 @@ func TestHubFront(t *testing.T) {
 	if i := installer(other); i.hubFront() == nil || strings.Join(i.hubFront().Listen, " ") != "54.37.87.209:443" || !slices.Equal(i.edgeTCP(), []int{8443, 443}) {
 		t.Errorf("with the sign-in at 8443: %+v, ports %v", i.hubFront(), i.edgeTCP())
 	}
-	external := base
-	external.OIDCIssuer, external.OIDCClient = "https://id.example.org", "cli"
-	if i := installer(external); i.hubFront() == nil || strings.Join(i.hubFront().Listen, " ") != "54.37.87.209:443" || !slices.Equal(i.edgeTCP(), []int{443}) {
-		t.Errorf("with another provider: %+v, ports %v", i.hubFront(), i.edgeTCP())
-	}
 	docker := base
 	docker.Docker = true
 	if f := installer(docker).hubFront(); f != nil {
@@ -476,7 +458,7 @@ func TestWaitAdminLink(t *testing.T) {
 
 // Passwords are on unless the operator turns them off with --no-passwords,
 // which server.json keeps for the issuer and the saved answers keep for the
-// next install; another provider decides that for itself.
+// next install.
 func TestNoPasswords(t *testing.T) {
 	n := Answers{Address: "10.0.0.5", Private: true}
 	n.Defaults()
@@ -498,10 +480,6 @@ func TestNoPasswords(t *testing.T) {
 	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true})
 	if err != nil || !strings.Contains(out, "passkeys only") {
 		t.Fatalf("the plan: %v\n%s", err, out)
-	}
-	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true}); err == nil ||
-		!strings.Contains(err.Error(), "--no-passwords") {
-		t.Fatalf("--no-passwords with another provider: %v", err)
 	}
 	if !slices.Contains(dockerSetupArgs(Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", NoPasswords: true}), "--no-passwords") {
 		t.Fatal("a Docker project's setup stages are not told")

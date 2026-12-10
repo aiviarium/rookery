@@ -49,11 +49,6 @@ type Answers struct {
 	HubPort    int
 	// IdentityPort is the sign-in's HTTPS port.
 	IdentityPort int
-	// OIDCIssuer and OIDCClient use an identity provider that exists
-	// already, instead of the sign-in rookery serve serves.
-	OIDCIssuer   string
-	OIDCClient   string
-	OIDCAudience string
 	// Sparrow is the sparrow program of the release this Rookery is built
 	// with (sparrow-linux-ARCH), for machines that cannot download it.
 	Sparrow string
@@ -102,7 +97,6 @@ type Answers struct {
 // Defaults and the question for the admin's email address.
 func Saved(given, resolved Answers) *config.Install {
 	return &config.Install{Address: resolved.Address, AdminEmail: resolved.AdminEmail, HubPort: given.HubPort, IdentityPort: given.IdentityPort,
-		OIDCIssuer: given.OIDCIssuer, OIDCClient: given.OIDCClient, OIDCAudience: given.OIDCAudience,
 		Private: given.Private, EdgeAddress: given.EdgeAddress, Domain: given.Domain, HubName: given.HubName,
 		IdentityName: given.IdentityName, Relay: given.Relay, Nest: given.Nest, NestName: given.NestName, NestFeatures: given.NestFeatures,
 		Docker: given.Docker, NoPasswords: given.NoPasswords}
@@ -115,14 +109,10 @@ func FromSaved(c *config.Install) Answers {
 		return Answers{}
 	}
 	return Answers{Address: c.Address, AdminEmail: c.AdminEmail, HubPort: c.HubPort, IdentityPort: c.IdentityPort,
-		OIDCIssuer: c.OIDCIssuer, OIDCClient: c.OIDCClient, OIDCAudience: c.OIDCAudience, Private: c.Private,
+		Private:     c.Private,
 		EdgeAddress: c.EdgeAddress, Domain: c.Domain, HubName: c.HubName, IdentityName: c.IdentityName, Relay: c.Relay, Nest: c.Nest,
 		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...), Docker: c.Docker, NoPasswords: c.NoPasswords}
 }
-
-// Embedded reports whether people sign in at the issuer rookery serve
-// serves, not at another provider.
-func (a *Answers) Embedded() bool { return a.OIDCIssuer == "" }
 
 // Defaults fills in what has a default.
 func (a *Answers) Defaults() {
@@ -311,13 +301,8 @@ func (n network) Issuer() string {
 	return "https://" + net.JoinHostPort(n.IdentityName, strconv.Itoa(n.IdentityPort))
 }
 
-// Issuer is the identity provider's issuer.
-func (a *Answers) Issuer() string {
-	if !a.Embedded() {
-		return strings.TrimRight(a.OIDCIssuer, "/")
-	}
-	return a.Network().Issuer()
-}
+// Issuer is the issuer URL of the sign-in rookery serve serves.
+func (a *Answers) Issuer() string { return a.Network().Issuer() }
 
 // validName reports whether s is a DNS name of at least two labels.
 func validName(s string) bool {
@@ -524,15 +509,7 @@ func round(d time.Duration) string {
 // ask asks for what has no default, unless --yes.
 func (i *Installer) ask() error {
 	var probs ProblemsError
-	if !i.a.Embedded() {
-		if i.a.OIDCClient == "" {
-			probs = append(probs, Problem{"--oidc-issuer needs --oidc-client", "add --oidc-client ID, the client ID of Rookery's CLI app at the provider"})
-		}
-		if i.a.NoPasswords {
-			probs = append(probs, Problem{"--no-passwords is for the sign-in rookery serve serves", "leave it out with --oidc-issuer: that provider decides how people sign in"})
-		}
-	}
-	if i.a.Embedded() && i.a.AdminEmail == "" {
+	if i.a.AdminEmail == "" {
 		switch {
 		case i.o.Yes || !i.o.Interactive:
 			probs = append(probs, Problem{"the admin's email address is not given", "add --admin-email ADDRESS"})
@@ -638,11 +615,7 @@ func (i *Installer) printPlan(steps []step) {
 	default:
 		fmt.Fprintf(i.out, "  edge             none: the hub and the sign-in are on loopback only\n")
 	}
-	if i.a.Embedded() {
-		fmt.Fprintf(i.out, "  identity         the sign-in rookery serve serves at %s, first admin %s%s\n", i.a.Issuer(), i.a.AdminEmail, map[bool]string{true: ", passkeys only (--no-passwords)"}[i.a.NoPasswords])
-	} else {
-		fmt.Fprintf(i.out, "  identity         %s, client %s (another provider)\n", i.a.Issuer(), i.a.OIDCClient)
-	}
+	fmt.Fprintf(i.out, "  identity         the sign-in rookery serve serves at %s, first admin %s%s\n", i.a.Issuer(), i.a.AdminEmail, map[bool]string{true: ", passkeys only (--no-passwords)"}[i.a.NoPasswords])
 	if i.a.Nest {
 		fmt.Fprintf(i.out, "  nest             this server as the host %s, with %s\n", i.a.nestName(), strings.Join(i.a.nestFeatures(), ", "))
 	}

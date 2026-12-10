@@ -174,8 +174,8 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	o.Hub.EnrolledSecret = enrolledSecret(hubDir)
 	o.RehomeFile = filepath.Join(config.ServeDir(c.DataDir), "rehome")
 	// With the built-in issuer, rookery serve serves the sign-in and
-	// manages its accounts. With another provider, rookery.accounts
-	// answers unavailable.
+	// manages its accounts. Without one, rookery.accounts answers
+	// unavailable.
 	if c.Issuer != nil {
 		if err := wireIssuer(ctx, c, st, log, &o); err != nil {
 			return err
