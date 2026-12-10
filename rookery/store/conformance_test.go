@@ -40,14 +40,25 @@ func is(t testing.TB, err, want error, what string) {
 	}
 }
 
-// signalled reports whether a subscription has a value waiting. A store
-// tells its subscribers before a write returns, so there is nothing to wait for.
+// signalled reports whether a subscription has a value waiting. The store's
+// own changes are told before a write returns, so there is nothing to wait for.
 func signalled(ch <-chan struct{}) bool {
 	select {
 	case <-ch:
 		return true
 	default:
 		return false
+	}
+}
+
+// told waits for a value of a platform subscription, which on Postgres
+// arrives as a notification after the write returned.
+func told(t testing.TB, c context.Context, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-c.Done():
+		t.Fatalf("no change was told: %s", what)
 	}
 }
 
@@ -443,9 +454,7 @@ func TestJobsRun(t *testing.T) {
 		}
 		changed := j.Changed(c, flaky.ID)
 		end := awaitJob(t, c, j, flaky.ID, "the flaky job succeeds on its second attempt", done)
-		if !signalled(changed) {
-			t.Fatal("no change was told")
-		}
+		told(t, c, changed, "the flaky job")
 		if end.State != rk.JobSucceeded || end.Attempt != 2 || end.Result.(map[string]any)["ok"] != true || end.Failure != nil ||
 			end.LogSize != 2 || end.Progress == nil || end.Progress.Note != "half" || end.FinishedAt == nil {
 			t.Fatalf("flaky: %+v", end)
@@ -888,9 +897,7 @@ func TestAudit(t *testing.T) {
 			must(t, err)
 			seqs = append(seqs, s)
 		}
-		if !signalled(changed) {
-			t.Fatal("recording tells no one")
-		}
+		told(t, c, changed, "recording an audit entry")
 		if seqs[1] <= seqs[0] || seqs[2] <= seqs[1] {
 			t.Fatalf("seqs %v", seqs)
 		}
