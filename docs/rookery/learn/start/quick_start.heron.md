@@ -21,15 +21,7 @@ With a domain of your own, add `--domain cloud.example.com` and point `hub.cloud
 Add `--plan` to see the plan without changing anything. Running the install again is safe: each step checks first and changes only what is missing.
 ### 2. Sign in {#sign_in}
 
-The install prints the login name of Zitadel's first admin, the user `admin` with the email address you gave. Its password is on the server:
-
-```bash
-ssh root@203.0.113.10 cat /var/lib/rookery/secrets/zitadel-admin-password
-```
-
-The browser opens Zitadel's sign-in page on the server. On a machine with no browser, or over SSH, sign in with a code instead: `rookery login --device`. With `--private`, the sign-in pages are on the private edge, so your machine must be on that network.
-
-The install's result ends with a `sparrow://connect` link. Open it to add the hub to the Sparrow desktop app.
+The install prints the first admin's invite link. Open it, set a passkey or a password, and the install signs this machine in at the server's sign-in. On a machine with no browser, or over SSH, sign in with a code instead: `rookery login --device`. With `--private`, the sign-in pages are on the private edge, so your machine must be on that network.
 
 Check that it worked:
 

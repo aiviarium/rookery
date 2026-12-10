@@ -8,7 +8,7 @@ People write to each other in conversations. A conversation is one of three kind
 | direct | Between two people, or a person and themselves |
 | group | Between up to 50 people, who can add others |
 
-Clients call the facet `rookery.messages` on node `rookery`. A plugin's client module calls it through the console's session, as the person signed in.
+Clients call the facet `rookery.messages` on node `rookery`, as the person signed in.
 
 Topics in `rookery.topics` are something else: queues that services publish to and subscribe to, not conversations for people.
 

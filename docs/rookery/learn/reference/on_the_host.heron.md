@@ -5,13 +5,12 @@
 | Path | Holds |
 | --- | --- |
 | `/usr/local/bin/rookery` | The program |
-| `/usr/lib/rookery/bun` | Bun, for the extension host |
 | `/etc/rookery/server.json` | Configures `rookery serve` and, in `hub`, the hub. It holds the data directory, the seal key's file, the `hooks` listener, and the hub's listeners, names and OpenID settings. `rookery` on the server derives its client config from it |
 | `/etc/rookery/server.json` | Configures `rookery serve` and, in `hub`, the hub. It holds the data directory, the seal key's file, the mesh, the `hooks` listener, and the hub's listeners, names and OpenID settings. `rookery` on the server derives its client config from it |
 | `/etc/rookery/ca.pem` | Rookery's own CA, which signs the sign-in pages' certificate |
 | `/etc/rookery/firewall.nft` | The firewall's rules |
 | `/var/lib/rookery/secrets/` | Every generated secret, one file each, readable by root or `rookery` |
-| `/var/lib/rookery/hub/` | The hub's data, with its pin and the web modules it serves in `modules/` |
+| `/var/lib/rookery/hub/` | The hub's data, with its pin |
 | `/var/lib/rookery/serve/` | `rookery serve`'s state: blobs, the extension host's state and installed plugins |
 | `/var/lib/rookery/serve/` | `rookery serve`'s state: blobs and installed plugins |
 | `/var/lib/rookery/mesh/` | The blocklist `rookery serve` writes and Nebula reloads |
@@ -23,7 +22,6 @@
 | `rookery-serve.service` | `rookery serve`, as `rookery` |
 | `rookery-firewall.service` | Loads the firewall at boot |
 | `rookery-postgres` | Postgres on `127.0.0.1:5433` |
-| `rookery-zitadel`, `rookery-login`, `rookery-proxy` | Zitadel, its login pages, and the TLS proxy in front at the edge's identity name |
 
 ## On every host {#on_every_host}
 

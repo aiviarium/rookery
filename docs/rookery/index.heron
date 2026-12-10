@@ -40,9 +40,10 @@ site {
   group("Specification") {
     area(rookery.topology, rookery.hub) {
       title = "Nodes and the hub"
-      description = "The nodes and facets Rookery serves, the paths calls take, and how Rookery owns its hub."
+      description = "The system's shape, the nodes, facets and interfaces Rookery serves, the paths calls take, and how Rookery owns its hub."
     }
     area(rookery.platform)
+    area(rookery.storage)
     area(rookery.identity)
     area(rookery.network)
     area(rookery.hosts)
@@ -52,6 +53,8 @@ site {
     area(rookery.plugins)
     area(rookery.machines)
     area(rookery.services)
+    area(rookery.projects)
+    area(rookery.people)
     area(rookery.clients)
     area(rookery.setup)
     area(rookery.actors, rookery.system) {

@@ -2,7 +2,7 @@
 
 Rookery keeps a list of repositories and the change requests on them. It doesn't store code. The code lives with a provider, and every provider speaks the same interface, `rookery.vcs@1`. Git is one provider. A provider for another system, with server-side commits and file locks, speaks the same interface and declares what it can do.
 
-Clients call the facet `rookery.sources` on node `rookery`. A plugin's client module calls it through the console's session, as the person signed in.
+Clients call the facet `rookery.sources` on node `rookery`, as the person signed in.
 
 ## Repositories {#repositories}
 

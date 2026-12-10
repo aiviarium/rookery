@@ -35,7 +35,7 @@ docker: plugin(name = "Docker", version = "0.10.0", permissions = [machines_appl
 
 | Field | Meaning |
 | --- | --- |
-| `label` | What `rookery profile features` and the console show |
+| `label` | What `rookery profile features` and a view show |
 | `host_types` | The host types it is for: `nest`, `workstation` or both. The default is `workstation` |
 | `recommended` | The host types it is on by default for in a new profile |
 | `requires` | Other features it needs before it, as `plugin/feature` of this plugin or one it requires |
@@ -53,13 +53,13 @@ The feature's id is its node's name, `engine`, and its description is the node's
 
 ## Config {#config}
 
-`Config` is a record type whose members are Heron's types, such as `String`, `Bool`, `Int` and `List(String)`, each optional or not. Its annotations say how the console draws a member:
+`Config` is a record type whose members are Heron's types, such as `String`, `Bool`, `Int` and `List(String)`, each optional or not. Its annotations say how the CLI and a renderer show a member; Rookery writes them into the feature facet as Sparrow's descriptions:
 
 | Annotation | Meaning |
 | --- | --- |
 | `@label("...")` | The field's name |
 | `@choices(...)` | The values a string can take. A reference to an action of the same feature instead names the action whose output lines are the choices, offered once the feature is applied; before that the field is free text |
-| `@group("...")` | Where the console puts it |
+| `@group("...")` | The group a member is shown in |
 | A doc comment | What the field is for |
 | `= value` | The value a profile gets when it gives none. A field without one, and not optional, is required |
 

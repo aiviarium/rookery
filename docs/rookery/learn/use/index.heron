@@ -10,7 +10,7 @@ include(
   "./sources.heron.md",
   "./plugins.heron.md",
   "./access.heron.md",
-  "./console.heron.md",
+  "./reach.heron.md",
   "./remote_desktop.heron.md",
   "./break_glass.heron.md",
 )

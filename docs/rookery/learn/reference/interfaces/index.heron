@@ -2,7 +2,6 @@ include(
   "./rookery_access_v1.heron.md",
   "./rookery_accounts_v1.heron.md",
   "./rookery_audit_v1.heron.md",
-  "./rookery_console_v1.heron.md",
   "./rookery_feature_v1.heron.md",
   "./rookery_hosts_v1.heron.md",
   "./rookery_host_v1.heron.md",
@@ -18,7 +17,6 @@ include(
   "./rookery_server_v1.heron.md",
   "./rookery_services_v1.heron.md",
   "./rookery_vcs_v1.heron.md",
-  "./rookery_web_v1.heron.md",
 )
 
 | Every interface Rookery publishes, one page each, copied from the interface documents in `interfaces/`.

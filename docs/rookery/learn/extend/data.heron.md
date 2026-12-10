@@ -1,21 +1,21 @@
-# Data and settings {#data}
+# Data and views {#data}
 
-A plugin's definition declares features and provisioners, and nothing that Rookery would keep for it. Rookery runs no database for plugins, so a definition that declares any of these is refused: collections, settings, kinds of space or `migrateData`.
+A plugin's definition declares features, provisioners and services, and nothing Rookery keeps for it. Data and views belong to its services.
 
-A review shows such a plugin refused with the reason `plugins.platform_parts`, and its install fails; the other plugins of its source review and install as usual. The plugin kinds have no nodes for them. The built-in plugins and Parrot's declare none of them.
+## Data {#data}
 
-## Values a client keeps {#values_a_client_keeps}
+A plugin's feature service is an app like any other. Its node declares the collections, kinds of space and settings it keeps through `rookery.apps`, then reads and writes them through `rookery.data`, `rookery.entities`, `rookery.blobs`, `rookery.settings` and `rookery.storage`, and runs long work as jobs of `rookery.jobs`. It never reaches the database: the same calls work whether the server runs on Postgres or SQLite.
 
-A client stores values of its own, such as how a person arranged its navigation or a dashboard, in `rookery.settings` under the namespace `rookery` and keys starting with `client.`. The client picks the rest of the key, as `client.<app>.<name>`, with names of letters, digits, `-` and `_`, up to 200 characters in all. Rookery declares none of these keys and doesn't read the values: each is any JSON value of up to 64 KiB. `Settings.list` leaves them out, and a settings page built on it doesn't show them.
+A definition that declares collections, settings or kinds of space itself is refused with the reason `plugins.platform_parts`, and its install fails; the other plugins of its source review and install as usual.
 
-They are set at three scopes, and resolve like any setting:
+## Views {#views}
 
-| Scope | Whose | Who writes it |
-| --- | --- | --- |
-| `space` | A space's, shared with everyone in it | Those who manage the space |
-| `user` | The person's own | The person |
-| `member` | The person's in one space | The person, if they can view the space |
+A plugin brings no code for clients. People see what it adds through views that a stock renderer draws:
 
-`Settings.get` with a `space` gives the caller's value there: of the rows of the table, the last one that is set. The space's own value is in `layers`, the layer with scope `space` and that space. `Settings.reset` takes a value away, and the next one shows through. `rookery.settings.changed` tells the person, or the space's members, when one changes.
+| What | Its view |
+| --- | --- |
+| A feature's facet, `host.<id>.f2.<plugin>.<feature>` | Derived by the hub: a form for each action, labelled from the definition's `label`s and doc comments |
+| A feature service's facet | The views its interface's Heron tree authors with `sparrow.facet`, or the view the hub derives when it authors none |
+| A facet that builds its views as it runs | It implements `sparrow.views` itself, as an agent asking a person to approve a step does |
 
-A value is sent as the core `Value`, with JSON's objects and arrays as its `map` and `list`.
+What a renderer can't draw from a facet's descriptions is a gap to fix in the descriptions, not a reason for a screen of the plugin's own.

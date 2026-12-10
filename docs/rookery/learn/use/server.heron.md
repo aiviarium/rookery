@@ -8,41 +8,35 @@ A Rookery server is one Ubuntu 24.04 or 26.04 machine with systemd. `rookery ser
 2. **Plan.** It prints what it will install and change. `--plan` stops here.
 3. **Questions.** It asks only for the first admin's email when `--admin-email` is missing. `--yes` asks nothing.
 4. **Steps.** Each step checks first and changes only what is missing, so a run that stopped halfway is resumed by running it again.
-5. **Result.** The hub's address and pin, the identity provider, where the admin's password is, the link for the Sparrow desktop app, and a host invite.
+5. **Result.** The hub's address and pin, the first admin's invite link, and a host invite.
 
 | Step | Installs |
 | --- | --- |
 | account, directories | The system account `rookery`, `/etc/rookery` and `/var/lib/rookery` with its `secrets` directory |
-| binary, bun | The program as `/usr/local/bin/rookery`, and Bun as `/usr/lib/rookery/bun`, for evaluating plugins and building their client halves |
-| binary | The program as `/usr/local/bin/rookery` |
-| mesh | The CAs, the server's certificate, the `rookery-mesh` unit, which is also the lighthouse, and the mesh's and the edge's names in `/etc/hosts` |
-| docker, images | Docker from Ubuntu's packages, and the images of Zitadel and its database (Postgres), its login pages and the proxy in front of them |
-| secrets | Keys and passwords, one file each, readable by root or the `rookery` account only |
-| postgres, databases | Only with Zitadel: `rookery-postgres` on `127.0.0.1:5433`, with the database `zitadel`. `rookery serve` keeps its state in a SQLite file and uses no database server, so with `--oidc-issuer` the install makes no Postgres |
+| binary | The program as `/usr/local/bin/rookery`, and the `sparrow` program of the matching Sparrow release as `/usr/lib/rookery/sparrow` |
+| database | Ubuntu's `postgresql` package, with the role and database `rookery`, reached over its Unix socket with no password; with `--database URL`, your own Postgres instead |
+| secrets | The sealing key and the hub's keys, one file each, readable by root or the `rookery` account only |
 | certificates | Rookery's own CA (`/etc/rookery/ca.pem`) and the hub's certificate for the edge's names, from Let's Encrypt when it can reach the edge |
-| zitadel, login pages, proxy, zitadel setup | Zitadel at its name on the edge, with Rookery's project, its roles, the apps and the first admin. The proxy fetches the edge's certificates from Let's Encrypt |
-| server config, systemd units | `/etc/rookery/server.json`, and the units `rookery-hub` and `rookery-serve` |
-| hub and serve | Waits until `rookery serve` is linked to the hub |
+| server config, systemd units | `/etc/rookery/server.json`, and the units `rookery-hub` and `rookery` |
+| hub and serve | Waits until `rookery serve` is linked to the hub, and turns on the hub's bridges |
 | nest | With `--nest`, or on a server that is one: the server as a nest host of its own, with `rookeryd` linked to the hub, applied once (below) |
 | firewall | nftables: from outside, only SSH on port 22 and the edge |
-| invite | A one-time host invite, valid for a day |
+| invite | The first admin's invite link, and a one-time host invite, valid for a day |
 
 ## Flags {#flags}
 
 | Flag | Default | Does |
 | --- | --- | --- |
-| `--admin-email ADDRESS` | asked | The first admin, made in Zitadel |
+| `--admin-email ADDRESS` | asked | The first admin's login at the server's sign-in |
 | `--address IP` | the address of the default route | The server's public address, which the edge uses by default |
-| `--domain DOMAIN` | sslip.io | Name the hub `hub.DOMAIN` and Zitadel `id.DOMAIN` |
+| `--domain DOMAIN` | sslip.io | Name the hub `hub.DOMAIN` and the sign-in `id.DOMAIN` |
 | `--hub-name NAME`, `--identity-name NAME` | `hub.DOMAIN`, `id.DOMAIN` | Name them one by one, for example `--hub-name hub.cloud.example.com --identity-name idp.example.com` |
 | `--edge-address IP` | `--address` | The address the edge listens on, such as the server's Tailscale address |
 | `--relay` | | A relay carries the edge: its relay link is read from standard input or a prompt |
 | `--private` | off | The edge is on a private address only, such as a LAN, WireGuard or Tailscale one, given with `--edge-address` |
 | `--hub-port N` | 7443 | The hub's port, TCP and UDP |
-| `--identity-port N` | 443 | Zitadel's HTTPS port |
-| `--postgres-port N` | 5433 | Zitadel's Postgres port on `127.0.0.1`. Unused with `--oidc-issuer` |
-| `--oidc-issuer URL`, `--oidc-client ID`, `--oidc-audience A` | Zitadel | Use another OpenID provider and leave Zitadel out |
-| `--images FILE` | pull | Load the container images from `docker save` output, for a server without internet |
+| `--identity-port N` | 443 | The sign-in's HTTPS port |
+| `--database URL` | Ubuntu's Postgres | Keep everything in your own Postgres; its password is read from standard input |
 | `--nest` | off | Make the server a nest of its own, which makes machines here. A server that is one stays one |
 | `--nest-name NAME` | the host name | With `--nest`: the server's host name in Rookery |
 | `--nest-feature F` | `incus/server`, `docker/engine` | With `--nest`: the nest's features, repeatable |
@@ -59,19 +53,19 @@ People reach the hub and the sign-in pages on the server's client edge, with not
 | Part | URL |
 | --- | --- |
 | Hub | `https://hub.192-0-2-10.sslip.io:7443` |
-| Zitadel, the issuer | `https://id.192-0-2-10.sslip.io` |
+| The sign-in, the issuer | `https://id.192-0-2-10.sslip.io` |
 
-The proxy in front of Zitadel, Caddy, fetches the certificates from Let's Encrypt over HTTP-01 on port 80, and renews them. The hub's certificate is issued for the hub's own key, so its pin doesn't change, and the hub reads the renewed file by itself. sslip.io isn't on the Public Suffix List, so its names share Let's Encrypt's limit of new certificates per domain with everyone else who uses it. sslip.io has a raised limit, but a domain of your own is safer:
+The server fetches the edge's certificates from Let's Encrypt over HTTP-01 on port 80, and renews them.
 
 ```bash
 rookery server install root@192.0.2.10 --domain cloud.example.com --admin-email ada@example.com
 ```
 
-That needs two DNS records, both pointing at the edge: `hub.cloud.example.com A 192.0.2.10` and `id.cloud.example.com A 192.0.2.10`. The hub's record must be DNS only, since a proxy such as Cloudflare's carries neither UDP 7443 nor WebTransport. The identity provider's may sit behind Cloudflare's proxy, because the certificate comes over HTTP-01 only. Set Cloudflare's SSL mode to Full (strict), and don't redirect `/.well-known/acme-challenge/` on port 80. On the server itself both names point at its edge address in `/etc/hosts`, so the hub's token checks and the install's calls to Zitadel stay on the machine.
+That needs two DNS records, both pointing at the edge: `hub.cloud.example.com A 192.0.2.10` and `id.cloud.example.com A 192.0.2.10`. The hub's record must be DNS only, since a proxy such as Cloudflare's carries neither UDP 7443 nor WebTransport. The identity provider's may sit behind Cloudflare's proxy, because the certificate comes over HTTP-01 only. Set Cloudflare's SSL mode to Full (strict), and don't redirect `/.well-known/acme-challenge/` on port 80. On the server itself both names point at its edge address in `/etc/hosts`, so the hub's token checks stay on the machine.
 
 On the edge, everyone signs in.
 
-When the hub section of `server.json` names a `webDir`, the hub serves that client web build at its URL, such as Crow's, which signs in through Zitadel and shows the console. Programs can call facets over HTTP at `POST /sparrow/call/<facet>/<method>` with a bearer token, and programs that sign in with a key can ask to become nodes: `sparrow node run` with the hub's `sparrow://node` link, adopted by an admin or let in by an enrollment token an admin minted. The hub section of `server.json` turns these off with `"gateway": false` and `"enroll": false`, and `bootstrap.keys` lists key fingerprints of administrators who sign in with a key instead of the bootstrap credential.
+Programs call every facet over HTTP, JSON-RPC, gRPC and Connect through the hub's bridges too, and API explorers read the hub's OpenAPI and OpenRPC documents and gRPC reflection. See [Reaching Rookery](#learn.use.reach).
 
 | Set-up | Flags | Certificates |
 | --- | --- | --- |
@@ -80,7 +74,7 @@ When the hub section of `server.json` names a `webDir`, the hub serves that clie
 | Behind a relay host | `--relay` with the relay link, `--domain D` | Let's Encrypt, through the relay |
 | Private, such as a LAN or Tailscale address | `--private --edge-address IP` | Rookery's CA |
 
-Running the install again with other edge flags switches the server over. Zitadel takes a new name on its existing instance, with its users, so people sign in again and keep their accounts. Tokens from the old name stop working.
+Running the install again with other edge flags switches the server over. The sign-in takes the new name with its accounts, so people sign in again and keep them. Tokens from the old name stop working.
 
 ### A relay host {#a_relay_host}
 
@@ -100,16 +94,6 @@ rookery server install root@203.0.113.10 --domain cloud.example.com --relay
 
 The relay's public address becomes the edge address, so `hub.cloud.example.com` and `id.cloud.example.com` point at the VPS. The server dials out to the relay and keeps that link up, and the relay forwards the edge's ports over it. The relay only carries bytes: TLS and QUIC run end to end between each client and the server. The server's firewall stays closed but for SSH.
 
-## The Sparrow desktop app {#the_sparrow_desktop_app}
-
-The install's result and `rookery server status` show a link for the desktop app:
-
-```text
-sparrow://connect?auth=oidc&name=hub.cloud.example.com&url=https%3A%2F%2Fhub.cloud.example.com%3A7443
-```
-
-Open it, or paste it into the app's connect dialog. The app reads the hub's sign-in from the hub, and signs in at Zitadel with a loopback redirect on any free port. With an edge on Rookery's CA, the computer must trust `/etc/rookery/ca.pem` first.
-
 ## The server as a nest {#the_server_as_a_nest}
 
 On one big machine, the server can make machines itself. Add `--nest` to the install, the first time or on a server that runs already:
@@ -118,7 +102,7 @@ On one big machine, the server can make machines itself. Add `--nest` to the ins
 rookery server install root@203.0.113.10 --admin-email you@example.com --nest
 ```
 
-The install adds the server as the `nest` host named after its host name, on the local socket, with the features `incus/server` and `docker/engine`. It writes `/etc/rookery/host.json` and starts `rookeryd`, which links to the hub as any host does. Then it applies the profile once and waits for the apply. An Incus that is set up already keeps its storage pools, networks and instances, and Docker is not restarted, so Postgres, Zitadel and the proxy keep running. Machines made here link to the hub as any host does. Change the nest's profile later with `rookery profile set` and `rookery apply`, as for any nest.
+The install adds the server as the `nest` host named after its host name, on the local socket, with the features `incus/server` and `docker/engine`. It writes `/etc/rookery/host.json` and starts `rookeryd`, which links to the hub as any host does. Then it applies the profile once and waits for the apply. An Incus that is set up already keeps its storage pools, networks and instances, and Docker is not restarted. Machines made here link to the hub as any host does. Change the nest's profile later with `rookery profile set` and `rookery apply`, as for any nest.
 
 A rerun keeps the nest as it is. To stop it being one, `rookery host remove NAME`, then run the install again with `--nest=false`: it stops `rookeryd` and removes `host.json`. The server's host is the control host, so whoever holds `use` on it acts as its agent there: grant it to admins only.
 
@@ -141,20 +125,20 @@ sudo rookery server status
 sudo rookery server doctor
 ```
 
-`status` shows each part of the server. That is the units and the containers, the hub with its address and pin, the edge with its certificate and the desktop link, and `rookery serve` with its version and the hub document's revision. The identity provider follows. `--json` prints the same as JSON. `doctor` checks the same and prints, for each problem, the command that fixes it. Both need root or the `rookery` account.
+`status` shows each part of the server. That is the units and the containers, the hub with its address and pin, the edge with its certificate and the connect link, the database, and `rookery serve` with its version and the hub document's revision. The sign-in follows. `--json` prints the same as JSON. `doctor` checks the same and prints, for each problem, the command that fixes it. Both need root or the `rookery` account.
 
 ## The units {#the_units}
 
 | Unit | Runs |
 | --- | --- |
 | `rookery-hub.service` | `rookery hub --config /etc/rookery/server.json`, as `rookery` |
-| `rookery-serve.service` | `rookery serve --config /etc/rookery/server.json`, as `rookery` |
+| `rookery.service` | `rookery serve --config /etc/rookery/server.json`, as `rookery` |
 | `rookery-firewall.service` | Loads the firewall at boot |
 | `rookeryd.service` | On a server that is a nest: the server's own host |
 
-The containers are `rookery-postgres` (Zitadel's database), `rookery-zitadel`, `rookery-login` and `rookery-proxy`, on the Docker network `rookery`. Without Zitadel only the proxy can run, and only for Let's Encrypt. Their logs are `docker logs NAME`, and the units' logs are `journalctl -u UNIT`.
+The units' logs are `journalctl -u UNIT`.
 
-To restart one, `sudo systemctl restart rookery-serve`. Hosts and their terminals keep running while `rookery serve` restarts, since data paths go through the hub only.
+To restart one, `sudo systemctl restart rookery`. Hosts and their terminals keep running while `rookery serve` restarts, since data paths go through the hub only.
 
 `sudo rookery server uninstall` stops and removes the units, the hub's program and the server's names in `/etc/hosts`. It keeps `/etc/rookery`, `/var/lib/rookery` and the firewall, so `rookery server install` brings the same server back. `--purge` removes those and the `rookery` account too, after asking; `--yes` answers for you. The `rookery` program stays while `rookeryd` runs it. From your own machine, `rookery server uninstall root@ADDRESS` does the same over SSH; it asks for a `--purge` there, before anything on the server changes.
 
@@ -181,7 +165,7 @@ Before it starts, the server reads the release's `release.json`, checked against
 Rookery 0.4.0 has plugin API 2.0.0, and the installed plugin shelf 1.2.0 needs ^1.1.0: it would stop working. Update the plugin's source first, or upgrade with force.
 ```
 
-Accept a newer release of the plugin first, or run `rookery server upgrade --force` to go ahead anyway. `rookery server status` and the console show the newest release's blockers before anyone asks for the upgrade. Built-in plugins follow the program, so they never block one. An upgrade on the server as root, without the hub, can't read the installed plugins and doesn't check them.
+Accept a newer release of the plugin first, or run `rookery server upgrade --force` to go ahead anyway. `rookery server status` and the `rookery.server` facet show the newest release's blockers before anyone asks for the upgrade. Built-in plugins follow the program, so they never block one. An upgrade on the server as root, without the hub, can't read the installed plugins and doesn't check them.
 
 `rookery server status` says how the last upgrade came out, `done` or `rolledBack` or `failed`, with the reason. The command waits for that and exits with an error unless it is `done`. Hosts follow the server's version as they did before: they upgrade their own `rookeryd` to the server's once the server runs the new version.
 
@@ -215,13 +199,13 @@ Releases come from the `aiviarium/rookery` repository on GitHub. To use a mirror
 
 ## On Docker {#on_docker}
 
-On a machine that has only Docker, such as a laptop with Docker Desktop, the server runs as one container:
+On a machine that has only Docker, such as a laptop with Docker Desktop, the server runs as a Compose project:
 
 ```bash
 rookery server install --docker ~/rookery --local-host --domain localhost
 ```
 
-The folder holds the Compose project. Its one long-running service, `rookery`, runs the image `ghcr.io/aiviarium/rookery`, and `rookery server run` in it runs the hub, `rookery serve` and the sign-in, starting a part again when it stops. The configuration is in the volume `etc` and the state in the volume `state`, so a recreated container keeps the server. With `--local-host` a second container, `host`, is a nest of the server with the feature `docker/engine`, so that you can make a machine straight away.
+The folder holds the Compose project. Its service `rookery` runs the image `ghcr.io/aiviarium/rookery`, and `rookery server run` in it runs the hub and `rookery serve` with the sign-in, starting a part again when it stops. Its service `postgres` runs the official Postgres image, with its password in a file of the volume `etc`. The configuration is in the volume `etc` and the state in the volume `state`, so a recreated container keeps the server. With `--local-host` a second container, `host`, is a nest of the server with the feature `docker/engine`, so that you can make a machine straight away.
 
 No container gets the machine's Docker socket. An upgrade, from `rookery server upgrade` or the server's own auto-upgrade, keeps the release's programs in the `state` volume and restarts the parts on them, as on a systemd server, and returns to the previous ones when the server doesn't come up healthy. To move the project's image too:
 
@@ -231,48 +215,24 @@ rookery server upgrade --docker ~/rookery --image
 
 | Command | Does |
 | --- | --- |
-| `rookery server status --docker ~/rookery` | The containers, the parts `rookery server run` keeps, the image's version and the version that runs, the endpoints and the desktop link |
+| `rookery server status --docker ~/rookery` | The containers, the parts `rookery server run` keeps, the image's version and the version that runs, and the endpoints |
 | `rookery server backup --docker ~/rookery` | The same archive as any other server's |
 | `rookery server uninstall --docker ~/rookery` | Removes the containers and keeps the volumes and the folder; `--purge` removes those too, after asking |
 
-## The web build {#the_web_build}
+## The database {#the_database}
 
-The hub serves a client's web build at its address, for people who open the hub in a browser. Rookery has none of its own: it keeps the build of whichever client you give it, in versions, and switches between them in one step. Everything is a call of `rookery.web`, so an admin does it from any machine, with no shell on the server.
+`rookery serve` keeps everything in one database: hosts, profiles, hub links, plugins, grants, jobs, secrets, the audit log, people and their accounts, and the apps' documents, issues and messages. A server uses Postgres, Ubuntu's own unless `--database` names yours. Blobs are files under `/var/lib/rookery/blobs`, or in S3-compatible storage. Secrets in the database are sealed with the key in `secretKeyFile`. Only one `rookery serve` uses a database at a time: a second fails at start and says so.
 
-A build is a `tar.gz` archive with an `index.html` at its top, or in the one folder that holds everything. The archive holds only files and folders: a link, a device or a name that leaves the build refuses it. It may be up to 256 MiB, unpack to 1 GiB, and hold 50,000 files.
+A server of a release before the one database keeps its state in `state.db`. This release doesn't start on it and doesn't upgrade it: install the server afresh and enrol its hosts again.
 
-There are two ways to put a build on the hub. Each unpacks the archive as a version of its own under `/var/lib/rookery/hub/web/versions`, and then switches the hub to it. The hub follows the switch at its next request, with no restart.
+## On your own machine {#on_your_own_machine}
 
-**From a web source.** The source is the address of the archive, and its checksum. It works as a plugin source does: you check it, review what it fetched, and accept that.
-
-```bash
-rookery web source set https://example.com/build/web.tar.gz
-rookery web check
-rookery web accept DIGEST
-```
-
-`web check` fetches the archive and keeps it as the candidate, and serves nothing. It shows the candidate's digest and whether it matched the source's checksum. The checksum is `--sha256 HEX` on `web source set`, or a file at `--sha256-url`, or when neither is given the archive's address with `.sha256` added, if there is a file there. It is either the bare hex or a line of `sha256sum`'s output. A fetch that does not match is refused and not kept. Without a checksum the candidate says it is not verified. An address with `http` needs a checksum, unless it is on this machine.
-
-`web accept DIGEST` unpacks the candidate with that digest. It refuses if the candidate changed since you looked. `web accept --yes` accepts the candidate there is. To update later, run `web check` again and accept what it finds. `Web.check` and `Web.accept` are the same calls for the console.
-
-**From an upload.** For a build made on your own machine, in a pipeline for example:
+Without a server, `rookery serve` runs on your machine against Sparrow's local hub, with no setup:
 
 ```bash
-rookery web upload web.tar.gz --sha256 HEX
+sparrow hub &       # the local hub, on 127.0.0.1:7443
+rookery serve       # Rookery, with SQLite in ~/.local/state/rookery
+rookery host list   # the CLI finds the local hub by itself
 ```
 
-The upload is the acceptance, so it switches at once. `--sha256` is optional and checked when the archive has arrived. A file name of `-` reads standard input.
-
-The server keeps the current version and the four before it. `rookery web status` lists them, and `rookery web use VERSION` switches back to one.
-
-`webDir` in the hub section of `server.json` still works: when it is set, the hub serves that folder, `web status` says so, and the versions are kept but not served. Remove it to serve the versions.
-
-A server installed by an earlier release has no folder of builds yet. An upgrade to this release, or `rookery server install`, makes it and lets `rookery-serve` write it.
-
-The calls are `Web.status`, `Web.setSource`, `Web.removeSource`, `Web.check`, `Web.accept`, `Web.upload` and `Web.use`. All but `Web.status` need admin.
-
-## The state file {#the_state_file}
-
-`rookery serve` keeps hosts, profiles, hub links and grants, jobs, secrets, access, the audit log and the plugins' records in one SQLite file, `/var/lib/rookery/serve/rookery.db`, readable by the `rookery` account only. Two servers cannot open one file at once: the second fails at start and says so. Secrets in it are sealed with the key in `secretKeyFile`.
-
-`rookery serve` no longer runs the platform's parts: settings, documents, issues, messages, spaces and people. These `server.json` fields are ignored, and the log warns when they are set: `databaseUrlFile`, `hooks`, `settings` and `zitadel`. `rookery user` says the server does not serve people.
+You are its one administrator, by the key `sparrow hub` made for you; there is no sign-in. The local hub listens on loopback only, so the only host it takes is the machine itself.

@@ -5,12 +5,9 @@ Every part of Rookery is a node or a client of one Sparrow hub. The hub routes e
 ```text
  your machine                    the server (control host)
  ┌──────────────┐               ┌─────────────────────────────────────────────┐
- │ rookery CLI  │── link ──────▶│ rookery hub ◀── rookery serve (node rookery)│
- │ desktop app  │               │                  └ extension host (Bun)     │
- └──────────────┘               │ state file, Zitadel, the edge               │
- │ rookery CLI  │── mesh ──────▶│ rookery hub ◀── rookery serve (node rookery)│
- │ desktop app  │               │                                             │
- └──────────────┘               │ state file, Zitadel, Nebula lighthouse       │
+ │ rookery CLI  │── link ──────▶│ hub ◀── rookery serve (node rookery)        │
+ │ a renderer   │               │          └ sign-in, Postgres                │
+ └──────────────┘               │ the edge                                    │
                                 └───────────────────────▲─────────────────────┘
                                                         │ link
                                 ┌───────────────────────┴─────────────────────┐
@@ -21,16 +18,13 @@ Every part of Rookery is a node or a client of one Sparrow hub. The hub routes e
 
 ## The parts {#the_parts}
 
-All of them are the one `rookery` program, run as different commands by their own systemd units.
+All of them are the one `rookery` program, but for the hub, which is the `sparrow` program.
 
 | Part | Runs on | What it does |
 | --- | --- | --- |
-| `rookery hub` | The server | The Sparrow hub. It checks who each caller is and what they may call, and routes the call |
-| `rookery serve` | The server | Node `rookery`. It keeps hosts, profiles, provisioners, plugins and grants in its own state file, a SQLite database. It is the only writer of the hub's configuration |
-| The extension host | The server, as a child of `rookery serve` | Runs the host halves of plugins on Bun |
-| `rookery serve` | The server | Node `rookery`. It keeps hosts, profiles, provisioners, plugins and grants in its own state file, a SQLite database, and signs mesh certificates. It is the only writer of the hub's configuration |
-| Zitadel | The server, in Docker | The default identity provider. Any OpenID provider can take its place |
-| Postgres | The server, in Docker | Zitadel's database. `rookery serve` does not use it |
+| The hub | The server | The Sparrow hub. It checks who each caller is and what they may call, routes the call, and bridges it to HTTP, JSON-RPC, gRPC and Connect |
+| `rookery serve` | The server | Node `rookery`. It keeps hosts, profiles, plugins, grants, jobs and the apps' data in one database, signs people in, and is the only writer of its part of the hub's configuration |
+| Postgres | The server | The database. On your own machine, SQLite takes its place |
 | `rookeryd` | Every host, as root | Node `host.<id>`. It serves the host's sessions, files, units, logs, actions and applies |
 | `box` | Every host | The host's own end of Rookery, for programs on the host. It reaches rookeryd over its local socket |
 | `rookery` | Your machine | The command line. It calls the hub as you, over the link it dials |
@@ -56,6 +50,7 @@ All of them are the one `rookery` program, run as different commands by their ow
 | Invite | A one-time token that lets a machine enrol as a host |
 | Agent account | The account on a host that sessions and files act as at level `use`, `agent` by default |
 | Facet | A named API at the hub, such as `rookery.hosts` or `host.<id>` |
+| View | A description of what to show of a facet and which calls to make, which a stock renderer draws |
 
 ## Links {#links}
 
@@ -63,4 +58,4 @@ Every host daemon, and every machine's, dials the hub's edge itself: QUIC first,
 
 ## Identity {#identity}
 
-People sign in at the identity provider. The hub checks their tokens and reads their roles in Rookery's project as groups: `admin`, `ops` and `member`. Rookery adds grants on single hosts and provisioners. Hosts and `rookery serve` reach the hub with link credentials of their own. See [Access and sign-in](#learn.use.access).
+People sign in at the server's sign-in. The hub checks their tokens and reads their roles as groups: `admin`, `ops` and `member`. Rookery adds grants on single hosts and provisioners. Hosts and `rookery serve` reach the hub with link credentials of their own. See [Access and sign-in](#learn.use.access).

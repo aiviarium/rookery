@@ -49,4 +49,4 @@ The interfaces are in `interfaces/` of the repository, such as `rookery.host@1` 
 | Name | Is |
 | --- | --- |
 | `hub.<domain>` | The hub, port 7443 |
-| `id.<domain>` | Zitadel, port 443 |
+| `id.<domain>` | The sign-in, port 443 |

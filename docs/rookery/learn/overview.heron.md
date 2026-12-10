@@ -2,15 +2,17 @@
 
 Rookery manages Ubuntu machines for coding agents. Each machine is a *host*: it runs `rookeryd`, which dials in to a Sparrow hub over a link of its own. Through the hub you open terminals on a host, move files and read its logs. You run its actions and apply its profile the same way, without SSH once the host is enrolled.
 
-A Rookery server is one Ubuntu machine. `rookery server install` puts everything on it: the hub, `rookery serve`, Postgres and Zitadel for sign-in, and the edge every machine links to. The same `rookery` program is the command line you use from your own machine, the daemon on every host and the installer.
+A Rookery server is one Ubuntu machine. `rookery server install` puts everything on it: the hub, `rookery serve` with its own sign-in, Postgres, and the edge every machine links to. The same `rookery` program is the command line you use from your own machine, the daemon on every host and the installer. On your own machine, `rookery serve` runs against Sparrow's local hub on SQLite, with no setup.
 
 ## What Rookery does {#what_rookery_does}
 
 - **Hosts.** Enrol a machine over SSH or from its own shell with a one-time invite. Then reach it through the hub with `rookery session`, `rookery file`, `rookery unit` and `rookery logs`.
 - **Profiles.** A host's profile lists its type and the plugin features it gets. Applying it sends a bundle to the host, where Ansible runs locally and streams the log back.
 - **Machines.** A *nest* with the Incus or Docker feature makes containers and virtual machines. Each new machine joins as a host and is applied, with no SSH.
-- **Plugins.** Plugins come from folders and git repositories, pinned by commit. Their `plugin.heron` definitions add host features and provisioners, and their client halves run in the console.
-- **Access.** People sign in at Zitadel or another OpenID provider. Rookery keeps their grants on hosts and writes them into the hub's policy.
+- **Plugins.** Plugins come from folders and git repositories, pinned by commit. Their `plugin.heron` definitions add host features, provisioners and services, which people reach through views and the CLI.
+- **Access.** People sign in at the server's own sign-in. Rookery keeps their grants on hosts and records and writes them into the hub's policy.
+- **Apps.** Documents, issues, messages and sources are apps on Rookery's primitives: collections, entities, jobs, blobs, events, settings and sealing, which plugins' services use too.
+- **Every client.** Every capability is a Sparrow facet. The CLI, a renderer that draws its views, and programs over HTTP, JSON-RPC, gRPC or Connect through the hub's bridges all make the same calls.
 
 ## Ways to bring in a host {#ways_to_bring_in_a_host}
 

@@ -15,7 +15,6 @@
 
 - **Provisioners only for Incus and Docker.** A nest serves provisioner facets for the engines built into Rookery, and a plugin can't add another engine.
 - **Uninstalling a plugin removes its grants.**
-- **With several Rookery servers**, a plugin's client half is served only by the server that installed it.
 
 ## Machines {#machines}
 

@@ -1,6 +1,6 @@
 # Plugins {#plugins}
 
-Plugins add host features and provisioners, and they bring client halves for the console. Each is a folder with a `plugin.heron` definition, written in Heron. They come from *sources*. A source is one of three kinds:
+Plugins add host features, provisioners and services. Each is a folder with a `plugin.heron` definition, written in Heron. They come from *sources*. A source is one of three kinds:
 
 | Kind | What it is | Its commit |
 | --- | --- | --- |
@@ -59,7 +59,6 @@ Rookery keeps one record of each installed plugin, with the definition it was ac
 
 Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin's definition has a migration step for them, which carries the values over. A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
 
-With several Rookery servers, a plugin's client half is served only by the one that installed it.
 
 ## From a new server to a plugin of your own {#from_a_new_server_to_a_plugin_of_your_own}
 

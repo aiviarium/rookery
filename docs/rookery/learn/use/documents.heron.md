@@ -1,6 +1,6 @@
 # Documents and pages {#documents}
 
-A document is rich text that people edit together, live. Each one is attached to an entity, its parent, whose grants it inherits. Its owner is who made it.
+A document is Markdown text that people edit through calls. Each one is attached to an entity, its parent, whose grants it inherits. Its owner is who made it.
 
 | Level on the document | Can |
 | --- | --- |
@@ -8,7 +8,7 @@ A document is rich text that people edit together, live. Each one is attached to
 | use | Edit it, rename it and move it |
 | manage | Delete it, and move a page to another space |
 
-Documents and their pages live in Magpie, which serves them to its clients.
+Documents and their pages are rows of the documents app, on `rookery.documents`.
 
 ## Pages {#pages}
 
@@ -39,7 +39,7 @@ Each document is an entity, `document://<id>`, with its title, space, parent and
 
 ## Markdown {#markdown}
 
-`Documents.read` gives a document as Markdown, ProseMirror JSON or text, and `Documents.edit` changes it on the server, merged with live edits. In Markdown:
+A document is CommonMark text, up to 1 MiB. `Documents.read` gives it as Markdown or plain text, with its revision, and `Documents.edit` replaces it, naming the revision it read: when someone changed it since, the edit fails with `aborted` and the current revision, and changes nothing. Read again, merge, and edit at the new revision. Blocks are written as:
 
 | Block | Markdown |
 | --- | --- |
@@ -49,7 +49,7 @@ Each document is an entity, `document://<id>`, with its title, space, parent and
 | Table | A GitHub table, with the first row as its header |
 | Toggle | `<details>`, with its first line as `<summary>` |
 
-A toggle folds the blocks after its first line. In ProseMirror JSON it's a `toggle` node whose first child is a paragraph, that line, and whose `open` attribute says whether it shows the rest:
+A toggle folds the blocks after its first line:
 
 ```md
 <details>

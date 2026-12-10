@@ -6,8 +6,8 @@ A plugin is a folder with a `plugin.heron` at its root, its definition, and the 
 | --- | --- | --- |
 | Host features | What an apply installs on a host, the config a profile gives it, and its actions | [Features and tasks](#learn.extend.features) |
 | Provisioners | Machine types a nest offers once a feature is applied | [Features and tasks](#learn.extend.features.offering_provisioners) |
-| Data and settings | What a plugin no longer declares, and the values a client keeps | [Data and settings](#learn.extend.data) |
-| A client half | A web module that the console loads | [Client halves](#learn.extend.client_halves) |
+| Data | How a plugin's services keep data through the primitives | [Data](#learn.extend.data) |
+| Views | How people see and use what a plugin adds | [Data](#learn.extend.data.views) |
 
 ## The layout {#the_layout}
 
@@ -29,7 +29,7 @@ A source holds one or more plugin folders, found up to four levels below its roo
 ## The plugin node {#the_plugin_node}
 
 ```
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// A greeting on every workstation.
 hello: plugin(
@@ -37,7 +37,7 @@ hello: plugin(
   version = "0.1.0",
   icon = "message-circle",
   license = "MIT",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 )
 ```
@@ -47,11 +47,10 @@ hello: plugin(
 | `name`, `version` | What people see, and a semantic version such as `1.2.0` |
 | `icon` | A Lucide icon name, such as `container`, for clients to draw |
 | `license` | An SPDX expression |
-| `requires.rookery` | The versions of Rookery's plugin API it works with, such as `^1.6.0` |
+| `requires.rookery` | The versions of Rookery's plugin API it works with, such as `^2.0.0` |
 | `requires.capabilities` | Optional Rookery capabilities it needs, such as `plugin-sources` for `rookery_plugin_source_*`, or `plugin-releases` for the release variables of a source that follows releases |
 | `requires.plugins` | Other plugins it needs, by id, with a version range each |
 | `catalogue`, `interfaces` | The files of its package catalogue and its interface documents |
-| `client` | Its client half, a prebuilt ES module |
 | `permissions` | What it may do, below |
 
 The plugin's id is its node's name, `hello`, with each `_` read as `-`. The node's doc comment is its description.
@@ -77,7 +76,7 @@ hello: plugin(
   name = "Hello",
   version = "0.1.0",
   license = "MIT",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
 ) {
   /// The greeting command, its settings and its actions.

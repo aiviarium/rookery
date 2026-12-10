@@ -2,7 +2,7 @@
 
 A project is a space of kind `project`, and a team is a space of kind `team` that holds projects. Both have a key, such as `ROOK`: two to ten capital letters and digits, which never changes. Any space with a key holds issues, numbered from 1 by that key: `ROOK-1`, `ROOK-2`. A number is never given twice, even after an issue is deleted. Personal spaces have no key, so they can't have issues.
 
-Clients call the facet `rookery.issues` on node `rookery`. A plugin's client module calls it through the console's session, as the person signed in.
+Clients call the facet `rookery.issues` on node `rookery`, as the person signed in.
 
 ## Who may do what {#who_may_do_what}
 
@@ -21,7 +21,7 @@ Only a comment's writer edits it.
 | Field | Holds |
 | --- | --- |
 | `title` | One line, up to 1024 bytes |
-| `description` | A document in Magpie's documents, attached to the issue: rich text people edit together |
+| `description` | A document of `rookery.documents`, attached to the issue: Markdown |
 | `state` | A state of the space's workflow, with its category |
 | `priority` | `none`, `urgent`, `high`, `medium` or `low` |
 | `assignees` | Up to 20 people |
