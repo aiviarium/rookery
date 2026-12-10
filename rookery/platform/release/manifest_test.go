@@ -6,7 +6,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/compat"
 
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 )
 
 func TestManifest(t *testing.T) {
@@ -23,12 +23,12 @@ func TestManifest(t *testing.T) {
 	if got.Component != "magpie" || got.Version != "0.3.0" || got.Commit != commit {
 		t.Fatalf("identity: %+v", got)
 	}
-	for _, d := range interfaces.All() {
+	for _, d := range interfaces.Platform() {
 		if got.Provides[d.Name] != d.Version {
 			t.Errorf("provides %s = %q, want %s", d.Name, got.Provides[d.Name], d.Version)
 		}
 	}
-	if len(got.Provides) != len(interfaces.All())+2 || got.Provides["sparrow.protocol"] != "2.0.0" || got.Provides["sparrow.directory"] != "1.0.0" {
+	if len(got.Provides) != len(interfaces.Platform())+2 || got.Provides["sparrow.protocol"] != "2.0.0" || got.Provides["sparrow.directory"] != "1.0.0" {
 		t.Fatalf("provides: %v", got.Provides)
 	}
 	if len(got.Requires) != 2 || got.Requires["sparrow.protocol"] != "^2.0.0" || got.Requires["sparrow.hub.admin"] != "^1.3.0" {

@@ -48,11 +48,9 @@ lane_go() {
 lane_gen() {
   gowork
   heron version >/dev/null
-  for d in rookery/interfaces rookery/platform/interfaces; do
-    log "$d"
-    HERON="$root/.cache/bin/heron" "$d/heron/generate.sh" --check
-    (cd "$d" && go run ./cmd/gen -check)
-  done
+  log rookery/interfaces
+  HERON="$root/.cache/bin/heron" rookery/interfaces/heron/generate.sh --check
+  (cd rookery/interfaces && go run ./cmd/gen -check)
 }
 
 lane_rookery() {
@@ -72,7 +70,7 @@ lane_integration() { gowork; go test -p 4 -race -timeout 3m -run Integration -co
 lane_platform() {
   gowork
   # The packages whose tests need no Postgres; pg runs the rest.
-  (cd rookery/platform && go test -p 4 -race -timeout 3m ./api ./seal/... ./jobs/... ./events/... ./filter/... ./interfaces/... ./cli ./config ./install ./slicectl ./release ./backup ./backups ./dbdump ./blobs/bytestore/... ./sqlite/... \
+  (cd rookery/platform && go test -p 4 -race -timeout 3m ./api ./seal/... ./jobs/... ./events/... ./filter/... ./conform/... ./cli ./config ./install ./slicectl ./release ./backup ./backups ./dbdump ./blobs/bytestore/... ./sqlite/... \
     ./internal/codes ./internal/dyn ./internal/ids ./internal/names ./internal/plain ./internal/rank ./internal/signal)
   rookery/platform/scripts/conformance-coverage
 }

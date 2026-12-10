@@ -34,7 +34,7 @@ What Rookery does is specified in `spec/rookery/` before it is built. Name the s
 
 ## Changes that need a step more
 
-- A new interface or a change to one: edit `rookery/interfaces/`, then `cd rookery/interfaces && go run ./cmd/gen`. `scripts/check gen` fails while the generated files are stale. The platform's are `make -C rookery/platform gen`.
+- A new interface or a change to one: edit `rookery/interfaces/`, then `cd rookery/interfaces && go run ./cmd/gen`. `scripts/check gen` fails while the generated files are stale. The platform's interfaces are there too, in `platform.go`.
 - A built-in plugin: edit `rookery/plugins/ID/` and raise the `version` of its `plugin` node in `plugin.heron`. A change to the plugin kinds, `rookery/plugin/package.heron`, raises its `version` too, and a breaking one is a new major.
 - A migration of the state is a new numbered file in `rookery/state/migrations/`. One that ran is never edited.
 - Long work is a job: the method returns a job id, followed with `rookery.jobs.watch`.

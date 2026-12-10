@@ -16,10 +16,10 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/backups"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/release"
 	"github.com/aiviarium/rookery/rookery/platform/upgrade"
 )
@@ -64,12 +64,12 @@ func buildServer(d Deps) (*node.Facet, error) {
 	if d.Server == nil {
 		return nil, nil
 	}
-	f := &serverFacet{newBase(d, interfaces.Server, "magpie.server")}
+	f := &serverFacet{newBase(d, interfaces.PlatformServer, "magpie.server")}
 	d.Server.handled.Do(func() {
 		d.Platform.Jobs().Handle(UpgradeKind, api.JobHandlerFunc(f.upgradeJob), api.HandlerOptions{Once: true})
 		d.Platform.Jobs().Handle(RestoreKind, api.JobHandlerFunc(f.restoreJob), api.HandlerOptions{Once: true})
 	})
-	return f.bind(interfaces.Server, "magpie.server", map[string]handler{
+	return f.bind(interfaces.PlatformServer, "magpie.server", map[string]handler{
 		"Server.status":         f.status,
 		"Server.checkRelease":   f.checkRelease,
 		"Server.setAutoUpgrade": f.setAutoUpgrade,
@@ -531,7 +531,7 @@ func WatchReleases(ctx context.Context, d Deps) {
 	if d.Server == nil {
 		return
 	}
-	f := &serverFacet{newBase(d, interfaces.Server, "magpie.server")}
+	f := &serverFacet{newBase(d, interfaces.PlatformServer, "magpie.server")}
 	st := d.Platform.Storage()
 	for {
 		var wait time.Duration

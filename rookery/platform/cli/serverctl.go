@@ -15,12 +15,12 @@ import (
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/backup"
 	"github.com/aiviarium/rookery/rookery/platform/backups"
 	"github.com/aiviarium/rookery/rookery/platform/config"
 	"github.com/aiviarium/rookery/rookery/platform/hubclient"
 	"github.com/aiviarium/rookery/rookery/platform/install"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/release"
 	"github.com/aiviarium/rookery/rookery/platform/upgrade"
 	"github.com/aiviarium/rookery/rookery/platform/upgrade/apply"

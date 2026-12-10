@@ -3,8 +3,8 @@ package facets_test
 import (
 	"testing"
 
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 )
 
 const users = "magpie.users"

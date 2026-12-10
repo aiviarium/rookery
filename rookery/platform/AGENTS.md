@@ -17,8 +17,7 @@ Packages of the rookery module, under `github.com/aiviarium/rookery/rookery/plat
 | `upgrade/`, `upgrade/apply/` | The channel to the upgrade unit that runs as root, and the upgrader, on Sparrow's `upgrade` module |
 | `config/`, `serve/`, `slicectl/` | `server.json`; `magpie serve`, which runs Sparrow's `signin` module; the document controller |
 | `pg/`, `sqlite/` | The Postgres and SQLite backends, the only code that reaches a database |
-| `facets/` | The Sparrow facets that serve it all |
-| `interfaces/` | The interface definitions and `cmd/gen`, which writes `vectors/`, `docs/` and `packages/api/src/index.ts` |
+| `facets/`, `conform/` | The Sparrow facets that serve it all, and the helper that binds them to their interfaces in `../interfaces/` (`platform.go`) |
 | `packages/api/`, `packages/docs/` | The TypeScript packages for clients: the generated API and the documents' helpers |
 | `packages/replica/`, `replica/` | The live documents' Yjs replica, and the Go side that runs its bundle on Bun |
 | `internal/` | Helpers: ids, names, ranks, signals, and `hubtest` |
@@ -30,7 +29,7 @@ scripts/check platform          # the tests that need no Postgres, and the confo
 scripts/check pg                # every test on Postgres, in a throwaway Docker container
 scripts/check s3                # the byte stores on S3, against Garage in Docker
 scripts/check gen js            # the generated files are current; the Bun packages and the replica bundle
-make -C rookery/platform gen    # after changing interfaces/: vectors, docs and packages/api
+make -C rookery/platform gen    # after changing ../interfaces/: documents, vectors, docs and packages/api
 make -C rookery/platform pg-up  # a local Postgres for single tests; export what it prints as MAGPIE_TEST_POSTGRES
 ```
 

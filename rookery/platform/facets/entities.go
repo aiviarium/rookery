@@ -8,10 +8,10 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/entities"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 )
 
 // magpie.entities: entities of the schemes a caller declares (its

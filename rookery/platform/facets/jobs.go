@@ -11,9 +11,9 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 )
 
 type jobsFacet struct{ base }

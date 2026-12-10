@@ -25,7 +25,7 @@ func TestManifest(t *testing.T) {
 	if got.Component != "rookery" || got.Version != "0.3.0" || got.Commit != commit {
 		t.Fatalf("identity: %+v", got)
 	}
-	for _, d := range interfaces.All() {
+	for _, d := range interfaces.Rookery() {
 		if got.Provides[d.Name] != d.Version {
 			t.Errorf("provides %s = %q, want %s", d.Name, got.Provides[d.Name], d.Version)
 		}

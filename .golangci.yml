@@ -9,7 +9,6 @@ linters:
       # language, which reads best dot-imported.
       dot-import-whitelist:
         - github.com/aiviarium/rookery/rookery/interfaces/idl
-        - github.com/aiviarium/rookery/rookery/platform/interfaces/idl
   exclusions:
     # A copy of charmbracelet/x/vt, kept as close to upstream as its
     # README's changes allow.

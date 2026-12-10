@@ -9,8 +9,8 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/config"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 )
 
 // Status is magpie serve's own account of itself, from its local socket.

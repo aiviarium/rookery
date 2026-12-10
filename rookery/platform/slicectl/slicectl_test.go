@@ -13,10 +13,10 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
+	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/api/apitest"
 	"github.com/aiviarium/rookery/rookery/platform/facets"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
 	"github.com/aiviarium/rookery/rookery/platform/internal/hubtest"
 	"github.com/aiviarium/rookery/rookery/platform/slicectl"
 )
@@ -60,7 +60,7 @@ func (e *env) controller(onChange func(slicectl.Status)) *slicectl.Controller {
 	}
 	return slicectl.New(slicectl.Options{Connect: connect, Key: e.key, Slice: "magpie", Node: "magpie",
 		LinkSecret: "magpie-link", LinkCredential: linkCred, Admins: []string{hubtest.AdminGroup}, Members: []string{hubtest.MemberGroup},
-		Facets: fs, Interfaces: interfaces.Docs(interfaces.All()...),
+		Facets: fs, Interfaces: interfaces.Docs(interfaces.Platform()...),
 		ConfirmWithin: 3 * time.Second, Timeout: 3 * time.Second, Retry: 20 * time.Millisecond, OnChange: onChange})
 }
 

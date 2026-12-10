@@ -14,15 +14,15 @@ PG_URL   ?= postgres://magpie:magpie-test@127.0.0.1:$(PG_PORT)/postgres?sslmode=
 .PHONY: help gen pg-up pg-down dev-hub replica-bundle dist dist-files
 
 help:
-	@echo "gen            write the files generated from interfaces/: vectors, docs and packages/api"
+	@echo "gen            write the files generated from ../interfaces/: documents, vectors, docs and packages/api"
 	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT)); then MAGPIE_TEST_POSTGRES=... go test ./..."
 	@echo "dev-hub        the dev host on a fresh database of MAGPIE_TEST_POSTGRES (FRONTEND=DIR serves a client's build); prints one line of JSON"
 	@echo "replica-bundle build replica/bundle from packages/replica (bun install at the repository's root first)"
 	@echo "dist           the release's files in $(DIST): magpie for each system, magpie-install.sh, magpie-release.json, the client packages, SHA256SUMS"
 
 gen:
-	interfaces/heron/generate.sh
-	cd interfaces && $(GO) run ./cmd/gen
+	../interfaces/heron/generate.sh
+	cd ../interfaces && $(GO) run ./cmd/gen
 
 pg-up:
 	@if ! docker inspect $(PG_NAME) >/dev/null 2>&1; then \

@@ -13,9 +13,9 @@ import (
 
 	"github.com/aiviarium/sparrow/signin"
 
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 )
 
 // ---- accounts: Magpie's own sign-in, while it is on
@@ -29,8 +29,8 @@ func buildAccounts(d Deps) (*node.Facet, error) {
 	if d.Accounts == nil {
 		return nil, nil
 	}
-	f := &accountsFacet{newBase(d, interfaces.Accounts, "magpie.accounts")}
-	return f.bind(interfaces.Accounts, "magpie.accounts", map[string]handler{
+	f := &accountsFacet{newBase(d, interfaces.PlatformAccounts, "magpie.accounts")}
+	return f.bind(interfaces.PlatformAccounts, "magpie.accounts", map[string]handler{
 		"Accounts.list":        f.list,
 		"Accounts.get":         f.get,
 		"Accounts.invite":      f.invite,

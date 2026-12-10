@@ -8,12 +8,12 @@ import (
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/platform/release"
 )
 
 // calls are the interfaces the command line calls on a server.
-var calls = []*interfaces.Def{interfaces.Server}
+var calls = []*interfaces.Def{interfaces.PlatformServer}
 
 // serverProblems checks the interfaces the command line calls against the
 // facets of a schema, by name and range. A facet that is not there is

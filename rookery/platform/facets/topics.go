@@ -10,9 +10,9 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 )
 
 type topicsFacet struct{ base }

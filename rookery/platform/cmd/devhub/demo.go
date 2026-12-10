@@ -12,7 +12,7 @@ import (
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 
 	"github.com/aiviarium/rookery/rookery/platform/sources"
 )

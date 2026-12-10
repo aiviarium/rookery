@@ -16,9 +16,9 @@ import (
 	signinpg "github.com/aiviarium/sparrow/signin/pgstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/facets"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/pg/pgtest"
 	"github.com/aiviarium/rookery/rookery/platform/pg/store"
 	"github.com/aiviarium/rookery/rookery/platform/seal"

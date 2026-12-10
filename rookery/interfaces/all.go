@@ -79,3 +79,10 @@ var (
 	Local = define("rookery.local", "1.1.0", "rookery.local on rookery serve's local socket",
 		"This rookery serve's own state, on the local socket only, for the CLI on the same machine.")
 )
+
+// Rookery returns the interfaces the rookery program publishes, in the
+// order of the reference.
+func Rookery() []*Def {
+	return []*Def{Host, Provisioner, Feature, Hosts, Profiles, Provisioners, Machines, Services, Plugins, Access, Vcs, Forges,
+		Catalogue, Packages, Secrets, Accounts, Jobs, Audit, Release, Server, Web, Console, Local}
+}

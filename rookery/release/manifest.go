@@ -35,7 +35,7 @@ func Manifest(version, commit string, calls []*interfaces.Def) *compat.Manifest 
 	m := &compat.Manifest{Schema: compat.SchemaVersion, Component: Component,
 		Version: ManifestVersion(version), Commit: buildCommit(commit),
 		Provides: map[string]string{}, Requires: map[string]string{}}
-	for _, d := range interfaces.All() {
+	for _, d := range interfaces.Rookery() {
 		m.Provides[d.Name] = d.Version
 	}
 	m.Provides["sparrow.protocol"] = compat.ProtocolVersion(session.ProtocolVersion)

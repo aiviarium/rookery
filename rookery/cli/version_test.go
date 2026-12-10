@@ -41,7 +41,7 @@ func TestVersionJSON(t *testing.T) {
 // interfaces its manifest requires.
 func TestCallsCoverTheCommandLine(t *testing.T) {
 	onNode := map[string]bool{}
-	for _, d := range interfaces.All() {
+	for _, d := range interfaces.Rookery() {
 		if strings.HasSuffix(d.Implementers, "on node rookery") {
 			onNode[d.Name] = true
 		}

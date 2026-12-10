@@ -12,14 +12,15 @@ The reference of every interface is on the
 
 | Path | What it is |
 | --- | --- |
-| `heron/<name>/index.heron` | One Heron tree per interface, such as `heron/rookery.host/index.heron`. `heron/lib.heron` holds the library types every interface may reach, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`; `heron/lib/` those a few include. |
+| `heron/<name>/index.heron` | One Heron tree per interface, such as `heron/rookery.host/index.heron`. `heron/lib.heron` holds the library types every interface may reach, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`; `heron/lib/` those a few include, and `heron/lib/platform.heron` those of the platform's interfaces. |
 | `heron/generate.sh` | Writes `documents/` from the trees with `heron generate sparrow`, at the heron version it pins; `--check` fails on a stale document. |
 | `documents/` | Generated. Each interface's canonical document, which the Go package embeds. |
-| `all.go` | The interfaces in order, with who implements them, their summaries and their retired ids. |
+| `all.go`, `platform.go` | The interfaces in order, with who implements them, their summaries and their retired ids: the rookery program's (`Rookery`) and the platform's program's (`Platform`), which share `rookery.access`, `rookery.secrets`, `rookery.jobs` and `rookery.audit`. |
 | `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
 | `internal/gen/`, `cmd/gen/` | The generator. |
+| `docs/` | Generated. The reference page of every interface, and `README.md` the list. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list of the current documents. |
-| `../sdk/src/generated.ts`, `../../api/src/index.ts` | Generated. The TypeScript types and method descriptors of the SDK (the platform's interfaces and the internal ones) and of `@aiviarium/rookery-api` (every published interface, for clients such as Crow's Rookery integration). |
+| `../../api/src/index.ts`, `../platform/packages/api/src/index.ts` | Generated. The TypeScript types and method descriptors of `@aiviarium/rookery-api`, every interface the rookery program publishes, and of the platform's client package, every interface its program publishes. |
 
 Run `go test ./...` here to check the definitions, the conformance helpers
 and that the generated files are up to date.
@@ -44,7 +45,7 @@ IDs are part of the wire format, so every ID is written down.
    codes it answers with (`annotation("rookery.errors", [...])`).
 2. Put new types in the same tree, with an entry and an ID from 128. Use a
    library type when one fits rather than defining another.
-3. Raise the minor version in the tree and in `all.go` (1.0.0 to 1.1.0).
+3. Raise the minor version in the tree and in `all.go` or `platform.go` (1.0.0 to 1.1.0).
 4. Run `heron/generate.sh`, `go run ./cmd/gen`, then `go test ./...`.
 5. Commit the source and the generated files together.
 

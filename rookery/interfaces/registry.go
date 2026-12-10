@@ -5,7 +5,8 @@
 // canonical document to documents/, which this package embeds.
 //
 // Everything else is generated from the documents: the hashes and test
-// vectors in vectors/ and the TypeScript types (go run ./cmd/gen).
+// vectors in vectors/, the reference in docs/ and the TypeScript types
+// (go run ./cmd/gen).
 package interfaces
 
 import (
@@ -45,6 +46,9 @@ type Def struct {
 	// Summary is a short paragraph on what it covers, for its reference
 	// page. Interface documents carry no annotations of their own.
 	Summary string
+	// Internal marks an interface between parts of Rookery that ship
+	// together (defineInternal).
+	Internal bool
 
 	once    sync.Once
 	iface   *schema.Interface
@@ -123,7 +127,7 @@ func (d *Def) Err() error {
 	return d.err
 }
 
-var registry []*Def
+var registry, internal []*Def
 
 func define(name, version, implementers, summary string) *Def {
 	d := &Def{Name: name, Version: version, Implementers: implementers, Summary: summary}
@@ -131,8 +135,32 @@ func define(name, version, implementers, summary string) *Def {
 	return d
 }
 
+// defineInternal defines an interface between parts of Rookery that ship
+// together, such as the platform's server and its local command line. It
+// has no vectors or reference page, and may change in any release.
+func defineInternal(name, version, implementers, summary string) *Def {
+	d := &Def{Name: name, Version: version, Implementers: implementers, Summary: summary, Internal: true}
+	internal = append(internal, d)
+	return d
+}
+
+// Foreign wraps an interface another project defines, such as Sparrow's
+// sparrow.directory, so a facet can implement it with conform. It is not
+// one of All: its vectors and reference are its own project's.
+func Foreign(iface *schema.Interface, implementers, summary string) *Def {
+	d := &Def{Name: iface.Name, Version: iface.Version, Implementers: implementers, Summary: summary}
+	d.once.Do(func() {
+		d.iface = iface.Clone()
+		d.hash, d.err = d.iface.Hash()
+	})
+	return d
+}
+
 // All returns every published interface, in the order of the reference.
 func All() []*Def { return append([]*Def{}, registry...) }
+
+// Internal returns the internal interfaces.
+func Internal() []*Def { return append([]*Def{}, internal...) }
 
 // TypeErrorDetail is the core library's ErrorDetail, the typed details of
 // an error, which travel in Error.details as the dynamic value [82, detail].

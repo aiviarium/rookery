@@ -11,7 +11,7 @@ import (
 	"github.com/aiviarium/sparrow/go/compat"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 )
 
 // Component is Magpie's name in release manifests.
@@ -35,7 +35,7 @@ func Manifest(version, commit string) *compat.Manifest {
 	m := &compat.Manifest{Schema: compat.SchemaVersion, Component: Component,
 		Version: ManifestVersion(version), Commit: buildCommit(commit),
 		Provides: map[string]string{}, Requires: map[string]string{}}
-	for _, d := range append(interfaces.All(), interfaces.Directory) {
+	for _, d := range append(interfaces.Platform(), interfaces.Directory) {
 		m.Provides[d.Name] = d.Version
 	}
 	protocol := compat.ProtocolVersion(session.ProtocolVersion)

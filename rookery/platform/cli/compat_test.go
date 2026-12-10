@@ -10,7 +10,7 @@ import (
 	"github.com/aiviarium/sparrow/go/compat"
 	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 )
 
 // annotated is a schema whose facets implement documents the hub holds,
@@ -31,7 +31,7 @@ func annotated(facets ...[3]any) *schema.Schema {
 }
 
 func TestServerProblems(t *testing.T) {
-	d := interfaces.Server
+	d := interfaces.PlatformServer
 	other := func(s string) []byte { x := sha256.Sum256([]byte(s)); return x[:] }
 	minor := func(v string) string {
 		maj, _, _ := strings.Cut(d.Version, ".")

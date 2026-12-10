@@ -81,7 +81,7 @@ func core() ([]schema.TypeDef, []schema.Sigil) {
 	coreOnce.Do(func() {
 		types := map[uint64]schema.TypeDef{}
 		sigils := map[uint64]schema.Sigil{}
-		for _, d := range interfaces.All() {
+		for _, d := range interfaces.Rookery() {
 			i := d.Interface()
 			for _, t := range i.Types {
 				if t.ID < firstOwn {

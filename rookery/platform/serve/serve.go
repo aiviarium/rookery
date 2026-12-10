@@ -34,13 +34,13 @@ import (
 	signinpg "github.com/aiviarium/sparrow/signin/pgstore"
 	signinsqlite "github.com/aiviarium/sparrow/signin/sqlitestore"
 
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/config"
+	"github.com/aiviarium/rookery/rookery/platform/conform"
 	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/facets"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform"
-	"github.com/aiviarium/rookery/rookery/platform/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/parts"
 	"github.com/aiviarium/rookery/rookery/platform/pg"
 	pgstore "github.com/aiviarium/rookery/rookery/platform/pg/store"
@@ -162,7 +162,7 @@ func Run(ctx context.Context, o Options) error {
 	ho.Slice, ho.Node = c.Hub.Slice, link.ID
 	ho.LinkSecret, ho.LinkCredential = config.LinkSecret, cred
 	ho.Admins, ho.Members = c.Access.Admins, c.Access.Members
-	ho.Facets, ho.Interfaces = hubFacets, interfaces.Docs(interfaces.All()...)
+	ho.Facets, ho.Interfaces = hubFacets, interfaces.Docs(interfaces.Platform()...)
 	ho.Log = log.With("part", "hub")
 	if o.Ready != nil {
 		onChange := ho.OnChange
@@ -407,8 +407,8 @@ func LinkCredential(path string) (string, error) {
 const LocalFacet = "magpie.local"
 
 func (s *Server) localFacet() (*node.Facet, error) {
-	t := sval.New(conform.Facet(interfaces.Local, LocalFacet))
-	return conform.Bind(interfaces.Local, LocalFacet, map[string]session.Handler{
+	t := sval.New(conform.Facet(interfaces.PlatformLocal, LocalFacet))
+	return conform.Bind(interfaces.PlatformLocal, LocalFacet, map[string]session.Handler{
 		"Local.status": session.HandlerFunc(func(ctx context.Context, _ *session.ServerCall) (any, error) {
 			v := s.ctl.Status()
 			mig, err := s.store.Migration(ctx)
