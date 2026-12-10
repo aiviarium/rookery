@@ -174,6 +174,23 @@ func Restore(ctx context.Context, d Database, path string) error {
 	return nil
 }
 
+// Query runs one statement with psql and answers what it printed: each row
+// on a line, its values apart by |, with no header.
+func Query(ctx context.Context, d Database, statement string) (string, error) {
+	cmd, done, err := d.tool(ctx, "psql", "--no-psqlrc", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--command", statement)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fail(ctx, "asking "+d.String(), err, stderr.Bytes())
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // tool is the command of one of Postgres's tools against the database, and
 // a function that removes the password file it made.
 func (d Database) tool(ctx context.Context, name string, args ...string) (*exec.Cmd, func(), error) {

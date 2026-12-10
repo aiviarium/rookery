@@ -230,6 +230,7 @@ func (i *Installer) directories(ctx context.Context) (string, error) {
 		{config.SecretsDir(config.DataDir), 0o750, 0, gid},
 		{config.HubDir(config.DataDir), 0o711, uid, gid},
 		{config.ServeDir(config.DataDir), 0o700, uid, gid},
+		{config.BackupsDir(config.DataDir), 0o700, uid, gid},
 		{acmeDir(), 0o700, uid, gid},
 	} {
 		c, err := ensureDir(d.path, d.mode, d.uid, d.gid)

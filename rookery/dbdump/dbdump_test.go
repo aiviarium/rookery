@@ -148,6 +148,9 @@ func TestDumpAndRestoreADatabase(t *testing.T) {
 	if n := count("app_a.notes"); n != 2 {
 		t.Fatalf("the restored table holds %d rows, want the 2 of the dump", n)
 	}
+	if out, err := Query(ctx, d, "SELECT count(*) FROM app_a.notes"); err != nil || out != "2" {
+		t.Fatalf("psql answers %q, %v for the 2 rows", out, err)
+	}
 	var later bool
 	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'app_b')").Scan(&later); err != nil || later {
 		t.Fatalf("a schema made after the dump stays: %v %v", later, err)

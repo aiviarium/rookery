@@ -3,7 +3,6 @@ package upgrade
 import (
 	"context"
 	"errors"
-	"path/filepath"
 
 	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
@@ -30,7 +29,7 @@ func restoreApply(ctx context.Context, o Options) (State, error) {
 	if c.DataDir == "" {
 		return j.Fail(Failed, "server.json names no data directory"), nil
 	}
-	path := backup.Path(filepath.Join(c.DataDir, "backups"), o.Request.Backup)
+	path := backup.Path(config.BackupsDir(c.DataDir), o.Request.Backup)
 	j.Logf("info", "restoring %s", path)
 	err = backup.Restore(ctx, backup.RestoreOptions{
 		Server: c, ServerFile: o.Layout.ServerFile, NewestSchema: store.NewestVersion,

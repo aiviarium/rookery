@@ -54,6 +54,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/cli"
 )
 
@@ -527,8 +528,48 @@ func TestInstallOverSSH(t *testing.T) {
 	appliesTook := time.Since(applyAt)
 	machinesAt := time.Now()
 	provisionMachines(t, images5, true, true)
-	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; the applies: %.1f s; the machines: %.1f s; end to end: %.1f s", installed.Seconds(),
-		hostsTook.Seconds(), appliesTook.Seconds(), time.Since(machinesAt).Seconds(), time.Since(start).Seconds())
+	machinesTook := time.Since(machinesAt)
+	restoreAt := time.Now()
+	backupAndRestore(t)
+	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; the applies: %.1f s; the machines: %.1f s; the backup and restore: %.1f s; end to end: %.1f s", installed.Seconds(),
+		hostsTook.Seconds(), appliesTook.Seconds(), machinesTook.Seconds(), time.Since(restoreAt).Seconds(), time.Since(start).Seconds())
+}
+
+// backupAndRestore takes a backup over the hub and keeps it in the server's
+// backups folder (rookery.backup): a restore from there through the hub
+// refuses the hosts the server holds, as only root on the server can force
+// one, and after a forced one the person stays signed in and the hosts
+// link again.
+func backupAndRestore(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	timed(t, "a backup over the hub, restored on the server", func() {
+		f := filepath.Join(t.TempDir(), backup.Name(time.Now()))
+		rkMust(t, ctx, "server", "backup", "--out", f)
+		rkMust(t, ctx, "server", "backup", "upload", f)
+		if out := rkMust(t, ctx, "server", "backup", "list", "--json"); !strings.Contains(out, filepath.Base(f)) {
+			t.Fatalf("the server's backups lack %s:\n%s", filepath.Base(f), out)
+		}
+		if out, errOut, code := rk(t, ctx, nil, "server", "restore-here", filepath.Base(f), "--no-follow"); code == 0 || !strings.Contains(out+errOut, "holds hosts or users") {
+			t.Fatalf("a restore through the hub over the server's hosts exited %d:\n%s%s", code, out, errOut)
+		}
+		if o, err := inside(t, 4*time.Minute, "rookery server restore --force /var/lib/rookery/backups/"+filepath.Base(f)); err != nil {
+			t.Fatalf("rookery server restore --force: %v\n%s", err, o)
+		}
+		for _, h := range hostBoxes {
+			deadline := time.Now().Add(2 * time.Minute)
+			for {
+				out, errOut, code := rk(t, ctx, nil, "exec", h.name, "--", "true")
+				if code == 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s does not answer within 2 min of the restore: %s%s", h.name, out, errOut)
+				}
+				time.Sleep(time.Second)
+			}
+		}
+	})
 }
 
 // signedIn is what installSignedIn leaves: the install's output, and the

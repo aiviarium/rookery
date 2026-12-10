@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -64,10 +65,27 @@ func HasData(ctx context.Context, url, namespace string, prefixes ...string) (bo
 	}
 	defer c.Close(ctx)
 	var has bool
-	err = c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rookery.storage s, unnest($2::text[]) p WHERE s.namespace = $1 AND starts_with(s.key, p))
-		OR EXISTS (SELECT 1 FROM rookery.entities) OR EXISTS (SELECT 1 FROM rookery.blobs)`, namespace, prefixes).Scan(&has)
+	err = c.QueryRow(ctx, HasDataQuery(namespace, prefixes...)).Scan(&has)
 	if noSchema(err) {
 		return false, nil
 	}
 	return has, err
+}
+
+// SchemaQuery answers whether the database has the platform's schema, for
+// a process that asks with psql: a restore that runs as root reaches a
+// database on its Unix socket only as the account that is its role.
+const SchemaQuery = `SELECT to_regclass('rookery.storage') IS NOT NULL`
+
+// HasDataQuery is the statement of HasData, for a process that asks with
+// psql once SchemaQuery answers true. The values are the caller's
+// constants, written in as literals.
+func HasDataQuery(namespace string, prefixes ...string) string {
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	ps := make([]string, len(prefixes))
+	for i, p := range prefixes {
+		ps[i] = quote(p)
+	}
+	return `SELECT EXISTS (SELECT 1 FROM rookery.storage s, unnest(ARRAY[` + strings.Join(ps, ", ") + `]::text[]) p WHERE s.namespace = ` + quote(namespace) + ` AND starts_with(s.key, p))
+		OR EXISTS (SELECT 1 FROM rookery.entities) OR EXISTS (SELECT 1 FROM rookery.blobs)`
 }

@@ -56,7 +56,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.ServeDir(config.DataDir) + ` ` + config.UpgradeRequestDir + ` ` + acmeDir() + `
+ReadWritePaths=` + config.ServeDir(config.DataDir) + ` ` + config.BackupsDir(config.DataDir) + ` ` + config.UpgradeRequestDir + ` ` + acmeDir() + `
 
 [Install]
 WantedBy=multi-user.target

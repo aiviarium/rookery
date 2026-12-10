@@ -131,12 +131,14 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 		return err
 	}
 	defer os.RemoveAll(st.dir)
-	has, err := hasData(ctx, o.Server)
-	if err != nil {
-		return fmt.Errorf("backup: looking for data to replace: %w", err)
-	}
-	if has && !o.Force {
-		return errors.New("backup: this install holds hosts or users; restore with --force to replace it")
+	if !o.Force {
+		has, err := hasData(ctx, o.Server)
+		if err != nil {
+			return fmt.Errorf("backup: looking for data to replace: %w", err)
+		}
+		if has {
+			return errors.New("backup: this install holds hosts or users; restore with --force to replace it")
+		}
 	}
 	logf("info", "the archive checks out: "+joinFiles(st.manifest.Files))
 	if _, err := o.System.Run(ctx, nil, "systemctl", "stop", o.Service); err != nil {
@@ -356,6 +358,12 @@ func hasData(ctx context.Context, c *config.Server) (bool, error) {
 	url, err := c.DatabaseURL()
 	if err != nil {
 		return false, err
+	}
+	if d := dbdump.Of(url); d.User != "" {
+		// A restore runs as root, and a database on its Unix socket takes
+		// only the account that is its role: it asks as the tools do.
+		d.Dir = config.ServeDir(c.DataDir)
+		return store.PostgresHasDataAs(ctx, d)
 	}
 	return store.PostgresHasData(ctx, url)
 }

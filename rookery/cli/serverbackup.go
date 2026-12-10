@@ -91,7 +91,7 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 		if err != nil {
 			return fmt.Errorf("finding the server's backups folder: %w", err)
 		}
-		dir = filepath.Join(c.DataDir, "backups")
+		dir = config.BackupsDir(c.DataDir)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}

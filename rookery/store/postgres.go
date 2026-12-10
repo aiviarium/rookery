@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	"github.com/aiviarium/rookery/rookery/dbdump"
 	"github.com/aiviarium/rookery/rookery/platform/pg"
 )
 
@@ -21,4 +22,15 @@ func PostgresVersion(ctx context.Context, url string) (int, error) {
 // is forced.
 func PostgresHasData(ctx context.Context, url string) (bool, error) {
 	return pg.HasData(ctx, url, "rookery", hostsPrefix, linksPrefix)
+}
+
+// PostgresHasDataAs is PostgresHasData asked with psql as dbdump's tools ask:
+// as the account that is the database's role, for a restore that runs as
+// root on a database on its Unix socket.
+func PostgresHasDataAs(ctx context.Context, d dbdump.Database) (bool, error) {
+	if out, err := dbdump.Query(ctx, d, pg.SchemaQuery); err != nil || out != "t" {
+		return false, err
+	}
+	out, err := dbdump.Query(ctx, d, pg.HasDataQuery("rookery", hostsPrefix, linksPrefix))
+	return out == "t", err
 }

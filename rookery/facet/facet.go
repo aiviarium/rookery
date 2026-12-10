@@ -129,7 +129,7 @@ type Backup struct {
 func BackupFor(c *config.Server, serverFile string) *Backup {
 	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
 		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile),
-		RelayFile:  config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups")}
+		RelayFile:  config.RelayFile, BackupsDir: config.BackupsDir(c.DataDir)}
 	return b
 }
 

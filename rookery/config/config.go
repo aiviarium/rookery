@@ -76,6 +76,10 @@ func HubDir(data string) string { return filepath.Join(data, hubDir) }
 // the plugins' folders.
 func ServeDir(data string) string { return filepath.Join(data, serveDir) }
 
+// BackupsDir is the server's backups folder in a data directory: the
+// archives rookery serve keeps, lists and sends, and a restore reads.
+func BackupsDir(data string) string { return filepath.Join(data, "backups") }
+
 // StoreFile is the SQLite database of rookery serve's store, in its
 // directory, when server.json names no Postgres database.
 func StoreFile(data string) string { return filepath.Join(ServeDir(data), "store.db") }
