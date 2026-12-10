@@ -143,8 +143,8 @@ hub `sparrow hub` runs there with none.
 
 <rule id="single_machine_hosts" refs="system.server">
 <while>it runs as a [single-machine install](#topology.shape.single_machine)</while>
-<must>refuse a host invite for any host but the machine itself, saying that more hosts need a server install</must>
-<rationale>the local hub listens on loopback alone</rationale>
+<must>take one host, the machine itself, with an invite that names the local hub's address and pin, and refuse an invite for a second host and a host added over SSH, saying that more hosts need a server install</must>
+<rationale>the local hub listens on loopback alone, so only a host daemon on the same machine reaches it</rationale>
 </rule>
 
 <rule id="local_hub_client" refs="system.command_line">

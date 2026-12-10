@@ -235,7 +235,11 @@ const (
 // join. Its hub link comes when it joins.
 func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any, error) {
 	if h.d.Single {
-		return nil, h.single()
+		if page, err := h.d.State.Hosts().List(ctx, rk.HostQuery{Limit: 1}); err != nil {
+			return nil, err
+		} else if len(page.Hosts) > 0 {
+			return nil, h.single()
+		}
 	}
 	in, err := call.Input()
 	if err != nil {
@@ -252,7 +256,7 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if life > MaxInviteLife {
 		return nil, h.t.Invalid([]string{"expiresInMs"}, "a host invite works for a day at most")
 	}
-	if h.d.EdgeURL == "" {
+	if h.d.EdgeURL == "" && !h.d.Single {
 		return nil, h.noEdge()
 	}
 	c := h.d.Caller(ctx, call)
@@ -408,7 +412,7 @@ func validName(s string) bool {
 	return true
 }
 
-// single refuses a host invite on a single machine, whose hub listens on
+// single refuses a second host on a single machine, whose hub listens on
 // loopback: the machine itself is its one host (rookery.topology.single_machine_hosts).
 func (h *hostsFacet) single() error {
 	const msg = "this is a single-machine install, whose hub listens on loopback only: more hosts need a server install"

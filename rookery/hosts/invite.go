@@ -20,7 +20,13 @@ var errNoEdge = errors.New("this server has no edge address for hosts to link to
 // enrolment minted for the host's node in Rookery's slice
 // (rookery.hosts.enrolment.invite_token).
 func HostInvite(ctx context.Context, d facet.Deps, x rk.Host, life time.Duration) (*enrol.Invite, time.Time, error) {
-	if d.EdgeURL == "" {
+	hub := d.EdgeURL
+	if d.Single {
+		// The machine itself reaches the local hub where this server does
+		// (rookery.topology.single_machine_hosts).
+		hub = d.HubURL
+	}
+	if hub == "" {
 		return nil, time.Time{}, errNoEdge
 	}
 	if d.HubPin == nil || d.Hub == nil {
@@ -35,5 +41,5 @@ func HostInvite(ctx context.Context, d facet.Deps, x rk.Host, life time.Duration
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	return &enrol.Invite{Hub: d.EdgeURL, Pin: pin, Host: id, Name: x.Name, Token: tok}, exp, nil
+	return &enrol.Invite{Hub: hub, Pin: pin, Host: id, Name: x.Name, Token: tok}, exp, nil
 }

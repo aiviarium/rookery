@@ -53,25 +53,67 @@ func TestIntegrationSingleMachine(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	linked := &marker{text: "rookery serve is linked to the hub", seen: make(chan struct{})}
-	run := func(w *marker, args ...string) (out, errOut string, code int) {
+	run := func(args ...string) (out, errOut string, code int) {
 		var o, e strings.Builder
 		env := &cli.Env{Version: "test", Stdout: &o, Stderr: &e, Wiring: cli.Wiring{NewSecretKey: seal.Generate, ServePlugins: servePlugins}}
-		if w != nil {
-			env.Stderr = w
-		}
 		code = cli.Run(ctx, env, args)
 		return o.String(), e.String(), code
 	}
 
 	// With no hub running there is nothing to serve on, and nothing is made.
-	if _, errOut, code := run(nil, "serve"); code == 0 || !strings.Contains(errOut, `no hub: start one with "sparrow hub"`) {
+	if _, errOut, code := run("serve"); code == 0 || !strings.Contains(errOut, `no hub: start one with "sparrow hub"`) {
 		t.Fatalf("rookery serve with no hub: exit %d, %q", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "state")); !os.IsNotExist(err) {
 		t.Fatalf("rookery serve made its state with no hub: %v", err)
 	}
 
+	stop := startLocal(t, ctx, sparrow)
+
+	// The CLI finds the hub by Sparrow's descriptor and signs in with the
+	// administrator's key: nobody signed in.
+	out, errOut, code := run("host", "list", "--json")
+	if code != 0 {
+		t.Fatalf("host list through the hub: exit %d, %s", code, errOut)
+	}
+	var hosts []map[string]any
+	if err := json.Unmarshal([]byte(out), &hosts); err != nil || len(hosts) != 0 {
+		t.Fatalf("hosts %q (%v), want none", out, err)
+	}
+	// The machine itself is the one host there can be: its invite names
+	// the local hub, and no other host can join.
+	if out, errOut, code := run("host", "invite", "me"); code != 0 || !strings.Contains(out, "rookery host join rkhost1.") {
+		t.Fatalf("host invite for the machine itself: exit %d, %q %q", code, out, errOut)
+	}
+	if _, errOut, code := run("host", "invite", "studio"); code == 0 || !strings.Contains(errOut, "more hosts need a server install") {
+		t.Fatalf("host invite: exit %d, %q", code, errOut)
+	}
+	// There are no accounts: nobody signs in.
+	if _, errOut, code := run("user", "list"); code == 0 {
+		t.Fatalf("user list worked on a single machine (%s)", errOut)
+	}
+
+	state := filepath.Join(dir, "state", "rookery")
+	for _, f := range []string{"rookery.db", "blobs", "seal.key"} {
+		if _, err := os.Stat(filepath.Join(state, f)); err != nil {
+			t.Errorf("single machine's state: %v", err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(state, "seal.key")); err == nil && fi.Mode().Perm() != 0o600 {
+		t.Errorf("seal.key has mode %v, want 0600", fi.Mode().Perm())
+	}
+
+	if code := stop(); code != 0 {
+		t.Fatalf("rookery serve exited %d", code)
+	}
+}
+
+// startLocal runs `sparrow hub` with no config and `rookery serve` on it,
+// as on a single machine, until rookery serve is linked to the hub; stop
+// ends both and returns rookery serve's exit code.
+func startLocal(t *testing.T, ctx context.Context, sparrow string) (stop func() int) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(ctx)
 	hub := exec.CommandContext(ctx, sparrow, "hub", "-port", "0")
 	hub.Stderr = os.Stderr
 	hub.Cancel = func() error { return hub.Process.Signal(os.Interrupt) }
@@ -105,8 +147,8 @@ func TestIntegrationSingleMachine(t *testing.T) {
 		t.Fatal("the hub never said it was ready")
 	}
 
+	linked := &marker{text: "rookery serve is linked to the hub", seen: make(chan struct{})}
 	sctx, stopServe := context.WithCancel(ctx)
-	defer stopServe()
 	serveDone := make(chan int, 1)
 	go func() {
 		env := &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: linked, Wiring: cli.Wiring{NewSecretKey: seal.Generate, ServePlugins: servePlugins}}
@@ -119,40 +161,11 @@ func TestIntegrationSingleMachine(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("rookery serve never linked to the hub")
 	}
-
-	// The CLI finds the hub by Sparrow's descriptor and signs in with the
-	// administrator's key: nobody signed in.
-	out, errOut, code := run(nil, "host", "list", "--json")
-	if code != 0 {
-		t.Fatalf("host list through the hub: exit %d, %s", code, errOut)
+	return func() int {
+		stopServe()
+		code := <-serveDone
+		cancel()
+		<-hubDone
+		return code
 	}
-	var hosts []map[string]any
-	if err := json.Unmarshal([]byte(out), &hosts); err != nil || len(hosts) != 0 {
-		t.Fatalf("hosts %q (%v), want none", out, err)
-	}
-	// No other host can join.
-	if _, errOut, code := run(nil, "host", "invite", "studio"); code == 0 || !strings.Contains(errOut, "more hosts need a server install") {
-		t.Fatalf("host invite: exit %d, %q", code, errOut)
-	}
-	// There are no accounts: nobody signs in.
-	if _, errOut, code := run(nil, "user", "list"); code == 0 {
-		t.Fatalf("user list worked on a single machine (%s)", errOut)
-	}
-
-	state := filepath.Join(dir, "state", "rookery")
-	for _, f := range []string{"rookery.db", "blobs", "seal.key"} {
-		if _, err := os.Stat(filepath.Join(state, f)); err != nil {
-			t.Errorf("single machine's state: %v", err)
-		}
-	}
-	if fi, err := os.Stat(filepath.Join(state, "seal.key")); err == nil && fi.Mode().Perm() != 0o600 {
-		t.Errorf("seal.key has mode %v, want 0600", fi.Mode().Perm())
-	}
-
-	stopServe()
-	if code := <-serveDone; code != 0 {
-		t.Fatalf("rookery serve exited %d", code)
-	}
-	cancel()
-	<-hubDone
 }

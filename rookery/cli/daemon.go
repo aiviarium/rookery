@@ -160,6 +160,13 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		o.Backup = facet.BackupFor(c, *path)
 	}
 	o.HubURL = serverHubURL(c)
+	if local != nil {
+		// The machine's own host dials the local hub where this server
+		// does (rookery.topology.single_machine_hosts).
+		if eps, err := local.endpoints(); err == nil && len(eps.Web) > 0 {
+			o.HubURL = eps.Web[0]
+		}
+	}
 	o.EdgeURL = serverEdgeURL(c)
 	if o.EdgeURL != "" && c.Install != nil {
 		a := install.FromSaved(c.Install)

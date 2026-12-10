@@ -199,3 +199,47 @@ func TestLinkFallsBackToWebSocket(t *testing.T) {
 		t.Fatalf("a wrong pin: %v", err)
 	}
 }
+
+// TestSingleMachineJoinsItself: a single-machine install takes the machine
+// itself as its one host, with an invite that names the local hub, and
+// refuses a second (rookery.topology.single_machine_hosts).
+func TestSingleMachineJoinsItself(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	hub, port, pin := edge(t, e, false)
+	o := e.ServeOptions()
+	o.Single, o.HubURL = true, hub
+	o.HubPin = func() (string, error) { return pin, nil }
+	e.Serve(o, true)
+
+	ada := e.Client(testenv.AdminToken)
+	e.Eventually("ada sees rookery.hosts", func() bool { return testenv.Sees(ada, "rookery.hosts") })
+	ht := sval.New(ada.Session().PeerFacet("rookery.hosts"))
+	ctx, cancel := context.WithTimeout(e.Ctx, 40*time.Second)
+	defer cancel()
+	invite := func(name string) (string, error) {
+		res, err := ada.Call(ctx, "rookery.hosts", "Hosts.invite", ht.MustStruct("HostInviteRequest", map[string]any{"name": name,
+			"type": ht.Enum("HostType.workstation"), "features": []any{}, "labels": map[string]any{}}))
+		if err != nil {
+			return "", err
+		}
+		inv, _ := ht.Fields("HostInvited", res)
+		iv, _ := ht.Fields("Invite", inv["invite"])
+		return sval.String(iv, "token"), nil
+	}
+	token, err := invite("studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := hostd.Join(ctx, token, hostd.JoinOptions{Layout: hostd.SingleLayout(t.TempDir()), Hostname: "studio",
+		Link: hubclient.LinkOptions{WebSocketPort: port}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Hub != hub || id.Pin != pin {
+		t.Fatalf("the host enrolled at %s with the pin %s, not the local hub", id.Hub, id.Pin)
+	}
+	if _, err := invite("bench"); err == nil || !strings.Contains(err.Error(), "more hosts need a server install") {
+		t.Fatalf("a second host's invite: %v", err)
+	}
+}
