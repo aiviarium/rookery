@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/aiviarium/rookery/rookery/platform/pg"
 	"github.com/aiviarium/rookery/rookery/platform/sqlite/migrations"
 )
 
@@ -55,9 +56,13 @@ func FileVersion(ctx context.Context, path string) (int, error) {
 	return int(v), nil
 }
 
-// NewestVersion is the newest migration of the SQLite store this program
-// knows: a backup made with a newer one is refused.
-func NewestVersion() int {
+// NewestVersion is the newest migration of a backend, BackendSQLite or
+// BackendPostgres, that this program knows: a backup made with a newer one
+// is refused. The backends number their migrations apart.
+func NewestVersion(backend string) int {
+	if backend == BackendPostgres {
+		return pg.NewestSchema()
+	}
 	ms, err := migrations.All()
 	if err != nil || len(ms) == 0 {
 		return 0

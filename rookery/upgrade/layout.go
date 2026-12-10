@@ -32,18 +32,19 @@ func DefaultLayout() Layout {
 		RequestDir: config.UpgradeRequestDir, ServerFile: config.ServerFile, UnitDir: install.UnitDir, Socket: config.SocketPath}
 }
 
-// stateBefore is the copy of rookery serve's store an upgrade keeps.
+// stateBefore is the copy of rookery serve's SQLite store an upgrade
+// keeps, and dumpBefore the dump of its Postgres database.
 func stateBefore(l Layout) string { return filepath.Join(l.BeforeDir(), "store.db") }
+func dumpBefore(l Layout) string  { return filepath.Join(l.BeforeDir(), "store.dump") }
 
-// statePath is rookery serve's SQLite store, in the data directory
-// server.json names; "" when it names none, cannot be read or keeps the
-// store in Postgres.
-func statePath(l Layout) string {
+// storeOf is the server's configuration, when it can be read and names a
+// data directory: what an upgrade keeps and puts back is the store it names.
+func storeOf(l Layout) *config.Server {
 	var c config.Server
-	if err := config.Read(l.ServerFile, &c); err != nil || c.DataDir == "" || c.Database != nil {
-		return ""
+	if err := config.Read(l.ServerFile, &c); err != nil || c.DataDir == "" {
+		return nil
 	}
-	return config.StoreFile(c.DataDir)
+	return &c
 }
 
 // unitFiles are the units whose files an upgrade keeps and puts back.

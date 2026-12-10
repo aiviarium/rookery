@@ -57,7 +57,7 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	o := backup.RestoreOptions{Server: c, ServerFile: *cfgPath, NewestSchema: store.NewestVersion(), Force: *force, KeepAddress: *keep,
+	o := backup.RestoreOptions{Server: c, ServerFile: *cfgPath, NewestSchema: store.NewestVersion, Force: *force, KeepAddress: *keep,
 		HubURL: install.HubURL(c), Version: e.Version, System: sys,
 		Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
 	return backup.Restore(ctx, o, archive)

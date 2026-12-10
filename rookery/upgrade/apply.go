@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/dbdump"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/release"
@@ -199,12 +200,17 @@ func fetchOthers(ctx context.Context, j *sparrowupgrade.Journal, dir string, f s
 }
 
 // keepState copies the state as it is: the new program may migrate it to a
-// schema the old one refuses, so a rollback needs the copy.
+// schema the old one refuses, so a rollback needs the copy. It is a SQLite
+// store's file, or a Postgres database's dump.
 func keepState(j *sparrowupgrade.Journal, l Layout) error {
-	sp := statePath(l)
-	if sp == "" {
+	c := storeOf(l)
+	if c == nil {
 		return nil
 	}
+	if c.Database != nil {
+		return keepDatabase(context.Background(), j, l, c)
+	}
+	sp := config.StoreFile(c.DataDir)
 	switch err := store.SnapshotFile(context.Background(), sp, stateBefore(l)); {
 	case err == nil:
 		// It holds sealed values and credentials, and before/ is open.
@@ -223,23 +229,73 @@ func keepState(j *sparrowupgrade.Journal, l Layout) error {
 	return nil
 }
 
+// database is the Postgres database server.json names, as the upgrade
+// reaches it.
+func database(l Layout, c *config.Server) (dbdump.Database, error) {
+	url, err := c.DatabaseURL()
+	if err != nil {
+		return dbdump.Database{}, err
+	}
+	d := dbdump.Of(url)
+	d.Dir = l.BeforeDir()
+	return d, nil
+}
+
+// keepDatabase dumps the server's Postgres database, which only the
+// server's account and root read. An upgrade that cannot keep it replaces
+// nothing.
+func keepDatabase(ctx context.Context, j *sparrowupgrade.Journal, l Layout, c *config.Server) error {
+	d, err := database(l, c)
+	if err != nil {
+		return err
+	}
+	kept := dumpBefore(l)
+	// A dump of an earlier try is not this one.
+	if err := os.Remove(kept); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := dbdump.Dump(ctx, d, kept); err != nil {
+		return fmt.Errorf("keeping the database: %w", err)
+	}
+	if err := chownAccount(kept); err != nil {
+		return fmt.Errorf("giving the kept database to %s: %w", config.Account, err)
+	}
+	j.Logf("info", "kept %s in %s", d, kept)
+	return nil
+}
+
 // restoreState puts the state kept before the upgrade back, with rookery
 // serve stopped: the new program may have migrated it past what the old
 // one reads. Nothing kept (no state existed) leaves the state alone.
 func restoreState(ctx context.Context, j *sparrowupgrade.Journal, o Options) error {
 	l := o.Layout
-	sp, kept := statePath(l), stateBefore(l)
+	c := storeOf(l)
+	if c == nil {
+		return nil
+	}
+	kept, sp := stateBefore(l), config.StoreFile(c.DataDir)
+	if c.Database != nil {
+		kept = dumpBefore(l)
+	}
 	if _, err := os.Stat(kept); err != nil {
-		if errors.Is(err, os.ErrNotExist) || sp == "" {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	if sp == "" {
-		return nil
-	}
 	if _, err := o.System.Run(ctx, nil, "systemctl", "stop", install.ServeUnit); err != nil {
 		return fmt.Errorf("stopping %s: %w", install.ServeUnit, err)
+	}
+	if c.Database != nil {
+		d, err := database(l, c)
+		if err != nil {
+			return err
+		}
+		if err := dbdump.Restore(ctx, d, kept); err != nil {
+			return fmt.Errorf("putting the database back: %w (the dump before the upgrade is %s)", err, kept)
+		}
+		j.Logf("info", "put %s back as it was before the upgrade", d)
+		return nil
 	}
 	// The write-ahead log and its index belong to the database that goes.
 	for _, ext := range []string{"-wal", "-shm"} {

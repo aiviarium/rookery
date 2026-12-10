@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/dbdump"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/store"
@@ -37,9 +38,10 @@ type RestoreOptions struct {
 	// EtcDir is where the machine's own configuration is (default
 	// config.EtcDir).
 	EtcDir string
-	// NewestSchema is the newest state migration this program knows; a
-	// restore refuses an archive newer than it.
-	NewestSchema int
+	// NewestSchema is the newest state migration of a backend that this
+	// program knows (store.NewestVersion); a restore refuses an archive
+	// newer than it.
+	NewestSchema func(backend string) int
 	// Force replaces an install that holds hosts or users.
 	Force bool
 	// Chown gives a restored file to the rookery account, as the install
@@ -129,7 +131,7 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 		return err
 	}
 	defer os.RemoveAll(st.dir)
-	has, err := store.HasData(ctx, config.StoreFile(dataDir))
+	has, err := hasData(ctx, o.Server)
 	if err != nil {
 		return fmt.Errorf("backup: looking for data to replace: %w", err)
 	}
@@ -300,6 +302,13 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 			return fail(fmt.Errorf("backup: %s does not hold %s; make it with `rookery server backup`", path, name))
 		}
 	}
+	backend := st.backend()
+	if want := serverBackend(o.Server); backend != want {
+		return fail(fmt.Errorf("backup: %s holds the state of a %s server, and this server keeps its state in %s: restore it on a server of the same kind", path, backend, want))
+	}
+	if !st.listed(stateName(backend)) {
+		return fail(fmt.Errorf("backup: %s does not hold %s; make it with `rookery server backup`", path, stateName(backend)))
+	}
 	for _, mf := range st.manifest.Files {
 		sum, ok := sums[mf.Path]
 		if !ok {
@@ -309,14 +318,46 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 			return fail(fmt.Errorf("backup: %s in %s does not match its manifest", mf.Path, path))
 		}
 	}
-	v, err := store.FileVersion(ctx, st.file(StoreName))
-	if err != nil {
-		return fail(fmt.Errorf("backup: the archive's store: %w", err))
+	v := st.manifest.Schema
+	if backend == store.BackendSQLite {
+		var err error
+		if v, err = store.FileVersion(ctx, st.file(StoreName)); err != nil {
+			return fail(fmt.Errorf("backup: the archive's store: %w", err))
+		}
 	}
-	if o.NewestSchema > 0 && v > o.NewestSchema {
-		return fail(fmt.Errorf("backup: %s was made by a newer rookery (store %d); this one knows %d: upgrade rookery first", path, v, o.NewestSchema))
+	if newest := o.NewestSchema; newest != nil && v > newest(backend) {
+		return fail(fmt.Errorf("backup: %s was made by a newer rookery (store %d); this one knows %d: upgrade rookery first", path, v, newest(backend)))
 	}
 	return st, nil
+}
+
+// backend is the kind of database the archive's state is of: a manifest
+// that names none is SQLite's.
+func (s *staged) backend() string {
+	if s.manifest.Backend == "" {
+		return store.BackendSQLite
+	}
+	return s.manifest.Backend
+}
+
+// serverBackend is the kind of database a server keeps its state in.
+func serverBackend(c *config.Server) string {
+	if c.Database != nil {
+		return store.BackendPostgres
+	}
+	return store.BackendSQLite
+}
+
+// hasData reports whether the server's state holds hosts or users.
+func hasData(ctx context.Context, c *config.Server) (bool, error) {
+	if c.Database == nil {
+		return store.HasData(ctx, config.StoreFile(c.DataDir))
+	}
+	url, err := c.DatabaseURL()
+	if err != nil {
+		return false, err
+	}
+	return store.PostgresHasData(ctx, url)
 }
 
 func (s *staged) manifestFile(name string) (ManifestFile, bool) {
@@ -340,6 +381,9 @@ func destOf(o RestoreOptions, name string) (string, bool) {
 	switch {
 	case name == StoreName:
 		return config.StoreFile(data), true
+	case name == StoreDumpName:
+		// It goes into the database, not into a file.
+		return "", true
 	case name == "etc/server.json":
 		return o.ServerFile, true
 	case strings.HasPrefix(name, "etc/") && base != "":
@@ -360,6 +404,9 @@ type restoreRun struct {
 	// replaced are files this restore put back, newest last, with the
 	// file they replaced and whether there was one.
 	replaced []replaced
+	// dbPrevious is the dump of the database as it was, once the archive's
+	// has gone in.
+	dbPrevious string
 }
 
 type replaced struct {
@@ -379,13 +426,18 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if r.o.KeepAddress {
+		// The database is this server's own, whatever the archive's was:
+		// its credential is a file of this install, which no archive holds.
+		if r.o.KeepAddress || r.o.Server.Database != nil {
 			var from, to config.Server
 			if err := json.Unmarshal(b, &to); err != nil {
 				return fmt.Errorf("backup: the archive's server.json: %w", err)
 			}
 			from = *r.o.Server
-			keepAddress(&to, &from)
+			if r.o.KeepAddress {
+				keepAddress(&to, &from)
+			}
+			keepDatabase(&to, &from)
 			if b, err = json.MarshalIndent(to, "", "  "); err != nil {
 				return err
 			}
@@ -397,6 +449,11 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 		r.log("info", "put server.json back")
 	}
 	// The state goes next, then the keys it needs and the rest.
+	if r.st.backend() == store.BackendPostgres {
+		if err := r.putDatabase(ctx); err != nil {
+			return err
+		}
+	}
 	for _, name := range []string{StoreName, "secrets/seal.key", "secrets/hub-bootstrap", "hub/selfsigned.key"} {
 		if src := r.st.file(name); src != "" {
 			if err := r.replaceFile(name, src); err != nil {
@@ -408,7 +465,7 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 	// The other files of the archive.
 	for _, mf := range r.st.manifest.Files {
 		switch mf.Path {
-		case "etc/server.json", StoreName, "secrets/seal.key", "secrets/hub-bootstrap",
+		case "etc/server.json", StoreName, StoreDumpName, "secrets/seal.key", "secrets/hub-bootstrap",
 			"hub/selfsigned.key":
 			continue
 		}
@@ -421,10 +478,56 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 	}
 	// A state written by an older rookery may have left its write-ahead
 	// log beside the one it replaced.
-	for _, ext := range []string{"-wal", "-shm"} {
-		_ = os.Remove(config.StoreFile(r.o.Server.DataDir) + ext)
+	if r.st.backend() == store.BackendSQLite {
+		for _, ext := range []string{"-wal", "-shm"} {
+			_ = os.Remove(config.StoreFile(r.o.Server.DataDir) + ext)
+		}
 	}
 	return nil
+}
+
+// database is the server's Postgres database, as the tools reach it.
+func (r *restoreRun) database() (dbdump.Database, error) {
+	url, err := r.o.Server.DatabaseURL()
+	if err != nil {
+		return dbdump.Database{}, err
+	}
+	d := dbdump.Of(url)
+	d.Dir = config.ServeDir(r.o.Server.DataDir)
+	return d, nil
+}
+
+// putDatabase puts the archive's dump into the server's database, after
+// keeping a dump of what it holds now, which undo puts back. The dump goes
+// in whole or not at all.
+func (r *restoreRun) putDatabase(ctx context.Context) error {
+	d, err := r.database()
+	if err != nil {
+		return err
+	}
+	prev := filepath.Join(r.st.dir, "previous", "store.dump")
+	if err := os.MkdirAll(filepath.Dir(prev), 0o700); err != nil {
+		return err
+	}
+	if err := dbdump.Dump(ctx, d, prev); err != nil {
+		return fmt.Errorf("backup: keeping the database as it is: %w", err)
+	}
+	if err := dbdump.Restore(ctx, d, r.st.file(StoreDumpName)); err != nil {
+		return fmt.Errorf("backup: %w", err)
+	}
+	r.dbPrevious = prev
+	r.log("info", "put the database back")
+	return nil
+}
+
+// keepDatabase takes the database, which is a file of this install's own,
+// from the running server.
+func keepDatabase(to, from *config.Server) {
+	to.Database = from.Database
+	if from.Install == nil || to.Install == nil {
+		return
+	}
+	to.Install.Database = from.Install.Database
 }
 
 func (r *restoreRun) replaceFile(name, src string) error {
@@ -500,6 +603,13 @@ func (r *restoreRun) own(name, path string) error {
 // undo puts back what it replaced and starts the server again.
 func (r *restoreRun) undo(ctx context.Context, cause error) error {
 	ctx = context.WithoutCancel(ctx)
+	if r.dbPrevious != "" {
+		if d, err := r.database(); err != nil {
+			r.log("error", fmt.Sprintf("cannot put the database back: %v", err))
+		} else if err := dbdump.Restore(ctx, d, r.dbPrevious); err != nil {
+			r.log("error", fmt.Sprintf("cannot put the database back: %v", err))
+		}
+	}
 	for i := len(r.replaced) - 1; i >= 0; i-- {
 		x := r.replaced[i]
 		_ = os.Remove(x.dest)

@@ -233,12 +233,10 @@ type ReleaseSource struct {
 // Overlay are always kept as they were resolved, because a server's
 // address is not something to change by accident.
 type Install struct {
-	Address      string `json:"address"`
-	AdminEmail   string `json:"adminEmail,omitempty"`
-	HubPort      int    `json:"hubPort,omitempty"`
-	IdentityPort int    `json:"identityPort,omitempty"`
-	// PostgresPort is an older install's; it is read and never set.
-	PostgresPort int      `json:"postgresPort,omitempty"`
+	Address      string   `json:"address"`
+	AdminEmail   string   `json:"adminEmail,omitempty"`
+	HubPort      int      `json:"hubPort,omitempty"`
+	IdentityPort int      `json:"identityPort,omitempty"`
 	Overlay      string   `json:"overlay"`
 	Private      bool     `json:"private,omitempty"`
 	EdgeAddress  string   `json:"edgeAddress,omitempty"`
@@ -254,6 +252,10 @@ type Install struct {
 	Docker bool `json:"docker,omitempty"`
 	// NoPasswords turns passwords off at the built-in issuer.
 	NoPasswords bool `json:"noPasswords,omitempty"`
+	// Database is the operator's own Postgres, as `--database` named it,
+	// without its password, which the database's URL file holds; "" is the
+	// one the install manages.
+	Database string `json:"database,omitempty"`
 }
 
 // Socket is rookery serve's local socket: SocketPath for the installed

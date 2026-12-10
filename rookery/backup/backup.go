@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/aiviarium/rookery/rookery/store"
 )
 
 // Version is the version of the archive's layout, in manifest.json.
@@ -45,6 +47,11 @@ type Manifest struct {
 	Skipped   []Skipped      `json:"skipped,omitempty"`
 	Excluded  []string       `json:"excluded"`
 	Restoring string         `json:"restoring"`
+	// Backend is the kind of the database the archive's state is of,
+	// store.BackendSQLite or store.BackendPostgres, and Schema the newest
+	// migration it had. An archive that names none is SQLite's.
+	Backend string `json:"backend,omitempty"`
+	Schema  int    `json:"schema,omitempty"`
 }
 
 // ManifestFile is a file of the archive with its SHA-256 in hex.
@@ -68,20 +75,36 @@ var Excluded = []string{
 	"plugin folders (rebuilt from the state)",
 }
 
-// StoreName is the SQLite store's consistent copy in an archive.
-const StoreName = "state/store.db"
+// StoreName is the SQLite store's consistent copy in an archive, and
+// StoreDumpName a Postgres store's dump.
+const (
+	StoreName     = "state/store.db"
+	StoreDumpName = "state/store.dump"
+)
+
+// stateName is the archive's file for the state of a backend.
+func stateName(backend string) string {
+	if backend == store.BackendPostgres {
+		return StoreDumpName
+	}
+	return StoreName
+}
 
 // earlierStoreName is the store of a release before the one backend in an
 // archive it made, which a restore refuses.
 const earlierStoreName = "state/rookery.db"
 
-// Required are the files every archive holds. A restore refuses one
-// without them.
-var Required = []string{StoreName, "secrets/seal.key", "etc/server.json", "hub/selfsigned.key"}
+// Required are the files every archive holds besides its state, which is
+// StoreName or StoreDumpName. A restore refuses one without them.
+var Required = []string{"secrets/seal.key", "etc/server.json", "hub/selfsigned.key"}
 
 // Snapshotter is a state that takes a consistent copy of itself.
 type Snapshotter interface {
 	Snapshot(ctx context.Context, out string) error
+	// Backend is the kind of its database, and Schema the newest
+	// migration the database has: the manifest keeps both.
+	Backend() string
+	Schema(ctx context.Context) (int, error)
 }
 
 // RelayFileName is the server's pairing with its relay in an archive.
@@ -137,12 +160,17 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(work)
-	db := filepath.Join(work, "store.db")
+	db := filepath.Join(work, "store")
 	if err := o.State.Snapshot(ctx, db); err != nil {
 		return nil, err
 	}
+	backend := o.State.Backend()
+	schema, err := o.State.Schema(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("backup: the state's schema: %w", err)
+	}
 	srcs := []source{
-		{StoreName, db, false},
+		{stateName(backend), db, false},
 		{"secrets/seal.key", o.SecretKeyFile, false},
 		{"secrets/hub-bootstrap", o.BootstrapFile, false},
 		{"etc/server.json", o.ServerFile, false},
@@ -151,7 +179,7 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 	if o.RelayFile != "" {
 		srcs = append(srcs, source{RelayFileName, o.RelayFile, true})
 	}
-	m := Manifest{Version: Version, Created: now.UTC(), Rookery: o.Version, Excluded: Excluded,
+	m := Manifest{Version: Version, Created: now.UTC(), Rookery: o.Version, Excluded: Excluded, Backend: backend, Schema: schema,
 		Restoring: "Run `rookery server restore ARCHIVE` as root on the server: it checks every file against this manifest before it changes anything. Unpacking by hand skips those checks."}
 	var present []source
 	modes := map[string]os.FileMode{}

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/aiviarium/rookery/rookery/platform/pg/pgtest"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/store"
@@ -232,4 +233,35 @@ func TestACancelledWriteLeavesTheStoreUsable(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// What a restore reads of a Postgres store without opening it: the newest
+// migration it has, and whether it holds anything a restore would replace.
+func TestPostgresFacts(t *testing.T) {
+	t.Parallel()
+	url := pgtest.URL(t)
+	c := ctx(t)
+	if v, err := store.PostgresVersion(c, url); err != nil || v != store.NewestVersion(store.BackendPostgres) {
+		t.Fatalf("the version of a migrated database: %d, %v; this program knows %d", v, err, store.NewestVersion(store.BackendPostgres))
+	}
+	if has, err := store.PostgresHasData(c, url); err != nil || has {
+		t.Fatalf("a database with no hosts holds data: %v, %v", has, err)
+	}
+	o := storetest.Options(t, "")
+	o.Postgres = url
+	s, err := store.Open(c, o)
+	must(t, err)
+	t.Cleanup(s.Close)
+	if s.Backend() != store.BackendPostgres {
+		t.Fatalf("the backend is %q", s.Backend())
+	}
+	if v, err := s.Schema(c); err != nil || v != store.NewestVersion(store.BackendPostgres) {
+		t.Fatalf("the store's schema: %d, %v", v, err)
+	}
+	if _, err := s.Hosts().Create(c, rk.Host{Name: "studio", Type: rk.HostManaged}); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := store.PostgresHasData(c, url); err != nil || !has {
+		t.Fatalf("a database with a host holds no data: %v, %v", has, err)
+	}
 }

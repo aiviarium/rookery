@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/aiviarium/sparrow/signin"
 	signinpg "github.com/aiviarium/sparrow/signin/pgstore"
 	signinsqlite "github.com/aiviarium/sparrow/signin/sqlitestore"
 
+	"github.com/aiviarium/rookery/rookery/dbdump"
 	"github.com/aiviarium/rookery/rookery/internal/signal"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/jobs"
@@ -113,6 +115,12 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	return s, nil
 }
 
+// The kinds of database a store has, which a backup's manifest names.
+const (
+	BackendSQLite   = "sqlite"
+	BackendPostgres = "postgres"
+)
+
 // SigninSchema is the Postgres schema of the sign-in's tables, beside the
 // platform's.
 const SigninSchema = pgstore.Schema
@@ -150,12 +158,31 @@ func (s *Store) Parts(ctx context.Context, o parts.Options) (*parts.Parts, error
 // Signin is the storage of the embedded issuer, in the same database.
 func (s *Store) Signin() signin.Storage { return s.signin }
 
-// Snapshot writes a consistent copy of a SQLite store to out, a new file
-// with mode 0600, while it goes on writing. A store on Postgres is backed
-// up with the database's own dump.
+// Backend is the kind of the store's database, as a backup's manifest
+// names it: BackendSQLite or BackendPostgres.
+func (s *Store) Backend() string {
+	if s.sqlite != nil {
+		return BackendSQLite
+	}
+	return BackendPostgres
+}
+
+// Schema is the newest migration the store's database has.
+func (s *Store) Schema(ctx context.Context) (int, error) {
+	if s.sqlite != nil {
+		return s.sqlite.Migration(ctx)
+	}
+	return s.pg.Migration(ctx)
+}
+
+// Snapshot writes a consistent copy of the store to out, a new file with
+// mode 0600, while it goes on writing: a SQLite database's own copy, or a
+// Postgres database's dump, which pg_dump takes in one snapshot.
 func (s *Store) Snapshot(ctx context.Context, out string) error {
 	if s.sqlite == nil {
-		return errors.New("store: a snapshot is of a SQLite store; a Postgres store is dumped")
+		d := dbdump.Of(s.o.Postgres)
+		d.Dir = filepath.Dir(out)
+		return dbdump.Dump(ctx, d, out)
 	}
 	if _, err := s.sqlite.Writer().ExecContext(ctx, "VACUUM INTO ?", out); err != nil {
 		return fmt.Errorf("store: %w", err)

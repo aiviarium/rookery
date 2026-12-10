@@ -84,11 +84,11 @@ func NewestSchema() int {
 	return ms[len(ms)-1].Version
 }
 
-// noSchema reports Postgres's undefined_table, for a database the platform has
-// not made its schema in yet.
+// noSchema reports Postgres's undefined_table and invalid_schema_name, for a
+// database the platform has not made its schema in yet.
 func noSchema(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "42P01"
+	return errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "3F000")
 }
 
 // Close closes the database.

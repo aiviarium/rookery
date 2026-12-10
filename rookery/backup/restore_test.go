@@ -20,6 +20,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/store"
 )
 
 type fakeSystem struct {
@@ -57,6 +58,10 @@ func (s snapshot) Snapshot(ctx context.Context, out string) error {
 	}
 	return os.WriteFile(out, b, 0o600)
 }
+
+func (s snapshot) Backend() string { return store.BackendSQLite }
+
+func (s snapshot) Schema(ctx context.Context) (int, error) { return store.FileVersion(ctx, s.src) }
 
 func makeState(t *testing.T, path string, version int, hosts bool) {
 	t.Helper()
@@ -165,7 +170,7 @@ func must(t *testing.T, path string) []byte {
 
 func opts(c *config.Server) backup.RestoreOptions {
 	return backup.RestoreOptions{Server: c, ServerFile: filepath.Join(c.DataDir, "etc", "server.json"),
-		EtcDir: c.DataDir, NewestSchema: 3, System: &fakeSystem{}, Version: "test",
+		EtcDir: c.DataDir, NewestSchema: func(string) int { return 3 }, System: &fakeSystem{}, Version: "test",
 		Healthy: func(context.Context) error { return nil }}
 }
 
