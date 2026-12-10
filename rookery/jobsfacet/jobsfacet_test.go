@@ -18,6 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/jobsfacet"
+	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
@@ -247,31 +248,55 @@ func TestJobStepsSeen(t *testing.T) {
 	}
 }
 
-// Rookery keeps no leases: every method of the service says so.
-func TestLeasesAreUnimplemented(t *testing.T) {
+// Leases are fenced locks in the caller's namespace: another's name is
+// refused, a held lease isn't taken, and only its holder renews or
+// releases it (rookery.platform.jobs.rookery_jobs_leases_methods).
+func TestLeases(t *testing.T) {
 	t.Parallel()
 	e := testenv.New(t)
 	e.Serve(e.ServeOptions(), true)
-	ada := e.Client(testenv.AdminToken)
-	e.Eventually("an admin sees rookery.jobs", func() bool { return testenv.Sees(ada, "rookery.jobs") })
-	for _, c := range []struct {
-		method string
-		in     func(t *sval.Types) any
-	}{
-		{"Leases.acquire", func(t *sval.Types) any {
-			return t.MustStruct("LeaseRequest", map[string]any{"name": "a.b", "holder": "me", "ttlMs": uint64(1000)})
-		}},
-		{"Leases.renew", func(t *sval.Types) any {
-			return t.MustStruct("LeaseRenew", map[string]any{"name": "a.b", "fence": uint64(1), "ttlMs": uint64(1000)})
-		}},
-		{"Leases.release", func(t *sval.Types) any {
-			return t.MustStruct("LeaseRelease", map[string]any{"name": "a.b", "fence": uint64(1)})
-		}},
-		{"Leases.inspect", func(*sval.Types) any { return "a.b" }},
-	} {
-		_, err := e.Call(ada, "rookery.jobs", c.method, c.in)
-		if code(err) != status.Unimplemented {
-			t.Errorf("%s: %v", c.method, err)
+	ada, mo := e.Client(testenv.AdminToken), e.Client(testenv.MemberToken)
+	e.Eventually("a member sees rookery.jobs", func() bool { return testenv.Sees(mo, "rookery.jobs") })
+	name := api.UserNamespace(testenv.MemberPrincipal) + ".lock"
+	req := func(name, holder string) func(t *sval.Types) any {
+		return func(t *sval.Types) any {
+			return t.MustStruct("LeaseRequest", map[string]any{"name": name, "holder": holder, "ttlMs": uint64(5000)})
 		}
+	}
+	out, err := e.Call(mo, "rookery.jobs", "Leases.acquire", req(name, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := testenv.Types(mo, "rookery.jobs").Fields("Lease", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fence := lease["fence"]
+	if _, err := e.Call(mo, "rookery.jobs", "Leases.acquire", req("host.0a.lock", "a")); code(err) != status.PermissionDenied {
+		t.Fatalf("a lease in another's namespace: %v", err)
+	}
+	if _, err := e.Call(ada, "rookery.jobs", "Leases.acquire", req(name, "b")); code(err) != status.Aborted {
+		t.Fatalf("a held lease: %v", err)
+	}
+	renew := func(t *sval.Types) any {
+		return t.MustStruct("LeaseRenew", map[string]any{"name": name, "fence": fence, "ttlMs": uint64(5000)})
+	}
+	if _, err := e.Call(ada, "rookery.jobs", "Leases.renew", renew); code(err) != status.Aborted {
+		t.Fatalf("renewing another's lease: %v", err)
+	}
+	if _, err := e.Call(mo, "rookery.jobs", "Leases.renew", renew); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Call(mo, "rookery.jobs", "Leases.release", func(t *sval.Types) any {
+		return t.MustStruct("LeaseRelease", map[string]any{"name": name, "fence": fence})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := e.Call(mo, "rookery.jobs", "Leases.inspect", func(*sval.Types) any { return name })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := testenv.Types(mo, "rookery.jobs").Fields("LeaseState", st); err != nil || m["lease"] != nil {
+		t.Fatalf("a released lease is held: %v %v", m, err)
 	}
 }

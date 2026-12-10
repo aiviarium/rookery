@@ -1,12 +1,13 @@
 // Package jobsfacet is the facet rookery.jobs (interface rookery.jobs@1):
 // the jobs Rookery keeps, as the people who made them or may view their
-// subject see them. Rookery keeps no leases: Leases answers unimplemented.
+// subject see them. Leases are fenced locks in the namespace of their caller.
 package jobsfacet
 
 import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -17,6 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -39,16 +41,11 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Jobs.cancel":    f.cancel,
 		"Jobs.retry":     f.retry,
 		"Jobs.enqueue":   f.enqueue,
-		"Leases.acquire": unimplemented,
-		"Leases.renew":   unimplemented,
-		"Leases.release": unimplemented,
-		"Leases.inspect": unimplemented,
+		"Leases.acquire": f.acquire,
+		"Leases.renew":   f.renew,
+		"Leases.release": f.release,
+		"Leases.inspect": f.inspect,
 	})
-}
-
-// unimplemented answers the Leases service: Rookery keeps no leases.
-func unimplemented(context.Context, *session.ServerCall, facet.Caller) (any, error) {
-	return nil, session.Errorf(status.Unimplemented, "leases are not kept by Rookery")
 }
 
 // progressOut is progress as the core type Progress; nil for none.
@@ -429,4 +426,137 @@ func (f *jobsFacet) enqueue(ctx context.Context, call *session.ServerCall, c fac
 		return nil, err
 	}
 	return f.refOut(j), nil
+}
+
+// ---- leases
+
+// namespace is the prefix of the names a caller owns: an administrator's
+// is every name, a node's is its id and a person's is user.<id>.
+func namespace(c facet.Caller) string {
+	if c.Admin {
+		return ""
+	}
+	if id, ok := strings.CutPrefix(c.Principal, "node:"); ok {
+		return id
+	}
+	return api.UserNamespace(c.Principal)
+}
+
+// own checks that a lease's name is in the caller's namespace.
+func own(c facet.Caller, name string) error {
+	if name == "" {
+		return session.Errorf(status.InvalidArgument, "the lease has no name")
+	}
+	ns := namespace(c)
+	if ns == "" || strings.HasPrefix(name, ns+".") {
+		return nil
+	}
+	return session.Errorf(status.PermissionDenied, "lease %q is not in %s's namespace, %s.*", name, c.Principal, ns)
+}
+
+// holderOf is how a lease's holder is kept: the caller's principal, then
+// the holder it names, so only the caller renews or releases it.
+func holderOf(c facet.Caller, holder string) string { return c.Principal + "/" + holder }
+
+func (f *jobsFacet) leaseOut(l rk.FencedLease) value.Struct {
+	return f.Struct("Lease", map[string]any{"name": l.Name, "holder": l.Holder, "fence": l.Fence, "expiresAt": l.ExpiresAt})
+}
+
+func leaseTTL(ms uint64) (time.Duration, error) {
+	if ms == 0 {
+		return 0, facet.Invalid("a lease lasts at least a millisecond")
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+func (f *jobsFacet) acquire(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := f.Input(call, "LeaseRequest")
+	if err != nil {
+		return nil, err
+	}
+	name := sval.String(in, "name")
+	if err := own(c, name); err != nil {
+		return nil, err
+	}
+	ttl, err := leaseTTL(sval.Uint(in, "ttlMs"))
+	if err != nil {
+		return nil, err
+	}
+	l, err := f.D.State.Leases().Acquire(ctx, name, holderOf(c, sval.String(in, "holder")), ttl)
+	if err != nil {
+		return nil, err
+	}
+	return f.leaseOut(l), nil
+}
+
+// held is the caller's lease at a fence, or nil.
+func (f *jobsFacet) held(ctx context.Context, c facet.Caller, name string, fence uint64) (*rk.FencedLease, error) {
+	if err := own(c, name); err != nil {
+		return nil, err
+	}
+	l, err := f.D.State.Leases().Inspect(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil || l.Fence != fence || !strings.HasPrefix(l.Holder, c.Principal+"/") {
+		return nil, nil
+	}
+	return l, nil
+}
+
+func (f *jobsFacet) renew(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := f.Input(call, "LeaseRenew")
+	if err != nil {
+		return nil, err
+	}
+	name, fence := sval.String(in, "name"), sval.Uint(in, "fence")
+	ttl, err := leaseTTL(sval.Uint(in, "ttlMs"))
+	if err != nil {
+		return nil, err
+	}
+	l, err := f.held(ctx, c, name, fence)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, session.Errorf(status.Aborted, "lease %s at fence %d is not the caller's any more", name, fence)
+	}
+	nl, err := f.D.State.Leases().Renew(ctx, name, l.Holder, fence, ttl)
+	if err != nil {
+		return nil, err
+	}
+	return f.leaseOut(nl), nil
+}
+
+func (f *jobsFacet) release(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := f.Input(call, "LeaseRelease")
+	if err != nil {
+		return nil, err
+	}
+	name, fence := sval.String(in, "name"), sval.Uint(in, "fence")
+	l, err := f.held(ctx, c, name, fence)
+	if err != nil || l == nil {
+		return nil, err
+	}
+	return nil, f.D.State.Leases().Release(ctx, name, l.Holder, fence)
+}
+
+func (f *jobsFacet) inspect(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	name, _ := in.(string)
+	if err := own(c, name); err != nil {
+		return nil, err
+	}
+	l, err := f.D.State.Leases().Inspect(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]any{"name": name}
+	if l != nil {
+		m["lease"] = f.leaseOut(*l)
+	}
+	return f.Struct("LeaseState", m), nil
 }

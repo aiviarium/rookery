@@ -14,9 +14,9 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/platform/conform"
 	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/facets"
 	pgdata "github.com/aiviarium/rookery/rookery/platform/pg/data"

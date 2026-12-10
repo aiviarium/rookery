@@ -20,11 +20,11 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/api/apitest"
 	"github.com/aiviarium/rookery/rookery/platform/blobs"
-	"github.com/aiviarium/rookery/rookery/platform/conform"
 	"github.com/aiviarium/rookery/rookery/platform/facets"
 	"github.com/aiviarium/rookery/rookery/platform/pg/pgtest"
 	"github.com/aiviarium/rookery/rookery/platform/seal"

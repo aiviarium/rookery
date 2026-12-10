@@ -139,7 +139,7 @@ func TestIntegrationServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", "rookery.none"); err == nil || !strings.Contains(err.Error(), "leases are not kept by Rookery") {
+	if _, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", "rookery.none"); err != nil {
 		t.Fatalf("rookery.jobs on the local socket: %v", err)
 	}
 	// The platform's facets are gone: rookery serve publishes no

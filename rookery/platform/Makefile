@@ -15,8 +15,8 @@ PG_URL   ?= postgres://magpie:magpie-test@127.0.0.1:$(PG_PORT)/postgres?sslmode=
 
 help:
 	@echo "gen            write the files generated from ../interfaces/: documents, vectors, docs and packages/api"
-	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT)); then MAGPIE_TEST_POSTGRES=... go test ./..."
-	@echo "dev-hub        the dev host on a fresh database of MAGPIE_TEST_POSTGRES (FRONTEND=DIR serves a client's build); prints one line of JSON"
+	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT)); then ROOKERY_TEST_POSTGRES=... go test ./..."
+	@echo "dev-hub        the dev host on a fresh database of ROOKERY_TEST_POSTGRES (FRONTEND=DIR serves a client's build); prints one line of JSON"
 	@echo "replica-bundle build replica/bundle from packages/replica (bun install at the repository's root first)"
 	@echo "dist           the release's files in $(DIST): magpie for each system, magpie-install.sh, magpie-release.json, the client packages, SHA256SUMS"
 
@@ -31,7 +31,7 @@ pg-up:
 	else docker start $(PG_NAME) >/dev/null; fi
 	@for i in $$(seq 1 60); do docker exec $(PG_NAME) pg_isready -h 127.0.0.1 -U magpie -q && break; sleep 0.5; done; \
 	docker exec $(PG_NAME) pg_isready -h 127.0.0.1 -U magpie -q || { echo "Postgres did not start within 30 s; see docker logs $(PG_NAME)"; exit 1; }
-	@echo "export MAGPIE_TEST_POSTGRES='$(PG_URL)'"
+	@echo "export ROOKERY_TEST_POSTGRES='$(PG_URL)'"
 
 pg-down:
 	docker rm -f $(PG_NAME) >/dev/null 2>&1 || true

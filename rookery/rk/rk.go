@@ -22,6 +22,7 @@ type State interface {
 	Secrets() Secrets
 	Access() Access
 	Audit() Audit
+	Leases() Leases
 	Close()
 }
 

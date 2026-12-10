@@ -26,6 +26,10 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/seal"
 )
 
+// Schema is the Postgres schema of the platform's tables, and of the
+// sign-in's beside them.
+const Schema = "magpie"
+
 // Options configure Open.
 type Options struct {
 	// URL is the database, postgres://…

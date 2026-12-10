@@ -11,7 +11,7 @@ import (
 )
 
 // each runs f on a new store on SQLite, then on Postgres, which is skipped
-// without MAGPIE_TEST_POSTGRES.
+// without ROOKERY_TEST_POSTGRES.
 func each(t *testing.T, f func(t *testing.T, st *store.Store)) {
 	t.Run("sqlite", func(t *testing.T) {
 		t.Parallel()

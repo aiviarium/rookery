@@ -70,7 +70,7 @@ lane_integration() { gowork; go test -p 4 -race -timeout 3m -run Integration -co
 lane_platform() {
   gowork
   # The packages whose tests need no Postgres; pg runs the rest.
-  (cd rookery/platform && go test -p 4 -race -timeout 3m ./api ./seal/... ./jobs/... ./events/... ./filter/... ./conform/... ./cli ./config ./install ./slicectl ./release ./backup ./backups ./dbdump ./blobs/bytestore/... ./sqlite/... \
+  (cd rookery/platform && go test -p 4 -race -timeout 3m ./api ./seal/... ./jobs/... ./events/... ./filter/... ./cli ./config ./install ./slicectl ./release ./backup ./backups ./dbdump ./blobs/bytestore/... ./sqlite/... \
     ./internal/codes ./internal/dyn ./internal/ids ./internal/names ./internal/plain ./internal/rank ./internal/signal)
   rookery/platform/scripts/conformance-coverage
 }

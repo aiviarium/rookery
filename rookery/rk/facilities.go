@@ -30,6 +30,8 @@ type (
 	JobRun         = api.JobRun
 	JobState       = api.JobState
 	Jobs           = api.Jobs
+	Leases         = api.Leases
+	FencedLease    = api.FencedLease
 	Level          = api.Level
 	LogItem        = api.LogItem
 	LogLine        = api.LogLine

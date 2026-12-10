@@ -17,7 +17,7 @@ import (
 
 // Rookery's records (hosts, hub links, hub grants, changes) and the
 // platform's facilities as Rookery uses them, on SQLite and, with
-// MAGPIE_TEST_POSTGRES, on Postgres. The facilities' own rules are the
+// ROOKERY_TEST_POSTGRES, on Postgres. The facilities' own rules are the
 // platform's conformance suite's; these hold what Rookery relies on.
 
 func ctx(t testing.TB) context.Context {

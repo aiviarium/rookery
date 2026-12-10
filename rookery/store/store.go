@@ -111,7 +111,7 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 
 // SigninSchema is the Postgres schema of the sign-in's tables, beside the
 // platform's.
-const SigninSchema = "magpie"
+const SigninSchema = pgstore.Schema
 
 // Close closes the backend. It is safe to call more than once.
 func (s *Store) Close() { s.closeOnce.Do(s.p.Close) }
@@ -144,6 +144,7 @@ func (s *Store) Storage() rk.Storage   { return s.p.Storage() }
 func (s *Store) Secrets() rk.Secrets   { return s.p.Secrets() }
 func (s *Store) Access() rk.Access     { return access{s.p.Access(), s} }
 func (s *Store) Audit() rk.Audit       { return s.p.Audit() }
+func (s *Store) Leases() rk.Leases     { return s.p.Leases() }
 
 // Plugins is the installed plugins.
 func (s *Store) Plugins() pluginmanager.Store { return plugins{s} }

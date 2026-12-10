@@ -1,7 +1,7 @@
 // Command devhub runs a Magpie to develop and test clients against, in one
 // process on loopback: a hub with the Web Profile and `magpie serve` as
 // node magpie on a fresh database of the Postgres server given with
-// -postgres (or MAGPIE_TEST_POSTGRES), which is dropped on exit. It seeds
+// -postgres (or ROOKERY_TEST_POSTGRES), which is dropped on exit. It seeds
 // the project Launch Pad (LP) with issues to try, runs a demo plugin whose
 // action on change requests answers its runs, and declares the app demo
 // (one collection and one setting) through magpie.apps.

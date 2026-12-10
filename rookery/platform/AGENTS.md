@@ -30,7 +30,7 @@ scripts/check pg                # every test on Postgres, in a throwaway Docker 
 scripts/check s3                # the byte stores on S3, against Garage in Docker
 scripts/check gen js            # the generated files are current; the Bun packages and the replica bundle
 make -C rookery/platform gen    # after changing ../interfaces/: documents, vectors, docs and packages/api
-make -C rookery/platform pg-up  # a local Postgres for single tests; export what it prints as MAGPIE_TEST_POSTGRES
+make -C rookery/platform pg-up  # a local Postgres for single tests; export what it prints as ROOKERY_TEST_POSTGRES
 ```
 
 Postgres and S3 tests skip without their environment, except in CI.
