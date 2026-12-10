@@ -43,7 +43,6 @@ body:
       label: Where you saw it
       options:
         - The command line
-        - The console, in Sparrow's desktop app
         - On the host itself
   - type: dropdown
     id: client

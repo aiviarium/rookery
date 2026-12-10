@@ -416,11 +416,8 @@ type Installer struct {
 	binaryChanged bool
 	certChanged   bool
 	unitsChanged  bool
-	// meshLeft says server.json names the mesh an earlier release ran,
-	// whose leftovers the install takes away.
-	meshLeft  bool
-	pin       string
-	adminLink *config.AdminLink
+	pin           string
+	adminLink     *config.AdminLink
 }
 
 // Problem is something to fix before the install can run.
@@ -462,9 +459,6 @@ func Run(ctx context.Context, o Options) error {
 		o.Answers.Relay = l.Address
 	}
 	i := &Installer{o: o, a: o.Answers, sys: o.System, out: o.Out}
-	if c, err := config.ReadServer(config.ServerFile); err == nil && c.Mesh != nil {
-		i.meshLeft = true
-	}
 	i.a.Defaults()
 	if err := i.ask(); err != nil {
 		return err

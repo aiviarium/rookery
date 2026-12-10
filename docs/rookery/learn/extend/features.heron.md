@@ -134,7 +134,7 @@ A plugin whose source follows releases can fetch the release's binary instead, a
 | Source | What the tasks get |
 | --- | --- |
 | `git` | The URL and the accepted commit, to fetch from the host. A private repository needs a deploy key on the host, which the feature's tasks set up. A source that follows releases also gives the release's version, address and sums |
-| `folder` | The path on the server, which a host cannot read, and a hash of the folder's files. This is also what `webdev -plugin` adds. Put what the tasks need in the plugin's folder and read it from `rookery_plugin_dir` |
+| `folder` | The path on the server, which a host cannot read, and a hash of the folder's files. Put what the tasks need in the plugin's folder and read it from `rookery_plugin_dir` |
 | `builtin` | `rookery`, and no commit: the files are those of the release, in `rookery_plugin_dir` |
 
 The variables are set for each feature, so they hold the source of that feature's plugin. A new accepted commit changes the bundle. A host then shows as out of date even when the plugin's folder is the same.

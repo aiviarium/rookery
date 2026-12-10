@@ -28,8 +28,9 @@ var (
 	Machines = define("rookery.machines", "1.1.0", "rookery.machines on node rookery",
 		"The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.")
 	// Services is Docker services on hosts.
-	Services = define("rookery.services", "1.2.0", "rookery.services on node rookery",
-		"Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.")
+	Services = define("rookery.services", "1.3.0", "rookery.services on node rookery",
+		"Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.").
+		retire(schema.SpaceSigil, 400, 400)
 	// Plugins is plugin sources and installed plugins.
 	Plugins = define("rookery.plugins", "2.10.0", "rookery.plugins on node rookery",
 		"Plugin sources pinned by commit, which follow a ref or published releases, take their plugins from a release's archive or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
@@ -66,9 +67,9 @@ var (
 	Release = define("rookery.release", "1.0.0", "rookery.release on node rookery",
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.11.0", "rookery.server on node rookery",
-		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release.").
-		retire(schema.SpaceType, 139, 140).retire(schema.SpaceType, 142, 143).retire(schema.SpaceType, 593, 593).retire(schema.SpaceMethod, 13, 13)
+	Server = define("rookery.server", "1.12.0", "rookery.server on node rookery",
+		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.").
+		retire(schema.SpaceType, 139, 140).retire(schema.SpaceType, 142, 143).retire(schema.SpaceType, 145, 145).retire(schema.SpaceType, 593, 593).retire(schema.SpaceMethod, 13, 14)
 	// Local is the local socket's own facet.
 	Local = define("rookery.local", "1.1.0", "rookery.local on rookery serve's local socket",
 		"This rookery serve's own state, on the local socket only, for the CLI on the same machine.")

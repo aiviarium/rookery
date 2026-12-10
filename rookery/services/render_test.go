@@ -125,9 +125,9 @@ func TestRenderRawCompose(t *testing.T) {
 	}
 }
 
-// An earlier release's mesh bind, and the default, publish on loopback.
-func TestRenderMeshBindIsLoopback(t *testing.T) {
-	r, err := Render(Spec{Image: "redis:7", Ports: []Port{{Container: 6379}, {Container: 6380, Bind: BindMesh}}}, Target{ID: testID})
+// The local bind, and the default, publish on loopback.
+func TestRenderLocalBindIsLoopback(t *testing.T) {
+	r, err := Render(Spec{Image: "redis:7", Ports: []Port{{Container: 6379}, {Container: 6380, Bind: BindLocal}}}, Target{ID: testID})
 	if err != nil {
 		t.Fatal(err)
 	}

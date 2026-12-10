@@ -3,7 +3,6 @@
 package pg
 
 import (
-	"context"
 	"log/slog"
 
 	pgdata "github.com/aiviarium/rookery/rookery/platform/pg/data"
@@ -19,8 +18,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/pg/apps"
 	"github.com/aiviarium/rookery/rookery/platform/pg/blobs"
 	"github.com/aiviarium/rookery/rookery/platform/pg/entities"
-	"github.com/aiviarium/rookery/rookery/platform/pg/issuesmove"
-	"github.com/aiviarium/rookery/rookery/platform/pg/messagesmove"
 	"github.com/aiviarium/rookery/rookery/platform/pg/settings"
 	pgsources "github.com/aiviarium/rookery/rookery/platform/pg/sources"
 	"github.com/aiviarium/rookery/rookery/platform/sources"
@@ -43,28 +40,10 @@ func Storages(pool *pgxpool.Pool, platform api.Facilities, signals data.Signals,
 		},
 		Issues: func(o issues.Options) (*issues.Issues, error) {
 			o.Data = d
-			is, err := issues.New(o)
-			if err != nil {
-				return nil, err
-			}
-			// The rows of the tables the app had move over on the first
-			// start that finds them.
-			if err := issuesmove.Move(context.Background(), pool, d); err != nil {
-				return nil, err
-			}
-			return is, nil
+			return issues.New(o)
 		},
 		Messages: func(o messages.Options) (*messages.Messages, error) {
 			o.Data = d
-			ms, err := messages.New(o)
-			if err != nil {
-				return nil, err
-			}
-			// The rows of the tables the app had move over on the first
-			// start that finds them.
-			if err := messagesmove.Move(context.Background(), pool, d); err != nil {
-				return nil, err
-			}
-			return ms, nil
+			return messages.New(o)
 		}}, nil
 }

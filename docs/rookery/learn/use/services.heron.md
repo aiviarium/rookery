@@ -66,8 +66,6 @@ memoryBytes: 1073741824
 | `local` (default) | 127.0.0.1 | The host itself |
 | `public` | 0.0.0.0 | Every network. Docker's rules bypass the host's firewall |
 
-A spec from an earlier release that binds a port to `mesh` is bound to loopback instead.
-
 ## Secrets {#secrets}
 
 A secret's value never goes in the spec, the Compose file, a log or a command line. Secrets are global secrets of `rookery.secrets` in the namespace `rookery.services`, set by an admin with `rookery service secret NAME`. A deploy reads them, and the host writes them to `secrets.env` with mode 0600 and gives them to `docker compose` in its environment.
@@ -91,4 +89,4 @@ rookery volume prune --host studio --dry-run
 
 ## On the host {#on_the_host}
 
-A service is the Compose project `rookery-ID`, kept in `/var/lib/rookery/services/ID/` (mode 0700). Its containers have the label `rookery.service=ID`. A shell in a container is a terminal session on the host that runs `docker exec`. The console opens one. From the CLI, open a terminal with `rookery session open studio --terminal`, attach to it and run `docker exec -it CONTAINER sh`.
+A service is the Compose project `rookery-ID`, kept in `/var/lib/rookery/services/ID/` (mode 0700). Its containers have the label `rookery.service=ID`. A shell in a container is a terminal session on the host that runs `docker exec`. From the CLI, open a terminal with `rookery session open studio --terminal`, attach to it and run `docker exec -it CONTAINER sh`.

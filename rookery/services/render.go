@@ -170,8 +170,7 @@ func Render(s Spec, t Target) (Rendered, error) {
 	for _, p := range s.Ports {
 		addr := ""
 		switch orDefault(p.Bind, BindLocal) {
-		case BindLocal, BindMesh:
-			// An earlier release's mesh bind is loopback now.
+		case BindLocal:
 			addr = "127.0.0.1"
 		case BindPublic:
 			addr = "0.0.0.0"

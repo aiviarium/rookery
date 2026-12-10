@@ -1,6 +1,5 @@
--- The messages app keeps its rows in collections now. A database that still
--- holds rows in its old tables waits for pg/messagesmove at start, which
--- moves them and drops the tables; an empty one drops them here.
+-- The messages app keeps its rows in collections. An empty database drops the
+-- app's old tables here; one that still holds rows keeps them.
 
 DO $$
 BEGIN

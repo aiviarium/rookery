@@ -104,12 +104,6 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 		add(c)
 	}
-	// An earlier release's identity stack is kept as it was, not managed.
-	if sc.LegacyIdentity() {
-		add(Component{Name: "identity stack", State: "not managed", OK: true,
-			Detail: "an earlier release's identity stack runs on as the issuer; Rookery no longer upgrades or backs it up, and rookery.accounts answers unavailable while it does",
-			Fix:    "rookery server migrate-identity moves its people to the built-in issuer"})
-	}
 	// The edge, and its certificate from Let's Encrypt.
 	if e := sc.Hub.Edge; e != nil {
 		c := Component{Name: "edge", State: "listening", OK: true, Detail: strings.Join(e.Listen, ", ") + " as " + e.Name}
@@ -153,9 +147,6 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		c := Component{Name: "identity", Detail: oidc.Issuer}
 		if err := IssuerAnswers(ctx, oidc); err != nil {
 			c.State, c.Detail, c.Fix = "unreachable", err.Error(), "journalctl -u "+ServeUnit+" -n 50"
-			if sc.LegacyIdentity() {
-				c.Fix = "docker ps shows the earlier release's identity stack, which `rookery server upgrade` leaves running"
-			}
 		} else {
 			c.State, c.OK = "answering", true
 		}
@@ -180,6 +171,16 @@ func releaseComponent(version string, r *localsock.Release) Component {
 		c.Detail += "; the last check failed: " + r.Problem
 	}
 	return c
+}
+
+// IssuerAnswers checks that the issuer the hub trusts answers its
+// discovery document, with the CA that signs it.
+func IssuerAnswers(ctx context.Context, o *config.OIDC) error {
+	hc, err := issuerClient(o.CAFile)
+	if err != nil {
+		return err
+	}
+	return get(ctx, hc, o.Issuer+"/.well-known/openid-configuration")
 }
 
 func issuerClient(caFile string) (*http.Client, error) {

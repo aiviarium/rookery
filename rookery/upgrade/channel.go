@@ -34,20 +34,8 @@ type Line = sparrowupgrade.Line
 const ActionRestore = "restore"
 
 // ActionEdge makes the upgrade unit install the server again with the
-// edge address EdgeAddress; ActionRemoveMesh removes the mesh an earlier
-// release set up and installs the server again without it.
-const (
-	ActionEdge       = "edge"
-	ActionRemoveMesh = "remove-mesh"
-)
-
-// ActionMigrateIdentity makes the upgrade unit move the server from the
-// identity stack of an earlier release to the built-in issuer, and
-// ActionRemoveIdentityStack remove the stack that move left stopped.
-const (
-	ActionMigrateIdentity     = "migrate-identity"
-	ActionRemoveIdentityStack = "remove-identity-stack"
-)
+// edge address EdgeAddress.
+const ActionEdge = "edge"
 
 // Request is what rookery serve asks of the upgrade unit.
 type Request struct {
@@ -57,8 +45,7 @@ type Request struct {
 	Job     string `json:"job,omitempty"`
 	By      string `json:"by,omitempty"`
 	// Action is what to do: "" upgrades, ActionRestore restores the
-	// backup Backup, and the identity actions move to the built-in
-	// issuer or remove what that left.
+	// backup Backup, and ActionEdge changes the edge's address.
 	Action string `json:"action,omitempty"`
 	// Backup is a backup's file name in the server's backups folder.
 	Backup      string `json:"backup,omitempty"`
@@ -132,19 +119,14 @@ func readRequest(l Layout) (Request, error) {
 		return Request{}, err
 	}
 	switch r.Action {
-	case "", ActionRestore, ActionRemoveMesh:
+	case "", ActionRestore:
 	case ActionEdge:
 		if _, err := netip.ParseAddr(r.EdgeAddress); err != nil {
 			return Request{}, fmt.Errorf("the request names %q, which is not an IP address", r.EdgeAddress)
 		}
 		return r, nil
-	case ActionMigrateIdentity, ActionRemoveIdentityStack:
-		return r, nil
 	default:
 		return Request{}, fmt.Errorf("the request names the action %q, which is not one rookery knows", r.Action)
-	}
-	if r.Action == ActionRemoveMesh {
-		return r, nil
 	}
 	if r.Action == ActionRestore {
 		if !backup.Valid(r.Backup) {

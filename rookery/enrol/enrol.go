@@ -61,9 +61,6 @@ func ParseInvite(s string) (*Invite, error) {
 	s = strings.TrimSpace(s)
 	rest, ok := strings.CutPrefix(s, InvitePrefix)
 	if !ok {
-		if strings.HasPrefix(s, "rkinv1.") {
-			return nil, errors.New("this invite is for an earlier release's mesh: make a new host invite on the server")
-		}
 		return nil, fmt.Errorf("this is not a Rookery host invite (one starts with %s)", InvitePrefix)
 	}
 	b, err := base64.RawURLEncoding.DecodeString(rest)

@@ -42,17 +42,13 @@ var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 const UpgradeKind = "server.upgrade"
 
 // Jobs are the facet's job kinds. An upgrade runs once: it is not safe to
-// repeat, and a person sees why it stopped. The move off the identity stack
-// has more attempts only to see its own switch through: a restart that cuts
-// an attempt off leaves the job running, and the server that comes back runs
-// the next, which finishes it with how the switch came out.
+// repeat, and a person sees why it stopped.
 func Jobs(d facet.Deps) []facet.Job {
 	f := &serverFacet{d: d}
 	return []facet.Job{
 		{Kind: UpgradeKind, Handler: rk.JobHandlerFunc(f.upgradeJob), Options: rk.HandlerOptions{Once: true}},
 		{Kind: RestoreKind, Handler: rk.JobHandlerFunc(f.restoreJob), Options: rk.HandlerOptions{Once: true}},
 		{Kind: NetworkKind, Handler: rk.JobHandlerFunc(f.networkJob), Options: rk.HandlerOptions{Once: true}},
-		{Kind: MigrateIdentityKind, Handler: rk.JobHandlerFunc(f.migrateIdentityJob), Options: rk.HandlerOptions{MaxAttempts: migrateAttempts}},
 	}
 }
 
@@ -71,20 +67,19 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	}
 	f := &serverFacet{d: d, t: sval.New(conform.Facet(interfaces.Server, Name))}
 	return conform.Bind(interfaces.Server, Name, map[string]session.Handler{
-		"Server.status":          wired(f.status),
-		"Server.checkRelease":    wired(f.checkRelease),
-		"Server.setAutoUpgrade":  wired(f.setAutoUpgrade),
-		"Server.upgrade":         wired(f.upgrade),
-		"Server.backup":          wired(f.backup),
-		"Server.backups":         wired(f.backups),
-		"Server.downloadBackup":  wired(f.downloadBackup),
-		"Server.uploadBackup":    wired(f.uploadBackup),
-		"Server.restore":         wired(f.restore),
-		"Server.restoreHere":     wired(f.restoreHere),
-		"Server.move":            wired(f.move),
-		"Server.problems":        wired(f.problems),
-		"Server.setEdgeAddress":  wired(f.setEdgeAddress),
-		"Server.migrateIdentity": wired(f.migrateIdentity),
+		"Server.status":         wired(f.status),
+		"Server.checkRelease":   wired(f.checkRelease),
+		"Server.setAutoUpgrade": wired(f.setAutoUpgrade),
+		"Server.upgrade":        wired(f.upgrade),
+		"Server.backup":         wired(f.backup),
+		"Server.backups":        wired(f.backups),
+		"Server.downloadBackup": wired(f.downloadBackup),
+		"Server.uploadBackup":   wired(f.uploadBackup),
+		"Server.restore":        wired(f.restore),
+		"Server.restoreHere":    wired(f.restoreHere),
+		"Server.move":           wired(f.move),
+		"Server.problems":       wired(f.problems),
+		"Server.setEdgeAddress": wired(f.setEdgeAddress),
 	})
 }
 
@@ -160,9 +155,6 @@ func (f *serverFacet) value(ctx context.Context) (any, error) {
 			}
 			info["upgrade"] = f.t.MustStruct("Upgrade", u)
 		}
-	}
-	if f.d.IdentityStack {
-		info["identityStack"] = true
 	}
 	info["network"] = f.t.MustStruct("ServerNetwork", f.network())
 	return f.t.Struct("ServerInfo", info)

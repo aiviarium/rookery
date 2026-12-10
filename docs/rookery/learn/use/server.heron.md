@@ -149,7 +149,7 @@ rookery server upgrade
 rookery server upgrade --to 0.9.1
 ```
 
-`rookery server upgrade` upgrades the server to the newest release, or to the one `--to` names. It works from any machine you are signed in on as an admin, with no shell on the server. On the server as root it works without the hub, which is what to use when the hub or `rookery serve` is what is broken. The console does the same through `Server.upgrade` on `rookery.server`.
+`rookery server upgrade` upgrades the server to the newest release, or to the one `--to` names. It works from any machine you are signed in on as an admin, with no shell on the server. On the server as root it works without the hub, which is what to use when the hub or `rookery serve` is what is broken. Any client does the same through `Server.upgrade` on `rookery.server`.
 
 The upgrade follows these steps, and the command shows each as it happens:
 
@@ -175,12 +175,11 @@ A server installed by a release before this one has no `rookery-upgrade.path`, s
 
 ### The install's flags are kept {#the_installs_flags_are_kept}
 
-The install saves what it was given in `install` in `/etc/rookery/server.json`: the address, the admin's email address, the domain and names, the ports, the identity provider, `--private`, `--relay` and the nest. It leaves out what only matters the first time, which is `--images`, `--bun` and the firewall's confirmation, and it holds no secret. Run on the server, `rookery server install` and `rookery server install --plan` start from those answers, and a flag changes one of them. `--domain ''` or `--nest=false` clears one. Run from another machine as `rookery server install root@ADDRESS`, the install on the server starts from its own saved answers in the same way. A server installed with an earlier release has none saved: give the flags once more.
 The install saves what it was given in `install` in `/etc/rookery/server.json`: the address, the admin's email address, the domain and names, the ports, the identity provider, `--private`, `--relay` and the nest. It leaves out what only matters the first time, which is `--images`, the offline CA, `--single` and the firewall's confirmation, and it holds no secret. Run on the server, `rookery server install` and `rookery server install --plan` start from those answers, and a flag changes one of them. `--domain ''` or `--nest=false` clears one. Run from another machine as `rookery server install root@ADDRESS`, the install on the server starts from its own saved answers in the same way. A server installed with an earlier release has none saved: give the flags once more.
 
 ### Seeing what is newer {#seeing_what_is_newer}
 
-The server reads its release source every six hours and keeps what it found. From any machine you are signed in on, `rookery server status` shows the version the server runs and the newest release. `rookery server check` reads the source now. The console shows the same through `rookery.server`: `Server.status` answers the version, the newest release, when it was checked, why a check failed, and whether the server upgrades itself.
+The server reads its release source every six hours and keeps what it found. From any machine you are signed in on, `rookery server status` shows the version the server runs and the newest release. `rookery server check` reads the source now. Any client shows the same through `rookery.server`: `Server.status` answers the version, the newest release, when it was checked, why a check failed, and whether the server upgrades itself.
 
 ```bash
 rookery server status

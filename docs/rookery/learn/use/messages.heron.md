@@ -10,8 +10,6 @@ People write to each other in conversations. A conversation is one of three kind
 
 Clients call the facet `rookery.messages` on node `rookery`, as the person signed in.
 
-Topics in `rookery.topics` are something else: queues that services publish to and subscribe to, not conversations for people.
-
 ## Who may do what {#who_may_do_what}
 
 A channel's access is its space's, and a project inherits its team's grants.

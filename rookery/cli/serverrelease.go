@@ -28,9 +28,6 @@ type serverInfo struct {
 	CanUpgrade  bool         `json:"canUpgrade"`
 	// Upgrade is the last upgrade of the server, if one ran.
 	Upgrade *upgradeState `json:"upgrade,omitempty"`
-	// IdentityStack says the server still keeps the identity stack of an
-	// earlier release, which `rookery server migrate-identity` moves off.
-	IdentityStack bool `json:"identityStack,omitempty"`
 	// Network is where the server is reached, and how its hosts move off
 	// the mesh.
 	Network *serverNetwork `json:"network,omitempty"`
@@ -65,7 +62,6 @@ func readServerInfo(t *sval.Types, res any) (serverInfo, error) {
 	i := serverInfo{Version: sval.String(f, "version"), OS: sval.String(f, "os"), Arch: sval.String(f, "arch")}
 	i.AutoUpgrade, _ = f["autoUpgrade"].(bool)
 	i.CanUpgrade, _ = f["canUpgrade"].(bool)
-	i.IdentityStack, _ = f["identityStack"].(bool)
 	i.Upgrade = readUpgradeState(t, f)
 	i.Release = releaseCheck{Source: sval.String(rf, "source"), Latest: sval.String(rf, "latest"), Notes: sval.String(rf, "notes"),
 		Problem: sval.String(rf, "problem")}

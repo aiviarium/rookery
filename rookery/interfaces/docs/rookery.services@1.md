@@ -4,9 +4,9 @@
 
 Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.services on node rookery
-- Hash: `01248542f990fef055f5980ee0eccad12f3dbd5dd8689974377f137a00d0ffe851`
+- Hash: `01bf4bc48a0bf5303fe49ac4e99eca32b3efd9515ed91da5dbde86f29832e004d5`
 - Vectors: [vectors/rookery.services@1.json](../vectors/rookery.services@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -281,7 +281,6 @@ enum 403. Where on the host a port is published.
 
 | Sigil | Value | |
 |---|---|---|
-| 400 | `mesh` | An earlier release's bind, to the host's mesh address; this release binds it to loopback, as local. |
 | 401 | `local` | 127.0.0.1: only the host itself. |
 | 402 | `public` | 0.0.0.0: every network of the host. Docker's rules bypass the host's firewall. |
 

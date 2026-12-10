@@ -16,22 +16,15 @@ import (
 
 // networkApply changes where the server is reached, as root in the
 // upgrade unit, because it installs the server again: ActionEdge sets the
-// edge address, and ActionRemoveMesh takes away the mesh an earlier
-// release set up. It records its state and log where the server follows
-// an upgrade, so a client follows it as it follows one.
+// edge address. It records its state and log where the server follows an
+// upgrade, so a client follows it as it follows one.
 func networkApply(ctx context.Context, o Options) (State, error) {
 	if o.Reinstall == nil {
 		o.Reinstall = func(ctx context.Context, a install.Answers, out io.Writer) error {
 			return install.Run(ctx, install.Options{Answers: a, Yes: true, Out: out, Version: o.Version, NewSecretKey: o.NewSecretKey, System: o.System})
 		}
 	}
-	if o.RemoveMesh == nil {
-		o.RemoveMesh = func(ctx context.Context) error { return install.RemoveMesh(ctx, o.System) }
-	}
 	to := "the edge at " + o.Request.EdgeAddress
-	if o.Request.Action == ActionRemoveMesh {
-		to = "no mesh"
-	}
 	st := State{ID: o.Request.ID, From: o.Version, To: to, Job: o.Request.Job}
 	j, err := sparrowupgrade.OpenJournal(o.Layout, st, o.Log)
 	if err != nil {
@@ -50,29 +43,13 @@ func networkApply(ctx context.Context, o Options) (State, error) {
 	if c.Install == nil || c.Install.Address == "" {
 		return j.Fail(Failed, "server.json keeps no install answers to install again from: run `rookery server install` on the server once"), nil
 	}
-	switch o.Request.Action {
-	case ActionEdge:
-		c.Install.EdgeAddress = o.Request.EdgeAddress
-		if c.Install.Private && install.GloballyRoutable(o.Request.EdgeAddress) {
-			// An earlier release's private server kept its hub on the
-			// mesh; a public edge address makes its edge public.
-			c.Install.Private = false
-		}
-		c.Install.Relay = ""
-		j.Logf("info", "setting the edge address to %s", o.Request.EdgeAddress)
-	case ActionRemoveMesh:
-		if c.Mesh == nil {
-			j.Logf("info", "there is no mesh to remove")
-			j.Set(Done, "there is no mesh")
-			return j.State(), nil
-		}
-		j.Logf("info", "removing the mesh")
-		if err := o.RemoveMesh(ctx); err != nil {
-			return j.Fail(Failed, "removing the mesh: %v", err), nil
-		}
-		c.Mesh = nil
-		c.Install.Relay = ""
+	c.Install.EdgeAddress = o.Request.EdgeAddress
+	if c.Install.Private && install.GloballyRoutable(o.Request.EdgeAddress) {
+		// A public edge address makes a private server's edge public.
+		c.Install.Private = false
 	}
+	c.Install.Relay = ""
+	j.Logf("info", "setting the edge address to %s", o.Request.EdgeAddress)
 	if err := config.Write(o.Layout.ServerFile, c, 0o644); err != nil {
 		return j.Fail(Failed, "writing server.json: %v", err), nil
 	}
@@ -95,10 +72,8 @@ func networkApply(ctx context.Context, o Options) (State, error) {
 		if errors.Is(err, context.Canceled) {
 			return j.State(), err
 		}
-		if o.Request.Action == ActionEdge {
-			if werr := config.WriteFile(o.Layout.ServerFile, before, 0o644); werr != nil {
-				j.Logf("error", "cannot put server.json back: %v", werr)
-			}
+		if werr := config.WriteFile(o.Layout.ServerFile, before, 0o644); werr != nil {
+			j.Logf("error", "cannot put server.json back: %v", werr)
 		}
 		return j.Fail(Failed, "installing again: %v", err), nil
 	}

@@ -203,7 +203,7 @@ if ! printf '%s\n' "$listing" | grep -qx 'state/store.db' || printf '%s\n' "$lis
   die "the backup holds no state, or an identity folder"
 fi
 
-# No mesh is left to back up (rookery.network.mesh_leftovers).
+# This release runs no mesh, so there is none to back up.
 if printf '%s\n' "$listing" | grep -q '^mesh/' || tar xzOf "$dir/b.tar.gz" manifest.json | grep -q '"offline_ca"'; then
   die "the backup holds a mesh"
 fi

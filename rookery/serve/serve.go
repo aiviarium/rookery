@@ -56,9 +56,6 @@ type Options struct {
 	// Hub tunes the controller (intervals, timeouts); its Platform, Dial,
 	// BootstrapCredential, Facets and Log are filled in.
 	Hub hubctl.Options
-	// MeshLeftovers says server.json still names the mesh an earlier
-	// release ran, which the server asks the upgrade unit to take away.
-	MeshLeftovers bool
 	// Version is reported by the local status.
 	Version string
 	// Modules are Rookery's own facets of node rookery, usually Modules().
@@ -88,10 +85,6 @@ type Options struct {
 	// RehomeFile, when it exists, holds the hub address every host is
 	// told to use; rookery serve drops it once every host has answered.
 	RehomeFile string
-	// MoveEvery is how often a server whose server.json names a mesh asks
-	// again for its removal while an upgrade is under way (tests; default
-	// MeshAskEvery).
-	MoveEvery time.Duration
 	// RehomeEvery is how often that file is looked for (tests; default
 	// 2 seconds).
 	RehomeEvery time.Duration
@@ -124,15 +117,6 @@ type Options struct {
 	// Docker says the server is a Docker install, whose nests make machines
 	// with the Docker engine (rookery.setup.docker.docker_local_nest).
 	Docker bool
-	// IdentityStack says the server still keeps the identity stack of an
-	// earlier release (rookery.server reports it).
-	IdentityStack bool
-	// IdentityMove moves the people of an earlier release's identity stack
-	// into the built-in issuer (rookery.server); nil when there is none.
-	IdentityMove facet.IdentityMover
-	// MigrationResult is the invites a move kept, for the job the restart
-	// after it cut short (rookery.server); nil keeps none.
-	MigrationResult func() (rk.Values, error)
 	// Upgrade is how the server asks to be upgraded; nil cannot.
 	Upgrade *upgrade.Channel
 	// Backup is where the files of a backup are; nil: none can be made.
@@ -243,7 +227,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Plugins: plugins,
 		Runtime: s.o.PluginManager, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, RelayStatusFile: s.o.RelayStatusFile,
-		PluginSources: s.o.PluginSources, Identity: s.o.Identity, IdentityStack: s.o.IdentityStack, Docker: s.o.Docker, IdentityMove: s.o.IdentityMove, MigrationResult: s.o.MigrationResult,
+		PluginSources: s.o.PluginSources, Identity: s.o.Identity, Docker: s.o.Docker,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
@@ -307,11 +291,6 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	go func() {
 		defer work.Done()
 		s.rehomeHosts(ctx)
-	}()
-	work.Add(1)
-	go func() {
-		defer work.Done()
-		s.meshLeftovers(ctx)
 	}()
 	// The job runner first ends what a previous process left running.
 	go func() {

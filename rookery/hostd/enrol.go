@@ -16,7 +16,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/enrol"
 	"github.com/aiviarium/rookery/rookery/hubclient"
-	"github.com/aiviarium/rookery/rookery/meshleftover"
 )
 
 // JoinOptions configure Join.
@@ -43,7 +42,7 @@ type JoinOptions struct {
 // Starting rookeryd is the caller's (rookery.hosts.enrolment).
 func Join(ctx context.Context, invite string, o JoinOptions) (*Identity, error) {
 	l := o.Layout
-	if meshleftover.Control(l.Mesh) || o.ServerFile != "" && exists(o.ServerFile) {
+	if o.ServerFile != "" && exists(o.ServerFile) {
 		return nil, errors.New("this is the Rookery server: it never joins as a host of its own; make it a nest with `rookery server install --nest` instead")
 	}
 	if exists(l.Identity) {

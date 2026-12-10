@@ -478,7 +478,7 @@ rookery service create NAME --host H (--image IMAGE [...] | --file SPEC) [--depl
 | `--host VALUE` | the host it runs on, which needs docker/engine |
 | `--image VALUE` | the image, such as nginx:1.27 |
 | `--mount VALUE` | VOLUME:/target, /host/path:/target or tmpfs:/target, with :ro to mount read-only (repeatable) |
-| `--port VALUE` | publish a port: [local:\|public:]HOST:CONTAINER[/udp], on the mesh address unless local or public (repeatable) |
+| `--port VALUE` | publish a port: [local:\|public:]HOST:CONTAINER[/udp], on loopback unless public (repeatable) |
 | `--restart VALUE` | no, onFailure, unlessStopped (the default) or always |
 | `--secret VALUE` | a variable from a secret of rookery.services, NAME=SECRET (repeatable) |
 
@@ -499,7 +499,7 @@ rookery service edit SERVICE [--file SPEC | --image IMAGE ...] [--deploy]
 | `--image VALUE` | the image, such as nginx:1.27 |
 | `--mount VALUE` | VOLUME:/target, /host/path:/target or tmpfs:/target, with :ro to mount read-only (repeatable) |
 | `--note VALUE` | what changed, for the revision's history |
-| `--port VALUE` | publish a port: [local:\|public:]HOST:CONTAINER[/udp], on the mesh address unless local or public (repeatable) |
+| `--port VALUE` | publish a port: [local:\|public:]HOST:CONTAINER[/udp], on loopback unless public (repeatable) |
 | `--restart VALUE` | no, onFailure, unlessStopped (the default) or always |
 | `--secret VALUE` | a variable from a secret of rookery.services, NAME=SECRET (repeatable) |
 
@@ -1235,19 +1235,6 @@ The upgrade rookery serve asked for (the rookery-upgrade unit runs this).
 rookery server upgrade-apply
 ```
 
-### `rookery server upgrader` {#cli_rookery_server_upgrader}
-
-Watch a Docker project for the server's upgrade request and recreate its services.
-
-```text
-rookery server upgrader --project DIR
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--poll DURATION` | how often to look for a request (default 2s) |
-| `--project VALUE` | the Compose project folder |
-
 ### `rookery server refresh` {#cli_rookery_server_refresh}
 
 Bring the units and the hub's program in step with this program, after an upgrade replaced it.
@@ -1331,20 +1318,6 @@ Make the invite for the first administrator while none is active, on the server'
 ```text
 rookery server first-admin
 ```
-
-### `rookery server migrate-identity` {#cli_rookery_server_migrate_identity}
-
-Move the people of an earlier release's identity stack into the built-in issuer, keeping their subjects; with --remove-stack, remove the stopped stack.
-
-```text
-rookery server migrate-identity [--remove-stack [--yes]] [--local]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--local` | use the local socket on the server (root or the rookery account), not the hub |
-| `--remove-stack` | remove the stopped stack's containers and volumes, which an earlier run kept |
-| `--yes` | with --remove-stack, do not ask first |
 
 ### `rookery server move` {#cli_rookery_server_move}
 

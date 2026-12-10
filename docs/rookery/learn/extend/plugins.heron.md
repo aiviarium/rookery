@@ -132,7 +132,7 @@ rookery profile set dev-1 --keep --feature hello/command
 rookery apply dev-1
 ```
 
-`plugin install` shows the review and installs exactly what it showed: it evaluates the definition again and refuses one whose digest differs. Rookery stores that definition with the plugin's version, source and commit. Profiles, the console and every apply read the stored definition, never the source's `plugin.heron` again.
+`plugin install` shows the review and installs exactly what it showed: it evaluates the definition again and refuses one whose digest differs. Rookery stores that definition with the plugin's version, source and commit. Profiles and every apply read the stored definition, never the source's `plugin.heron` again.
 
 ## Sign it {#sign_it}
 

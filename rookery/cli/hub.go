@@ -23,8 +23,7 @@ func openHub(e *Env, c config.Client) (h *hubclient.Hub, done func(), err error)
 	return h, func() {}, nil
 }
 
-// hubSession connects through the hub. A config that still names an
-// earlier release's mesh loses it.
+// hubSession connects through the hub.
 func hubSession(ctx context.Context, e *Env, c config.Client) (*node.Node, error) {
 	h, done, err := openHub(e, c)
 	if err != nil {
@@ -35,34 +34,7 @@ func hubSession(ctx context.Context, e *Env, c config.Client) (*node.Node, error
 		done()
 		return nil, err
 	}
-	if c.Mesh != "" || c.SystemMesh {
-		dropPersonMesh(e, c)
-	}
 	return n, nil
-}
-
-// dropPersonMesh removes the mesh key, certificate and settings an
-// earlier release kept for a person, and says how to remove a mesh
-// service it installed on the system
-// (rookery.network.mesh_leftovers.person_mesh_removed). A failure is only
-// a warning: the hub is reached on its edge either way.
-func dropPersonMesh(e *Env, c config.Client) {
-	if !c.SystemMesh && c.Mesh != "" {
-		if err := os.RemoveAll(c.Mesh); err != nil {
-			fmt.Fprintf(e.Stderr, "rookery: warning: cannot remove this machine's mesh files in %s: %v\n", c.Mesh, err)
-			return
-		}
-	}
-	c.Mesh, c.SystemMesh = "", false
-	if err := writeClient(c); err != nil {
-		fmt.Fprintf(e.Stderr, "rookery: warning: %v\n", err)
-		return
-	}
-	fmt.Fprintln(e.Stderr, "rookery: this release runs no mesh, so this machine's mesh settings are removed")
-	if _, err := os.Stat(filepath.Join(install.UnitDir, install.MeshUnit)); err == nil {
-		fmt.Fprintf(e.Stderr, "rookery: remove the mesh service an earlier release installed with: sudo systemctl disable --now %s && sudo rm -r %s %s\n",
-			install.MeshUnit, filepath.Join(install.UnitDir, install.MeshUnit), config.MeshDir)
-	}
 }
 
 func writeClient(c config.Client) error {

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/migrateidentity"
 	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/store/storetest"
@@ -76,25 +75,5 @@ func TestWireACME(t *testing.T) {
 	c.Hub.OIDC.Issuer = "://not a url"
 	if err := wireACME(c, slog.New(slog.DiscardHandler), &serve.Options{}); err == nil {
 		t.Fatal("an issuer URL without a host")
-	}
-}
-
-// The move is wired for a server that keeps the stack, and told when that
-// server is a Compose project, which it refuses.
-func TestWireMoveKnowsDockerProjects(t *testing.T) {
-	for _, docker := range []bool{false, true} {
-		c := issuerConfig(t)
-		c.Issuer = nil
-		c.Ignored = []string{"zitadel"}
-		c.Zitadel = &config.LegacyZitadel{OrgID: "org-1", ProjectID: "project-1", KeyFile: filepath.Join(c.DataDir, "key.json")}
-		c.Install = &config.Install{Docker: docker}
-		var o serve.Options
-		if err := wireMove(c, storetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
-			t.Fatal(err)
-		}
-		m, ok := o.IdentityMove.(*migrateidentity.Mover)
-		if !ok || m.Docker != docker || m.InvitesFile != migrateInvites(c) {
-			t.Fatalf("docker %v: the mover is %+v", docker, o.IdentityMove)
-		}
 	}
 }

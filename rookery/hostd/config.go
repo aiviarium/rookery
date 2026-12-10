@@ -37,9 +37,6 @@ const (
 	StateDir   = "/var/lib/rookeryd"
 	SocketDir  = "/run/rookeryd"
 	SocketPath = SocketDir + "/rookeryd.sock"
-	// MeshDir is where an earlier release kept the host's mesh, which
-	// the daemon removes at its start.
-	MeshDir = config.MeshDir
 	// AgentEnv, when it exists, wraps every program run as the agent.
 	AgentEnv = "/usr/local/bin/agent-env"
 )
@@ -71,7 +68,6 @@ type Layout struct {
 	Identity   string
 	State      string
 	Socket     string
-	Mesh       string
 	Credential string
 	// Key is the host's key, which it enrolled with.
 	Key string
@@ -95,7 +91,7 @@ type Layout struct {
 
 // SystemLayout is a host's layout.
 func SystemLayout() Layout {
-	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Key: KeyFile, Browse: "/", Services: dockerhost.Dir, Queue: "/etc/rookery/queue.json", OpenRules: "/etc/rookery/open-rules.json"}
+	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Credential: CredentialFile, Key: KeyFile, Browse: "/", Services: dockerhost.Dir, Queue: "/etc/rookery/queue.json", OpenRules: "/etc/rookery/open-rules.json"}
 }
 
 // SingleLayout keeps everything in dir, for a rookeryd that runs as its
@@ -103,7 +99,7 @@ func SystemLayout() Layout {
 func SingleLayout(dir string) Layout {
 	etc := filepath.Join(dir, "etc")
 	return Layout{Single: true, Identity: filepath.Join(etc, "host.json"), State: filepath.Join(dir, "state"),
-		Socket: filepath.Join(dir, "rookeryd.sock"), Mesh: filepath.Join(etc, "mesh"), Credential: filepath.Join(etc, "host.credential"), Key: filepath.Join(etc, "host.key"),
+		Socket: filepath.Join(dir, "rookeryd.sock"), Credential: filepath.Join(etc, "host.credential"), Key: filepath.Join(etc, "host.key"),
 		Home: filepath.Join(dir, "home"), Services: filepath.Join(dir, "services"), Queue: filepath.Join(etc, "queue.json"),
 		OpenRules: filepath.Join(etc, "open-rules.json")}
 }

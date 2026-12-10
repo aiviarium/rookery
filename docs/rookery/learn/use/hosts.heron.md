@@ -149,7 +149,7 @@ rookery host reboot dev-1
 
 ## Updating rookeryd {#updating_rookeryd}
 
-Every host, machines included, runs the server's own build of rookeryd. When a host links with another build, the server updates it: the host fetches the program through the hub, checks its SHA-256, puts it in place of `/usr/local/bin/rookery` and restarts through systemd. `rookery host list` and the console's Hosts page show each host's version and whether it is out of date.
+Every host, machines included, runs the server's own build of rookeryd. When a host links with another build, the server updates it: the host fetches the program through the hub, checks its SHA-256, puts it in place of `/usr/local/bin/rookery` and restarts through systemd. `rookery host list` shows each host's version and whether it is out of date.
 
 ```bash
 rookery host update dev-1      # one host, or several

@@ -48,16 +48,10 @@ type Options struct {
 	Refresh func(ctx context.Context) error
 	// Units are restarted in this order.
 	Units []string
-	// Identity is what moving to the built-in issuer asks of the machine
-	// (nil fields: the install's).
-	Identity Identity
 	// Reinstall installs the server again from the answers server.json
 	// keeps, for the network actions (default: install.Run, as `rookery
 	// server install --yes` does).
 	Reinstall func(ctx context.Context, a install.Answers, out io.Writer) error
-	// RemoveMesh takes the mesh's daemon and files away (default:
-	// install.RemoveMesh).
-	RemoveMesh func(ctx context.Context) error
 	// NewSecretKey makes a sealing key, which installing again needs only
 	// when the server lost its own.
 	NewSecretKey func() string
@@ -107,10 +101,8 @@ func Apply(ctx context.Context, o Options) (State, error) {
 	switch o.Request.Action {
 	case ActionRestore:
 		return restoreApply(ctx, o)
-	case ActionEdge, ActionRemoveMesh:
+	case ActionEdge:
 		return networkApply(ctx, o)
-	case ActionMigrateIdentity, ActionRemoveIdentityStack:
-		return migrateApply(ctx, o)
 	}
 	files := unitFiles
 	keep := func(ctx context.Context, j *sparrowupgrade.Journal) error { return keepState(j, o.Layout) }

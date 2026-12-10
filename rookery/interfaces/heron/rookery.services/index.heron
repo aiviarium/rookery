@@ -1,4 +1,4 @@
-// rookery.services 1.1.0, generated from its document by heron's
+// rookery.services 1.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -86,8 +86,6 @@ EnvVar: type {
 
 /// Where on the host a port is published.
 PortBind: enum {
-  /// An earlier release's bind, to the host's mesh address; this release binds it to loopback, as local.
-  mesh: Self
   /// 127.0.0.1: only the host itself.
   local: Self
   /// 0.0.0.0: every network of the host. Docker's rules bypass the host's firewall.
@@ -566,7 +564,7 @@ PruneVolumes: type {
   dry_run: Bool
 }
 
-rookery_services_v1: sparrow.interface("rookery.services", version = "1.2.0", case = camel, doc_key = "doc") {
+rookery_services_v1: sparrow.interface("rookery.services", version = "1.3.0", case = camel, doc_key = "doc") {
   service(services, id = 0, name = "Services") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -688,7 +686,7 @@ rookery_services_v1: sparrow.interface("rookery.services", version = "1.2.0", ca
   SecretRef = struct(400)
   EnvValue = union(401)
   EnvVar = struct(402)
-  PortBind = enum(403, sigils = [400, 401, 402])
+  PortBind = enum(403, sigils = [401, 402])
   PortSpec = struct(404)
   MountKind = enum(405, sigils = [403, 404, 405])
   MountSpec = struct(406)

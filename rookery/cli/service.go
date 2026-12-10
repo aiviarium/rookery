@@ -306,7 +306,7 @@ func (s *specFlags) add(fs *flag.FlagSet) {
 	fs.StringVar(&s.file, "file", "", "read the spec from this file, YAML or JSON, as `rookery service show` prints it (- for standard input)")
 	fs.StringVar(&s.image, "image", "", "the image, such as nginx:1.27")
 	fs.StringVar(&s.restart, "restart", "", "no, onFailure, unlessStopped (the default) or always")
-	fs.Var(&s.ports, "port", "publish a port: [local:|public:]HOST:CONTAINER[/udp], on the mesh address unless local or public (repeatable)")
+	fs.Var(&s.ports, "port", "publish a port: [local:|public:]HOST:CONTAINER[/udp], on loopback unless public (repeatable)")
 	fs.Var(&s.env, "env", "a variable, NAME=VALUE (repeatable)")
 	fs.Var(&s.secrets, "secret", "a variable from a secret of rookery.services, NAME=SECRET (repeatable)")
 	fs.Var(&s.mounts, "mount", "VOLUME:/target, /host/path:/target or tmpfs:/target, with :ro to mount read-only (repeatable)")
@@ -375,7 +375,7 @@ func parsePort(s string) (services.Port, error) {
 	p := services.Port{}
 	bad := usagef("--port is [local:|public:]HOST:CONTAINER[/udp], such as 8080:80")
 	rest := s
-	if b, r, ok := strings.Cut(s, ":"); ok && (b == services.BindLocal || b == services.BindPublic || b == services.BindMesh) {
+	if b, r, ok := strings.Cut(s, ":"); ok && (b == services.BindLocal || b == services.BindPublic) {
 		p.Bind, rest = b, r
 	}
 	if r, proto, ok := strings.Cut(rest, "/"); ok {

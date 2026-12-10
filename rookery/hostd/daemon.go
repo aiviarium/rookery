@@ -271,9 +271,6 @@ func (d *Daemon) setQuarantined(q map[string]string) {
 func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if d.hasMesh() {
-		d.removeMesh(ctx)
-	}
 	hostFacet, err := d.facet(d.hubCaller)
 	if err != nil {
 		return err

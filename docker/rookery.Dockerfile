@@ -1,10 +1,8 @@
 # The server image (spec: rookery.setup.docker): Rookery, the Sparrow hub
 # that `rookery server run` runs beside rookery serve, and the CA
-# certificates. For one release it keeps /bin/sh, iproute2 and the Docker
-# CLI, with which an earlier release's project turns into the one rookery
-# service (rookery.setup.docker.docker_from_services); the image after that
-# drops them. It is built for linux/amd64 and linux/arm64 and published to
-# ghcr.io/aiviarium/rookery.
+# certificates, with iproute2 for the address `rookery server run --address`
+# puts on the loopback device. It is built for linux/amd64 and linux/arm64
+# and published to ghcr.io/aiviarium/rookery.
 #
 # The rookery binary comes from the build context, where `make dist` put it
 # as dist/rookery-linux-<arch>; the Sparrow hub is fetched from the release
@@ -24,16 +22,6 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git iproute2 \
- && rm -rf /var/lib/apt/lists/*
-
-# The Docker CLI and the compose plugin: only an earlier release's upgrader
-# service, recreated on this image, uses them, through the engine's socket.
-RUN install -m 0755 -d /etc/apt/keyrings \
- && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
- && echo "deb [arch=${TARGETARCH} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
-      > /etc/apt/sources.list.d/docker.list \
- && apt-get update \
- && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin \
  && rm -rf /var/lib/apt/lists/*
 
 # The account the units use on a Linux host, so server.json and the state

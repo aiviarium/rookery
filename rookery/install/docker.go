@@ -377,13 +377,7 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	}
 	a.Defaults()
 	project := DockerProject(dir)
-	// A project of an earlier release runs the server as the services edge
-	// (or mesh), hub and serve.
-	legacy := LegacyDockerProject(project)
 	wasRunning := dockerProjectRunning(ctx, o.System, project, DockerService)
-	for _, s := range []string{"edge", "mesh"} {
-		wasRunning = wasRunning || legacy && dockerProjectRunning(ctx, o.System, project, s)
-	}
 	if !wasRunning {
 		if p := dockerPortProblems(a.EdgeAddress, a.HubPort); len(p) > 0 {
 			return p
@@ -415,8 +409,6 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	if err := runLong(ctx, o.System, nil, o.Out, "docker", stage(DockerStageConfig)...); err != nil {
 		return fmt.Errorf("the setup's config stage: %w", err)
 	}
-	// The services of an earlier release's project go, and the one
-	// service runs on the volumes they had (rookery.setup.docker.docker_from_services).
 	if err := def("bringing the server up", "docker", "compose", "-f", project, "up", "-d", "--remove-orphans"); err != nil {
 		return err
 	}
@@ -763,20 +755,6 @@ func DockerStatus(ctx context.Context, sys System, dir string) (*ServerStatus, e
 	}
 	server := DockerService
 	services := []string{DockerService}
-	if LegacyDockerProject(project) {
-		// An earlier release's project, which its next upgrade turns into
-		// the one service.
-		server = "serve"
-		services = []string{"edge", "hub", "serve", "upgrader"}
-		if !composeHasService(project, "edge") {
-			services[0] = "mesh"
-		}
-		for _, legacy := range LegacyComposeServices {
-			if composeHasService(project, legacy) {
-				services = append(services, legacy)
-			}
-		}
-	}
 	if composeHasService(project, "host") {
 		services = append(services, "host")
 	}
@@ -942,18 +920,6 @@ func jsonField(m map[string]json.RawMessage, name string) string {
 	return ""
 }
 
-// LegacyComposeServices are the services of a project made before the
-// sign-in moved into rookery serve: the identity stack's, which an upgrade
-// leaves running.
-var LegacyComposeServices = []string{"postgres", "zitadel", "login", "caddy"}
-
-// LegacyDockerProject reports whether the Compose file at path is an
-// earlier release's project, whose server runs as the services hub and
-// serve beside an edge (or mesh) service.
-func LegacyDockerProject(path string) bool {
-	return composeHasService(path, "serve") && !composeHasService(path, DockerService)
-}
-
 // composeHasService reports whether a Compose file has a service.
 func composeHasService(path, name string) bool {
 	doc, err := readComposeFile(path)
@@ -986,60 +952,6 @@ func readComposeFile(path string) (*composeFile, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &doc, nil
-}
-
-// edgeAddressRE finds the address an earlier release's edge (or mesh)
-// service put on its loopback device.
-var edgeAddressRE = regexp.MustCompile(`ip addr replace (\S+) dev lo`)
-
-// OneServiceProject renders the one-service project that replaces an
-// earlier release's at path, on the same volumes, address, names, ports
-// and local host, with the image tag
-// (rookery.setup.docker.docker_from_services). It refuses a project that
-// still runs an earlier release's identity stack, which would go with it.
-func OneServiceProject(path, tag string) (string, error) {
-	doc, err := readComposeFile(path)
-	if err != nil {
-		return "", err
-	}
-	for _, s := range LegacyComposeServices {
-		if _, ok := doc.Services[s]; ok {
-			return "", fmt.Errorf("the project still runs an earlier release's identity stack (%s): run `rookery server migrate-identity --remove-stack` first", s)
-		}
-	}
-	edge, ok := doc.Services["edge"]
-	if !ok {
-		if edge, ok = doc.Services["mesh"]; !ok {
-			return "", errors.New("the project has no edge service to take the address and ports from")
-		}
-	}
-	c := DockerCompose{Tag: tag}
-	_, c.LocalHost = doc.Services["host"]
-	for _, arg := range edge.Command {
-		if m := edgeAddressRE.FindStringSubmatch(arg); m != nil {
-			c.Address = m[1]
-		}
-	}
-	if c.Address == "" {
-		return "", errors.New("the project's edge service names no address")
-	}
-	for _, p := range edge.Ports {
-		// A mesh service published the Nebula port too, which goes.
-		if !strings.HasSuffix(p, ":4242/udp") {
-			c.Ports = append(c.Ports, p)
-		}
-	}
-	var names []string
-	for _, a := range edge.Networks["default"].Aliases {
-		if a != "hub" {
-			names = append(names, a)
-		}
-	}
-	if len(names) != 2 {
-		return "", fmt.Errorf("the project's edge service has the names %v, not the hub's and the sign-in's", names)
-	}
-	c.HubName, c.IdentityName = names[0], names[1]
-	return Compose(c)
 }
 
 // Compose renders the Docker project.
@@ -1119,9 +1031,6 @@ func DockerRestore(ctx context.Context, sys System, dir, archive string, force, 
 	}
 	if _, err := os.Stat(project); err != nil {
 		return fmt.Errorf("%s is not a Docker project: %w", dir, err)
-	}
-	if LegacyDockerProject(project) {
-		return fmt.Errorf("%s is an earlier release's project: upgrade it first (`rookery server upgrade --docker %s --image`)", dir, dir)
 	}
 	name := "restore-" + randHex(6) + ".tar.gz"
 	inside := filepath.Join(config.DataDir, name)
@@ -1203,9 +1112,6 @@ func UpgradeDockerImage(ctx context.Context, o DockerImageOptions) error {
 	current, err := os.ReadFile(project)
 	if err != nil {
 		return fmt.Errorf("%s is not a Docker project: %w", o.Dir, err)
-	}
-	if LegacyDockerProject(project) {
-		return fmt.Errorf("%s is an earlier release's project, which the server's own upgrade turns into one container: run `rookery server upgrade` through the hub", o.Dir)
 	}
 	to := strings.TrimPrefix(o.To, "v")
 	if to == "" {

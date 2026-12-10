@@ -2,11 +2,11 @@
 
 # rookery.server@1
 
-The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release.
+The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.
 
-- Version: 1.11.0
+- Version: 1.12.0
 - Implemented by: rookery.server on node rookery
-- Hash: `01b10ea99eb2717ca133155ea1d13494836da822063d76a2e301eaaa663b72fc21`
+- Hash: `01601c019bebf11cea73730950e77f29ffe228693ee8cb7aa7b5be2ce557bd62ff`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -30,7 +30,6 @@ The server itself.
 | 10 | `move` | [Move](#move) | [MoveResult](#moveresult) | manage | invalid_argument, unavailable | Tells every connected host the new hub address, with this server's current one as its fallback, and answers each host's result and the hosts it could not reach, by name. Hosts that are not connected keep the old address until `rookery host rehome`. Admins only. |
 | 11 | `restoreHere` | string | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, not_found, unavailable | Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. |
 | 12 | `setEdgeAddress` | string | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only. |
-| 14 | `migrateIdentity` | [MigrateIdentity](#migrateidentity) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Moves the people of the identity stack that an earlier release installed into the built-in issuer, keeping each one's subject, then stops the stack and serves the issuer at the stack's name and port. The job's result holds an invite for each person, which sets their first credential and lasts 7 days; it holds links, so keep it as safely as a backup. Nothing is removed: the stack's containers and data stay until the call is made again with remove_stack. A person imported by an earlier run is skipped, so a run that stopped can be repeated. Refuses with failed_precondition when the server keeps no stack. The job fails with failed_precondition, before it changes anything and naming each problem, when the server runs as a Docker Compose project, Zitadel cannot be reached or two people share a login. The job ends once the server is back, which a restart in between does not interrupt: it succeeds when the server serves the issuer, and fails with failed_precondition and the reason migration.rolled_back, naming the cause, when the server did not come up healthy on it and the stack and its configuration are back as they were. Admins only. |
 
 ## Types
 
@@ -85,7 +84,7 @@ struct 129. The server and what is newer than it.
 | 6 | `canUpgrade` | bool, optional | Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once. |
 | 7 | `web` | bytes | Removed. |
 | 8 | `network` | [ServerNetwork](#servernetwork), optional | Where the server is reached. |
-| 9 | `identityStack` | bool, optional | Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it. |
+| 9 | `identityStack` | bool | Removed. |
 
 ### UpgradeState
 
@@ -206,14 +205,6 @@ struct 144. The server's link to its relay.
 | 3 | `transport` | string, optional | The transport the link runs over: quic, or tls when QUIC fails. |
 | 4 | `version` | string, optional | The relay's version, from when the link came up last. |
 | 5 | `error` | string, optional | The last error of the link, such as why the last dial failed. |
-
-### MigrateIdentity
-
-struct 145. What to do with the identity stack of an earlier release.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `removeStack` | bool, optional | Remove the stopped stack's containers and volumes, after a move that kept them. Without it the call moves the people and keeps the stack. |
 
 ### Backup
 

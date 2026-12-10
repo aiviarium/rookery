@@ -34,9 +34,6 @@ func runLogin(ctx context.Context, e *Env, args []string) error {
 		c = config.Client{Hub: *hub, Pin: *pin, CAFile: *ca}
 		if cur, err := loadClient(); err == nil {
 			c.RedirectPort = cur.RedirectPort
-			if cur.Mesh != "" || cur.SystemMesh {
-				dropPersonMesh(e, *cur)
-			}
 		}
 		if c.CAFile != "" {
 			abs, err := filepath.Abs(c.CAFile)

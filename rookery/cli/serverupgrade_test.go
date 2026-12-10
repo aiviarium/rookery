@@ -75,8 +75,6 @@ type serverWorld struct {
 	applies atomic.Int32
 	// pluginAPI is the plugin API every release's manifest provides.
 	pluginAPI atomic.Value
-	// identity replaces what moving to the built-in issuer asks of the machine.
-	identity upgrade.Identity
 }
 
 // manifest is the release.json of a release.
@@ -155,7 +153,7 @@ func (w *serverWorld) unit(t *testing.T) {
 				continue
 			}
 			w.applies.Add(1)
-			_, _ = upgrade.Apply(ctx, upgrade.Options{Layout: w.l, ReleaseDir: w.releaseDir, Source: w.source(), System: w.sys, Version: w.running.Load().(string), Request: req, OS: "linux", Arch: "amd64", Identity: w.identity,
+			_, _ = upgrade.Apply(ctx, upgrade.Options{Layout: w.l, ReleaseDir: w.releaseDir, Source: w.source(), System: w.sys, Version: w.running.Load().(string), Request: req, OS: "linux", Arch: "amd64",
 				HealthTimeout: 300 * time.Millisecond, HealthEvery: time.Millisecond,
 				Healthy: func(_ context.Context, version string) error {
 					if version != w.running.Load().(string) {

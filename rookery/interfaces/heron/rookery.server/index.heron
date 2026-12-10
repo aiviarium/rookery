@@ -1,4 +1,4 @@
-// rookery.server 1.7.0, generated from its document by heron's
+// rookery.server 1.12.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -32,8 +32,6 @@ server: service {
   problems(): call(List(ServerProblem))
   /// Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only.
   set_edge_address(address: String): call(JobRef)
-  /// Moves the people of the identity stack that an earlier release installed into the built-in issuer, keeping each one's subject, then stops the stack and serves the issuer at the stack's name and port. The job's result holds an invite for each person, which sets their first credential and lasts 7 days; it holds links, so keep it as safely as a backup. Nothing is removed: the stack's containers and data stay until the call is made again with remove_stack. A person imported by an earlier run is skipped, so a run that stopped can be repeated. Refuses with failed_precondition when the server keeps no stack. The job fails with failed_precondition, before it changes anything and naming each problem, when the server runs as a Docker Compose project, Zitadel cannot be reached or two people share a login. The job ends once the server is back, which a restart in between does not interrupt: it succeeds when the server serves the issuer, and fails with failed_precondition and the reason migration.rolled_back, naming the cause, when the server did not come up healthy on it and the stack and its configuration are back as they were. Admins only.
-  migrate_identity(request: MigrateIdentity): call(JobRef)
 }
 
 /// Where the server is reached.
@@ -153,8 +151,6 @@ ServerInfo: type {
   can_upgrade?: Bool
   /// Where the server is reached.
   network?: ServerNetwork
-  /// Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it.
-  identity_stack?: Bool
 }
 
 /// How the last upgrade of the server is. Readers treat values they don't know as failed.
@@ -197,12 +193,6 @@ UpgradeRequest: type {
   force?: Bool
 }
 
-/// What to do with the identity stack of an earlier release.
-MigrateIdentity: type {
-  /// Remove the stopped stack's containers and volumes, after a move that kept them. Without it the call moves the people and keeps the stack.
-  remove_stack?: Bool
-}
-
 /// A backup of the server, as a byte stream.
 ServerBackup: type {
   /// The archive's name, such as rookery-backup-20260102T150405Z.tar.gz.
@@ -237,7 +227,7 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.11.0", case = camel, doc_key = "doc") {
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.12.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -287,10 +277,6 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.11.0", case 
       annotation("rookery.errors", ["invalid_argument", "failed_precondition", "unavailable"])
       annotation("sparrow.level", "manage")
     }
-    migrate_identity = method<unwrap>(14) {
-      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "unavailable"])
-      annotation("sparrow.level", "manage")
-    }
   }
 
   Uri = alias(65)
@@ -300,6 +286,8 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.11.0", case 
   ServerInfo = struct(129) {
     /// Removed: the hub serves no web build.
     removed(web?: Bytes, after = can_upgrade)
+    /// Removed: this release keeps no identity stack of an earlier release.
+    removed(identity_stack?: Bool, after = network)
   }
   UpgradeState = enum(130, sigils = [128, 129, 130, 131, 132])
   Upgrade = struct(131)
@@ -321,5 +309,4 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.11.0", case 
     removed(mesh?: Bytes, after = connect)
   }
   RelayStatus = struct(144)
-  MigrateIdentity = struct(145)
 }

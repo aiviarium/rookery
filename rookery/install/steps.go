@@ -66,9 +66,6 @@ func (i *Installer) steps() []step {
 		{name: "binary", plan: "this binary as " + BinaryPath, do: i.binary},
 		{name: "sparrow", plan: "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", do: i.sparrowStep},
 	}
-	if i.meshLeft {
-		s = append(s, step{name: "mesh leftovers", plan: "stop and remove " + MeshUnit + " and the files of the mesh an earlier release ran", do: i.meshLeftoversStep})
-	}
 	if n := i.a.Network(); n.Edge != "" {
 		s = append(s, step{name: "names", plan: n.HubName + " and " + n.IdentityName + " at " + n.Bind + " in /etc/hosts, so this server reaches its edge by name", do: i.namesStep})
 	}
@@ -616,16 +613,6 @@ func (i *Installer) namesStep(ctx context.Context) (string, error) {
 		return "written", nil
 	}
 	return "in place", nil
-}
-
-// meshLeftoversStep takes away the mesh an earlier release ran, which
-// server.json still names: installing again writes server.json without it
-// (rookery.network.mesh_leftovers.server_leftovers).
-func (i *Installer) meshLeftoversStep(ctx context.Context) (string, error) {
-	if err := RemoveMesh(ctx, i.sys); err != nil {
-		return "", err
-	}
-	return "removed", nil
 }
 
 // writeIfChanged writes a file unless it holds b already, and reports
