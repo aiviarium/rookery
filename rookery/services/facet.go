@@ -41,6 +41,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	return conform.Bind(interfaces.Services, Name, map[string]session.Handler{
 		"Services.list":      session.HandlerFunc(f.list),
 		"Services.get":       session.HandlerFunc(f.get),
+		"Services.service":   session.HandlerFunc(f.get),
 		"Services.create":    session.HandlerFunc(f.create),
 		"Services.update":    session.HandlerFunc(f.update),
 		"Services.put":       session.HandlerFunc(f.put),

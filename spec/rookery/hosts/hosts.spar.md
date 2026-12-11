@@ -100,6 +100,11 @@ another, or a workstation's apply names one.
 <must>publish the facets of its last successful apply again from its own record, without the server</must>
 </rule>
 
+<rule id="daemon_unit_ordering" refs="system.host_daemon">
+<must>order rookeryd's unit after `network.target` only, with no `Wants=` or `After=` on `network-online.target`</must>
+<rationale>rookeryd dials the hub again on its own whenever the link is down, so it needs no network up before it starts, and a machine that waits for its network manager's online check, as a workstation's container does until its timeout, would leave rookeryd waiting to start and the host offline for minutes after every restart</rationale>
+</rule>
+
 <rule id="host_names" refs="system.server">
 <must>let a host's name change while its [id](#topology.host_id) never does, and show a machine under its host's current name</must>
 </rule>

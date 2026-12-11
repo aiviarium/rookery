@@ -34,6 +34,18 @@ func TestUserCommands(t *testing.T) {
 	if code, out, errOut = run(t, e, "user", "reset", "grace@example.test"); code != 0 || !strings.Contains(out, "https://id.example.test/reset/s1") {
 		t.Fatalf("reset: %d %q %s", code, out, errOut)
 	}
+	if code, out, errOut = run(t, e, "user", "role", "grace@example.test", "admin"); code != 0 || !strings.Contains(out, "grace@example.test is now admin") {
+		t.Fatalf("role: %d %q %s", code, out, errOut)
+	}
+	if idp.People[len(idp.People)-1].Role != "admin" {
+		t.Fatalf("the role after the change: %+v", idp.People)
+	}
+	if code, _, errOut = run(t, e, "user", "role", "grace@example.test", "wizard"); code == 0 {
+		t.Fatalf("an unknown role was accepted: %s", errOut)
+	}
+	if code, _, errOut = run(t, e, "user", "role", "grace@example.test"); code == 0 || !strings.Contains(errOut, "usage: rookery user role") {
+		t.Fatalf("role without a role: %d %s", code, errOut)
+	}
 	if code, _, errOut = run(t, e, "user", "remove", "s1"); code != 0 {
 		t.Fatalf("remove: %d %s", code, errOut)
 	}

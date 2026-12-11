@@ -76,15 +76,18 @@ func TestRestoresPassKeepAddressAndForce(t *testing.T) {
 	if handler == nil {
 		t.Fatal("the restore job is not registered")
 	}
-	forced, err := ty.Struct("RestoreBackup", map[string]any{"name": name, "keepAddress": true, "force": true})
-	if err != nil {
-		t.Fatal(err)
+	input := func(keep, force bool) any {
+		in, err := ty.Struct("RestoreBackup", map[string]any{"name": name, "keepAddress": keep, "force": force})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in
 	}
 	for _, tc := range []struct {
 		method      string
 		in          any
 		keep, force bool
-	}{{"Server.restore", name, false, false}, {"Server.restoreHere", name, true, false}, {"Server.restoreBackup", forced, true, true}} {
+	}{{"Server.restoreBackup", input(false, false), false, false}, {"Server.restoreBackup", input(true, false), true, false}, {"Server.restoreBackup", input(true, true), true, true}} {
 		res, err := c.Call(e.Ctx, serverfacet.Name, tc.method, tc.in)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.method, err)

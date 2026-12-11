@@ -85,7 +85,7 @@ func runServerRun(ctx context.Context, e *Env, args []string) error {
 				if err != nil {
 					return err
 				}
-				return c.Hub.WriteSparrowConfig(config.HubDir(c.DataDir))
+				return writeHubConfig(c)
 			},
 			Command: func() *exec.Cmd {
 				_, sparrow := programs()

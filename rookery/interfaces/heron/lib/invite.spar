@@ -12,5 +12,6 @@ Invite: type {
   /// When it stops working.
   expires_at: Timestamp
   /// How many times it can still be used.
+  @unit("{use}")
   uses: u64
 }

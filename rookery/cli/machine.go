@@ -165,7 +165,19 @@ func runProvisionerCheck(ctx context.Context, e *Env, args []string) error {
 // words parses flags anywhere among the arguments and answers the other
 // words, at least min of them.
 func words(fs *flag.FlagSet, args []string, min int, usage string) ([]string, error) {
-	var pos, rest []string
+	pos, rest := splitArgs(fs, args)
+	if err := parse(fs, rest); err != nil {
+		return nil, err
+	}
+	if len(pos) < min {
+		return nil, usagef("usage: rookery %s", usage)
+	}
+	return pos, nil
+}
+
+// splitArgs separates the words from the flags and their values, which
+// may stand anywhere among them.
+func splitArgs(fs *flag.FlagSet, args []string) (pos, rest []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -191,13 +203,7 @@ func words(fs *flag.FlagSet, args []string, min int, usage string) ([]string, er
 			}
 		}
 	}
-	if err := parse(fs, rest); err != nil {
-		return nil, err
-	}
-	if len(pos) < min {
-		return nil, usagef("usage: rookery %s", usage)
-	}
-	return pos, nil
+	return pos, rest
 }
 
 // machines are the machines the caller may view, by field name.
@@ -558,13 +564,17 @@ func runMachineSeed(ctx context.Context, e *Env, args []string) error {
 	if _, err := seed.UserData(seed.Options{BinaryURL: *binURL, SHA256: *sum, Invite: "x", Name: pos[0], Agent: *agent}); err != nil {
 		return usageError{err}
 	}
-	inv, err := inviteHost(ctx, e, pos[0], *typ, features, labels, SeedLife, false)
+	over := map[string]any{"binaryUrl": *binURL, "sha256": *sum}
+	if *agent != "" {
+		over["agent"] = *agent
+	}
+	inv, err := inviteHost(ctx, e, pos[0], *typ, features, labels, SeedLife, false, over)
 	if err != nil {
 		return err
 	}
-	ud, err := seed.UserData(seed.Options{BinaryURL: *binURL, SHA256: *sum, Invite: inv.token(), Name: pos[0], Agent: *agent})
-	if err != nil {
-		return err
+	ud := str(inv.v["cloudInit"])
+	if ud == "" {
+		return fmt.Errorf("the server answered no first-boot document for %s", pos[0])
 	}
 	if *out == "" {
 		_, err = io.WriteString(e.Stdout, ud)

@@ -16,9 +16,11 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 )
 
 // Facet returns a facet definition that implements an interface: its
@@ -27,8 +29,11 @@ import (
 // interface's name. The facet ID is left 0 for the node to choose.
 //
 // The facet describes itself as Sparrow's renderers read it: each doc
-// comment of the interface is the definition's sparrow.doc. A facet of the
-// interface's own name also carries the views its tree authors.
+// comment of the interface is the definition's sparrow.doc, and the facet's
+// own title, icon and doc are those its tree writes, for each instance of
+// the interface. A facet of the interface's own name also carries the views
+// its tree authors, which name that facet's own calls (Titled gives an
+// instance its own title).
 func Facet(d *interfaces.Def, name string) *schema.Facet {
 	iface := d.Interface()
 	if name == "" {
@@ -44,10 +49,15 @@ func Facet(d *interfaces.Def, name string) *schema.Facet {
 		panic(err)
 	}
 	if described != nil {
-		if name == d.Name {
-			maps.Copy(f.Annotations, described.Annotations)
+		for k, v := range described.Annotations {
+			if name == d.Name || k == viewsiface.AnnotationTitle || k == viewsiface.AnnotationIcon || k == viewsiface.AnnotationDoc {
+				f.Annotations[k] = v
+			}
 		}
 		describeFrom(f, described)
+	} else if d.Title != "" {
+		Titled(f, d.Title, "")
+		f.Annotations[viewsiface.AnnotationDoc] = cbor.AppendText(nil, d.Summary)
 	}
 	ts, ss := interfaces.ErrorDetailTypes()
 	for _, t := range ts {
@@ -62,6 +72,20 @@ func Facet(d *interfaces.Def, name string) *schema.Facet {
 	}
 	describe(f)
 	return f.Canonical()
+}
+
+// Titled gives a facet the title, and optionally the icon, of one instance of
+// its interface, such as the name of the host whose facet it is, so that
+// the facets of several hosts are told apart in any client's list
+// (rookery.clients.views.instances_titled).
+func Titled(f *schema.Facet, title, icon string) {
+	if f.Annotations == nil {
+		f.Annotations = schema.Annotations{}
+	}
+	f.Annotations[viewsiface.AnnotationTitle] = cbor.AppendText(nil, title)
+	if icon != "" {
+		f.Annotations[viewsiface.AnnotationIcon] = cbor.AppendText(nil, icon)
+	}
 }
 
 // describeFrom gives each type, field, variant, service, method and sigil

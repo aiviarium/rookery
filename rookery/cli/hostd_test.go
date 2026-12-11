@@ -16,6 +16,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
@@ -24,11 +25,17 @@ import (
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 // hostEnv is hubEnv with a rookeryd in single mode linked as anvil.
 func hostEnv(t *testing.T) (*Env, string) {
-	te, e := hubEnv(t, testenv.AdminToken)
+	return hostEnvWith(t, nil)
+}
+
+// hostEnvWith is hostEnv with serve's options changed by mod.
+func hostEnvWith(t *testing.T, mod func(*serve.Options)) (*Env, string) {
+	te, e := hubEnvWith(t, testenv.AdminToken, mod)
 	p := te.State
 	h, err := p.Hosts().GetByName(te.Ctx, "anvil")
 	if err != nil {
@@ -64,6 +71,65 @@ func hostEnv(t *testing.T) (*Env, string) {
 		return err == nil
 	})
 	return e, dir
+}
+
+// The terminal holders are facets of each host that the hub offers to a
+// person signed in and the local socket does not: health through the socket
+// says it does not read them, where it used to show every holder as failed.
+func TestHealthLocalDoesNotReadTheHolders(t *testing.T) {
+	dir, err := os.MkdirTemp("", "rk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "rookery.sock")
+	e, _ := hostEnvWith(t, func(o *serve.Options) {
+		o.SocketPath = sock
+		o.LocalUIDs = []uint32{uint32(os.Getuid())}
+	})
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "rookery"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Write(filepath.Join(dir, "rookery", "config.json"), config.Client{Socket: sock}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := run(t, &Env{Version: "test"}, "--local", "health")
+	if code != 0 || !strings.Contains(out, "anvil") || !strings.Contains(out, "online") {
+		t.Fatalf("health --local: exit %d: %s %s", code, out, errOut)
+	}
+	if strings.Contains(out, "!!") || !strings.Contains(out, "could not read the hosts' terminal holders") {
+		t.Fatalf("health --local fails a holder or does not say it skips them:\n%s", out)
+	}
+
+	// Signed in, the holder is read.
+	code, out, errOut = run(t, e, "health", "--json")
+	if code != 0 {
+		t.Fatalf("health: exit %d: %s %s", code, out, errOut)
+	}
+	var h struct {
+		Hosts []struct {
+			Name   string
+			Holder map[string]any
+		}
+		Unread []string
+	}
+	if err := json.Unmarshal([]byte(out), &h); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var seen bool
+	for _, x := range h.Hosts {
+		if x.Name == "anvil" {
+			seen = true
+			if x.Holder["version"] == nil || x.Holder["problem"] != nil {
+				t.Fatalf("holder of anvil: %v", x.Holder)
+			}
+		}
+	}
+	if !seen || len(h.Unread) != 0 {
+		t.Fatalf("health: %s", out)
+	}
 }
 
 func TestHostCommands(t *testing.T) {

@@ -17,12 +17,14 @@ sources: service {
   /// Reads sources again for newer commits, as a job. Installs nothing.
   check(request: CheckUpdates): call(JobRef)
   /// Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate.
+  @effect(delete)
   accept(request: AcceptUpdate): call(JobRef)
   /// Replaces the keys a source trusts. Installed plugins stay; the keys hold for every install and accept after.
   trust(request: TrustKeys): call(PluginSource)
   /// Changes whether a git source follows a ref or its releases, in place, and reads it again, as a job. Its installed plugins, their features and config stay; accepting the commit the read finds moves them to it. Setting what it already has reads it again.
   set(request: SetSource): call(JobRef)
   /// Lists a source's plugins from its last read, a page at a time, filtered by a search text and by whether each is installed.
+  @effect(read)
   plugins(request: SourcePluginsQuery): call(SourcePluginsPage)
 }
 
@@ -35,6 +37,7 @@ plugins: service {
   /// Installs reviewed plugins from a source at its commit, as a job.
   install(request: InstallPlugins): call(JobRef)
   /// Removes a plugin and its grants, and fails its waiting jobs, as a job. Refused while a profile lists one of its features.
+  @effect(delete)
   uninstall(request: PluginId): call(JobRef)
   /// Turns a plugin on or off.
   set_enabled(request: SetEnabled): call(PluginInfo)
@@ -43,6 +46,7 @@ plugins: service {
 }
 
 /// A plugin source's id, a UUIDv7.
+@ref(facet = "rookery.plugins", view = "source")
 SourceId = Uuid
 
 /// Where a source's plugins come from.
@@ -118,6 +122,7 @@ SourceUpload: type {
   /// The archive's SHA-256 in hex, checked when it has arrived.
   sha256?: String
   /// Its size in bytes, when known, so one over the limit is refused before it is sent.
+  @unit("By")
   size?: u64
   /// The tar.gz archive of the folder.
   data: sparrow.ByteStream
@@ -172,6 +177,7 @@ SourcePluginsPage: type {
   /// The cursor of the next page, when there is one.
   next?: String
   /// How many match the query, across every page.
+  @unit("{plugin}")
   total: u64
 }
 
@@ -202,12 +208,16 @@ AcceptUpdate: type {
 /// Whether a plugin runs.
 PluginState: enum {
   /// Installed and running.
+  @tone(positive)
   active: Self
   /// Installed and turned off.
+  @tone(neutral)
   disabled: Self
   /// Installed, but it could not start; see problem.
+  @tone(critical)
   failed: Self
   /// Being installed or updated.
+  @tone(info)
   installing: Self
 }
 
@@ -472,4 +482,95 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.10.0", cas
 /// Plugin sources, and the plugins installed from them.
 @display("Plugins")
 @icon("plug")
-rookery_plugins: sparrow.facet("rookery.plugins", version = "2.10.0", case = camel, implements = rookery_plugins_v2) {}
+rookery_plugins: sparrow.facet("rookery.plugins", version = "2.10.0", case = camel, implements = rookery_plugins_v2) {
+  view("", {
+    title = "Plugins",
+    summary = "The plugins installed on this Rookery, and the sources they come from.",
+    rest = "More",
+    actions = [
+      {form = {call = {method = add}, label = "Add a source", icon = "plus", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
+      {form = {call = {method = upload}, label = "Upload a plugin folder", icon = "upload", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
+      {form = {call = {method = check}, label = "Look for newer commits", icon = "refresh-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+    ],
+    body = [
+      {collection = {
+        call = {method = plugins.list},
+        item = {title = [label], subtitle = [version], summary = [description], status = [state], time = [updated_at]},
+        columns = [[label], [id], [version], [state], [source], [updated_at]],
+        layout = table,
+        open = {view = "plugin", input = {type = PluginId, set = [{to = [], from = {item = [id]}}]}},
+        actions = [
+          {action = {call = {method = set_enabled, set = [{to = [plugin], from = {item = [id]}}, {to = [enabled], from = {value = {bool = true}}}]}, label = "Turn on", icon = "power"}},
+          {action = {call = {method = set_enabled, set = [{to = [plugin], from = {item = [id]}}, {to = [enabled], from = {value = {bool = false}}}]}, label = "Turn off", icon = "power-off", intent = destructive, confirm = "Turn this plugin off? Its features stop on every host at their next apply."}},
+          {action = {call = {method = uninstall, set = [{to = [], from = {item = [id]}}]}, label = "Uninstall", icon = "trash-2", intent = destructive, confirm = "Uninstall this plugin? Its grants go, and its waiting jobs fail.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+        ],
+        empty = "No plugin is installed: add a source below, then install from it.",
+      }},
+      {section = {title = "Sources", summary = "Where plugins are installed from, each pinned to a commit.", body = [
+        {collection = {
+          call = {method = sources.list},
+          item = {title = [location], subtitle = [kind], status = [kind], time = [checked_at]},
+          columns = [[kind], [location], [ref], [version], [commit], [latest], [checked_at], [problem]],
+          layout = table,
+          open = {view = "source", input = {type = SourceId, set = [{to = [], from = {item = [id]}}]}},
+          actions = [
+            {action = {call = {method = check, set = [{to = [source], from = {item = [id]}}]}, label = "Look for newer commits", icon = "refresh-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+            {action = {call = {method = remove, set = [{to = [], from = {item = [id]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this source? Only a source no installed plugin comes from can go."}},
+          ],
+          empty = "No source yet: add a folder, a git repository or a release address.",
+        }},
+      ]}},
+    ],
+  })
+
+  view("plugin", {
+    title = "Plugin",
+    summary = "An installed plugin: what it brings, what it may do and where it came from.",
+    input = PluginId,
+    actions = [
+      {action = {call = {method = set_enabled, set = [{to = [plugin], from = {input = []}}, {to = [enabled], from = {value = {bool = true}}}]}, label = "Turn on", icon = "power"}},
+      {action = {call = {method = set_enabled, set = [{to = [plugin], from = {input = []}}, {to = [enabled], from = {value = {bool = false}}}]}, label = "Turn off", icon = "power-off", intent = destructive, confirm = "Turn this plugin off? Its features stop on every host at their next apply."}},
+      {action = {call = {method = uninstall, set = [{to = [], from = {input = []}}]}, label = "Uninstall", icon = "trash-2", intent = destructive, confirm = "Uninstall this plugin? Its grants go, and its waiting jobs fail.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+    ],
+    body = [
+      {record = {
+        call = {method = get, set = [{to = [], from = {input = []}}]},
+        item = {title = [label], subtitle = [version], summary = [description], status = [state], time = [updated_at], image = [icon]},
+        groups = [
+          {title = "Plugin", fields = [[id], [version], [release], [source], [commit], [installed_at], [updated_at]]},
+          {title = "What it may do", fields = [[permissions]]},
+          {title = "What it brings", fields = [[definition]]},
+          {title = "Problem", fields = [[problem]]},
+        ],
+      }},
+    ],
+  })
+
+  view("source", {
+    title = "Plugin source",
+    summary = "The plugins of one source. Review plugins before you install or update them: the install takes the digest the review shows.",
+    input = SourceId,
+    actions = [
+      {form = {call = {method = review, set = [{to = [source], from = {input = []}}]}, label = "Review plugins", icon = "search-check"}},
+      {form = {call = {method = install, set = [{to = [source], from = {input = []}}]}, label = "Install reviewed plugins", icon = "download", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {form = {call = {method = accept, set = [{to = [source], from = {input = []}}]}, label = "Accept a newer commit", icon = "check-check", intent = destructive, confirm = "Move this source to the commit and update its installed plugins as reviewed?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {action = {call = {method = check, set = [{to = [source], from = {input = []}}]}, label = "Look for newer commits", icon = "refresh-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {form = {call = {method = set, set = [{to = [source], from = {input = []}}]}, label = "Change what it follows", icon = "git-branch", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {form = {call = {method = trust, set = [{to = [source], from = {input = []}}]}, label = "Replace its trusted keys", icon = "shield-check", confirm = "Replace the keys this source trusts? They hold for every install and update after."}},
+      {action = {call = {method = remove, set = [{to = [], from = {input = []}}]}, label = "Remove the source", icon = "trash-2", intent = destructive, confirm = "Remove this source? Only a source no installed plugin comes from can go.", then = {view = ""}}},
+    ],
+    body = [
+      {collection = {
+        call = {method = sources.plugins, set = [{to = [source], from = {input = []}}]},
+        path = [items],
+        key = [name],
+        query = [search],
+        page = {token = [cursor], next = [next]},
+        item = {title = [label], subtitle = [version], summary = [description], badges = [[installed]]},
+        columns = [[label], [name], [version], [installed], [signer], [permissions]],
+        layout = table,
+        empty = "This source holds no plugin that matches.",
+      }},
+    ],
+  })
+}

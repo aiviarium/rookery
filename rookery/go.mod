@@ -11,6 +11,7 @@ require (
 	github.com/charmbracelet/x/exp/ordered v0.1.0
 	github.com/coder/websocket v1.8.14
 	github.com/creack/pty v1.1.24
+	github.com/evanw/esbuild v0.28.2
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/pires/go-proxyproto v0.16.0

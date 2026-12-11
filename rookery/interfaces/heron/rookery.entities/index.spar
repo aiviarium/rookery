@@ -13,18 +13,22 @@ entities: service {
   /// Makes a URI of the caller's scheme resolve to another entity.
   alias(request: AliasRequest): call
   /// The entities of some URIs that the caller may view, aliases followed.
+  @effect(read)
   resolve(request: List(Uri)): call(List(EntityInfo))
   /// Entities the caller may view that match words, best first, with counts by scheme.
   search(request: EntitySearch): call(SearchResult)
   /// The text of entities the caller may read, to read, search or give a model.
+  @effect(read)
   text(request: TextRequest): call(TextResult)
   /// What an entity refers to, or what refers to it, across apps, as far as the caller may view.
+  @effect(read)
   references(request: ReferenceQuery): call(List(Reference))
 }
 
 /// An entity.
 EntityInfo: type {
   /// Its URI.
+  @role(id)
   uri: Uri
   /// Its scheme.
   scheme: String
@@ -113,6 +117,7 @@ TextRequest: type {
   /// The entities, at most 100.
   uris: List(Uri)
   /// At most this many characters each.
+  @unit("{character}")
   max_chars?: u64
 }
 
@@ -215,4 +220,23 @@ rookery_entities_v1: sparrow.interface("rookery.entities", version = "1.0.0", ca
 /// Entities that apps register, each of a scheme its app declares.
 @display("Entities")
 @icon("tag")
-rookery_entities: sparrow.facet("rookery.entities", version = "1.0.0", case = camel, implements = rookery_entities_v1) {}
+rookery_entities: sparrow.facet("rookery.entities", version = "1.0.0", case = camel, implements = rookery_entities_v1) {
+  // Things of every app, found by words, as far as the caller may view them.
+  view("", {
+    title = "Search",
+    summary = "Find documents, conversations, people and whatever else apps register, by what they are called or hold.",
+    body = [
+      {collection = {
+        call = {method = search},
+        path = [hits],
+        key = [entity, uri],
+        filters = [{path = [text], label = "Words", help = "What the things are called or hold."}],
+        item = {title = [entity, title], subtitle = [entity, subtitle], time = [entity, updated_at]},
+        columns = [[entity, title], [entity, scheme], [entity, subtitle], [entity, space], [entity, updated_at], [snippet]],
+        layout = table,
+        empty = "Nothing matches. Try other words.",
+      }},
+    ],
+    rest = "More",
+  })
+}

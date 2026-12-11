@@ -17,6 +17,7 @@ audit: service {
 /// One thing done.
 AuditEntry: type {
   /// Its position in the record.
+  @role(id)
   seq: u64
   /// When.
   at: Timestamp
@@ -124,4 +125,49 @@ rookery_audit_v1: sparrow.interface("rookery.audit", version = "1.1.0", case = c
 /// The audit record of what was done, and by whom.
 @display("Audit")
 @icon("history")
-rookery_audit: sparrow.facet("rookery.audit", version = "1.1.0", case = camel, implements = rookery_audit_v1) {}
+rookery_audit: sparrow.facet("rookery.audit", version = "1.1.0", case = camel, implements = rookery_audit_v1) {
+  // The newest entries, narrowed by who did it, what, to what and when. What failed is its own list:
+  // failed_only is a required part, which a filter would make a form to fill before anything is listed.
+  view("", {
+    title = "Audit",
+    summary = "What was done and by whom, newest first. Narrow it to an actor, an action, a resource or a time, or follow the record as it grows.",
+    body = [
+      {collection = {
+        call = {method = list, set = [{to = [failed_only], from = {value = {bool = false}}}]},
+        path = [entries],
+        key = [seq],
+        filters = [
+          {path = [actor], help = "Who did it."},
+          {path = [actions], help = "Actions may end in *, such as rookery.hosts.*."},
+          {path = [subject], help = "What it was done to, such as host://0189..."},
+          {path = [since]},
+          {path = [until]},
+        ],
+        item = {title = [action], subtitle = [actor], time = [at]},
+        columns = [[at], [actor], [action], [subject], [outcome]],
+        layout = table,
+        empty = "Nothing has been recorded that matches.",
+      }},
+      {section = {title = "Failed", summary = "What was refused or went wrong.", collapsed = true, body = [
+        {collection = {
+          call = {method = list, set = [{to = [failed_only], from = {value = {bool = true}}}]},
+          path = [entries],
+          key = [seq],
+          item = {title = [action], subtitle = [actor], time = [at]},
+          columns = [[at], [actor], [action], [subject], [outcome]],
+          layout = table,
+          empty = "Nothing has failed.",
+        }},
+      ]}},
+      {section = {title = "Follow", summary = "Entries as they are recorded.", collapsed = true, body = [
+        {collection = {
+          call = {method = follow},
+          item = {title = [action], subtitle = [actor], time = [at]},
+          layout = log,
+          empty = "Waiting for the next entry.",
+        }},
+      ]}},
+    ],
+    rest = "More",
+  })
+}

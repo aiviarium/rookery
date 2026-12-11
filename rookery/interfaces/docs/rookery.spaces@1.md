@@ -4,9 +4,9 @@
 
 Spaces, the shared places rows, documents and entities live in, and the kinds apps contribute.
 
-- Version: 1.0.0
+- Version: 1.2.0
 - Implemented by: rookery.spaces on node rookery
-- Hash: `01fd81bf578a0fc55b5d054046c6034bca1f46e7e6a47272cec73854b754ebcf87`
+- Hash: `012ecf6f9f09534616713b79c14a3059a6f65c761cb4051994258211e4718b4a2a`
 - Vectors: [vectors/rookery.spaces@1.json](../vectors/rookery.spaces@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -28,6 +28,12 @@ Spaces.
 ### Principal
 
 alias 64. Who acts or is granted: user:<sub>, group:<id> or node:<id>, and * for everyone in a grant (core 10.4).
+
+Encoded as string.
+
+### Uri
+
+alias 65. A resource or an entity, as scheme://id, such as space://<id> or notes.note://<id>.
 
 Encoded as string.
 
@@ -81,6 +87,7 @@ struct 129. A space.
 | 9 | `description` | string, optional | What it is for. |
 | 10 | `archived` | bool, optional | Whether it is put away: kept, but out of the way. |
 | 11 | `key` | string, optional | Its key, short, unique and never changed, which references such as ROOK-12 start with. Personal spaces have none. |
+| 12 | `uri` | [Uri](#uri), optional | Its address, space://<id>, which grants on it and the documents attached to it name it by. |
 
 ### CreateSpace
 

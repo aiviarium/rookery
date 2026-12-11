@@ -206,28 +206,66 @@ func userAction(name, usage string, run func(ctx context.Context, e *Env, c *use
 func setActive(active bool) func(ctx context.Context, e *Env, c *userConn, a map[string]any, _ bool) error {
 	return func(ctx context.Context, e *Env, c *userConn, a map[string]any, _ bool) error {
 		verb := map[bool]string{true: "reactivate", false: "deactivate"}[active]
-		if _, err := c.call(ctx, verb+" "+fmt.Sprint(a["login"]), "Accounts."+verb, a["subject"]); err != nil {
+		if _, err := c.call(ctx, verb+" "+accountName(a), "Accounts."+verb, a["subject"]); err != nil {
 			return err
 		}
 		if active {
-			fmt.Fprintf(e.Stdout, "%s may sign in again.\n", a["login"])
+			fmt.Fprintf(e.Stdout, "%s may sign in again.\n", accountName(a))
 		} else {
-			fmt.Fprintf(e.Stdout, "%s is deactivated: they cannot sign in.\n", a["login"])
+			fmt.Fprintf(e.Stdout, "%s is deactivated: they cannot sign in.\n", accountName(a))
 		}
 		return nil
 	}
 }
 
 func userRemove(ctx context.Context, e *Env, c *userConn, a map[string]any, _ bool) error {
-	if _, err := c.call(ctx, "remove "+fmt.Sprint(a["login"]), "Accounts.remove", a["subject"]); err != nil {
+	if _, err := c.call(ctx, "remove "+accountName(a), "Accounts.remove", a["subject"]); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Stdout, "Removed %s from the identity provider.\n", a["login"])
+	fmt.Fprintf(e.Stdout, "Removed %s from the identity provider.\n", accountName(a))
+	return nil
+}
+
+// accountName names an account by its login, or by its subject while an
+// invite that was never set up leaves the login empty.
+func accountName(a map[string]any) string {
+	if l, _ := a["login"].(string); l != "" {
+		return l
+	}
+	return fmt.Sprint(a["subject"])
+}
+
+// runUserRole sets an account's role: member, or admin to administer.
+func runUserRole(ctx context.Context, e *Env, args []string) error {
+	const usage = "user role ACCOUNT admin|ops|member"
+	fs := flags(e, "user role")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	pos, err := words(fs, args, 2, usage)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return usagef("usage: rookery %s", usage)
+	}
+	c, err := userConnect(ctx, e, *local)
+	if err != nil {
+		return err
+	}
+	defer c.n.Close()
+	a, err := c.find(ctx, pos[0])
+	if err != nil {
+		return err
+	}
+	if _, err := c.call(ctx, "set the role of "+accountName(a), "Accounts.setRole",
+		c.t.MustStruct("RoleChange", map[string]any{"subject": a["subject"], "role": pos[1]})); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "%s is now %s.\n", accountName(a), pos[1])
 	return nil
 }
 
 func userReset(ctx context.Context, e *Env, c *userConn, a map[string]any, mail bool) error {
-	res, err := c.call(ctx, "reset the password of "+fmt.Sprint(a["login"]), "Accounts.reset",
+	res, err := c.call(ctx, "reset the password of "+accountName(a), "Accounts.reset",
 		c.t.MustStruct("PasswordReset", map[string]any{"subject": a["subject"], "mail": mail}))
 	if err != nil {
 		return err
@@ -237,9 +275,9 @@ func userReset(ctx context.Context, e *Env, c *userConn, a map[string]any, mail 
 		return err
 	}
 	if link := sval.String(r, "link"); link != "" {
-		fmt.Fprintf(e.Stdout, "Send %s this link to set a new password; it works once:\n  %s\n", a["login"], link)
+		fmt.Fprintf(e.Stdout, "Send %s this link to set a new password; it works once:\n  %s\n", accountName(a), link)
 	} else {
-		fmt.Fprintf(e.Stdout, "The identity provider emails %s a link to set a new password.\n", a["login"])
+		fmt.Fprintf(e.Stdout, "The identity provider emails %s a link to set a new password.\n", accountName(a))
 	}
 	return nil
 }

@@ -17,6 +17,8 @@ rookery profile set dev-1 --keep --feature github/cli --setting timezone=Europe/
 
 A feature's secret fields, such as an API key, are not given as `name=value`: `--secret plugin/feature:field` reads the value from standard input or asks for it at a terminal, and `--clear-secret plugin/feature:field` removes it. A write that does not name a secret keeps it. `profile show` says which secrets are set, never their values, and the hub hands them to the host only while an apply runs.
 
+A client that is not the command line sets one feature's config with `set` of the facet `rookery.featureconfig`, which takes it as a variant of the union `FeatureConfig`, named for the feature, such as `dockerEngine`, and typed as the feature's own config, so that a form can be drawn from it. It stores a new revision from the host's current profile with that one feature replaced. The facet follows the plugins: it changes when one is installed, upgraded, turned on or off or removed, so a client reads its schema again to see the features there are.
+
 ## Settings {#settings}
 
 The role's own settings, given with `--setting NAME=VALUE`:

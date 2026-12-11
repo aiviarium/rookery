@@ -5,15 +5,18 @@ package hostd_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
@@ -62,6 +65,46 @@ func (h *host) stream(t *testing.T, method string, in any) ([]string, error) {
 		out = append(out, sval.String(li, "text"))
 	}
 	return out, cc.Wait(ctx)
+}
+
+// dockerTab says whether the host's main view, as the hub lists it, has the Docker tab.
+func (h *host) dockerTab(t *testing.T) bool {
+	t.Helper()
+	f := h.ada.Session().PeerFacet(h.name)
+	if f == nil {
+		t.Fatalf("the hub lists no facet %s", h.name)
+	}
+	raw, ok := viewsiface.Authored(f.Annotations)[""]
+	if !ok {
+		t.Fatalf("%s authors no main view", h.name)
+	}
+	v, err := viewsiface.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, e := range v.Body {
+		for _, tab := range e.Tabs {
+			titles = append(titles, tab.Title)
+		}
+	}
+	if len(titles) < 5 {
+		t.Fatalf("the main view has the tabs %v", titles)
+	}
+	return slices.Contains(titles, "Docker")
+}
+
+// The host's main view has the Docker tab where docker/engine is applied,
+// and not where it is not, since every call on it fails there.
+func TestHostViewHasDockerOnlyWithTheFeature(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		t.Run(fmt.Sprint("docker/engine applied ", applied), func(t *testing.T) {
+			h, _ := dockerHost(t, applied)
+			if got := h.dockerTab(t); got != applied {
+				t.Fatalf("the Docker tab is there: %v", got)
+			}
+		})
+	}
 }
 
 func TestDockerNeedsTheFeature(t *testing.T) {

@@ -5,7 +5,7 @@ one parent, whose grants and settings it inherits. Who may reach a space is said
 to people and to [groups](#storage.groups).
 
 <term id="space">
-A place in the data hierarchy, with a kind, an owner and grants on `space://<id>`: a person's
+A place in the data hierarchy, with a kind, an owner and grants on `space://<id>`, the `uri` it states: a person's
 own space, a project, or a kind an app declares. Projects and other nested collections are
 spaces. A set of people is a [group](#storage.groups.group), never a space.
 </term>

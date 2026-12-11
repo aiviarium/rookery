@@ -45,10 +45,10 @@ func jobPlugin(t *testing.T) *provision.Plugin {
 		ID: 0, Name: "run", Input: schema.Named(schema.TypeUnit), Output: schema.Stream(schema.Named(schema.TypeString)),
 		Flags: schema.MethodOutputEnd,
 		Annotations: schema.Annotations{
-			"rookery.ui.label": cbor.AppendText(nil, "Run"),
-			"rookery.account":  cbor.AppendText(nil, "agent"),
-			"sparrow.level":    cbor.AppendText(nil, "use"),
-			"rookery.job":      cbor.AppendBool(nil, true),
+			"sparrow.title":   cbor.AppendText(nil, "Run"),
+			"rookery.account": cbor.AppendText(nil, "agent"),
+			"sparrow.level":   cbor.AppendText(nil, "use"),
+			"rookery.job":     cbor.AppendBool(nil, true),
 		},
 	}}}}
 	d := &plugindef.Definition{Features: []plugindef.Feature{{ID: "job", Label: "Job", HostTypes: []string{"nest", "workstation"},

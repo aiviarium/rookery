@@ -2,6 +2,8 @@ package cli
 
 import (
 	"errors"
+	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -60,5 +62,15 @@ func TestRDPClient(t *testing.T) {
 	}
 	if strings.Contains(f, "pw") {
 		t.Error("the .rdp file holds the password")
+	}
+}
+
+// Flags after the words, as the usage lines show them, are read as flags.
+func TestHostArgTakesFlagsAfterWords(t *testing.T) {
+	fs := flags(&Env{Stderr: io.Discard}, "forward")
+	listen := fs.String("listen", "127.0.0.1:0", "")
+	name, err := hostArg(fs, []string{"anvil", "rdp", "--listen", "127.0.0.1:5000"}, "forward HOST")
+	if err != nil || name != "anvil" || *listen != "127.0.0.1:5000" || !slices.Equal(fs.Args(), []string{"rdp"}) {
+		t.Fatalf("got %q %q %v, %v", name, *listen, fs.Args(), err)
 	}
 }

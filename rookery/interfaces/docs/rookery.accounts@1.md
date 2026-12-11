@@ -4,9 +4,9 @@
 
 The accounts at the issuer the server serves: list, invite, deactivate, reactivate, remove, reset a sign-in, change a role and end a pause, for administrators, and each signed-in person's own credentials. A server that trusts another issuer answers every method with unavailable.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.accounts on node rookery
-- Hash: `01feb814fad4bd189dc08c64e0dfd7dfc21f939fc0fdada59e6dc5f06dca996673`
+- Hash: `01234ae2702a2a27ea13e8ea7f901d45d902958152cd74fd08fedcb01fbcb6c808`
 - Vectors: [vectors/rookery.accounts@1.json](../vectors/rookery.accounts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

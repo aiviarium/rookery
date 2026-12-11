@@ -4,9 +4,9 @@
 
 The provisioner facets at the hub, with the caller's level on each and a check of its engine. Rookery stores no provisioners.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.provisioners on node rookery
-- Hash: `014fd8ce2df88b4020955db03c6a94ba490c4e1283d93dd11e230415e86a79bd9d`
+- Hash: `01d13a84563ef2d7a87589a4387d0fb596e6e27e0efdc223960e8b14e34e7fda71`
 - Vectors: [vectors/rookery.provisioners@1.json](../vectors/rookery.provisioners@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -19,6 +19,7 @@ The provisioners at the hub.
 |---|---|---|---|---|---|---|
 | 0 | `list` | unit | list<[ProvisionerInfo](#provisionerinfo)> | use |  | The provisioner facets at the hub the caller may view. (idempotent) |
 | 1 | `check` | string | [Health](#health) | use | not_found | Asks a provisioner, by facet, whether its engine can be used now. (idempotent) |
+| 2 | `get` | [ProvisionerId](#provisionerid) | [ProvisionerInfo](#provisionerinfo) | use | not_found | One provisioner at the hub, by facet. Fails with not_found for one the caller may not view. (idempotent) |
 
 ## Types
 
@@ -37,6 +38,12 @@ enum 76. A level on a resource. Each includes the ones before it.
 | 64 | `view` | See it and its state. |
 | 65 | `use` | Work with it: open sessions, read and write its data. |
 | 66 | `manage` | Change it, act on it as root, and grant levels on it. |
+
+### ProvisionerId
+
+alias 99. A provisioner's facet name, as rookery.provisioners lists it: host.<id>.prov.<plugin>.<type>.
+
+Encoded as string.
 
 ### ProvisionerInfo
 

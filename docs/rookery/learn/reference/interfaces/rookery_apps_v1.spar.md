@@ -4,9 +4,9 @@
 
 What apps declare about themselves: their collections, kinds of space and settings, in one idempotent declaration with a version.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.apps on node rookery
-- Hash: `015edffd4e4a1ba91637f6f4b2324d7199c968b916e1cfd67b6ead8bfe8cc69473`
+- Hash: `0119367f6ff75ad0778c24252f9aaad191be3a654ed729b4de7eda0d673d41f5e8`
 - Vectors: `rookery/interfaces/vectors/rookery.apps@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

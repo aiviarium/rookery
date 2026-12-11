@@ -4,9 +4,9 @@
 
 The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.
 
-- Version: 1.8.0
+- Version: 1.9.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `018d43ab95677206c55137cf38cc521ace6224599fd37f82701f5230dfd84333b7`
+- Hash: `0114cbcbd9cb95ba515098a2f0f9af12cdef7ae1871f83f161895a63f0779ea839`
 - Vectors: `rookery/interfaces/vectors/rookery.hosts@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -233,6 +233,9 @@ struct 135. A host to add, which joins with an invite.
 | 3 | `labels` | [Labels](#rookery_hosts_v1_labels) | Its labels. |
 | 4 | `expiresInMs` | uint, optional | How long the invite works. An hour by default, a day at most. |
 | 5 | `featureUses` | list&lt;[FeatureUse](#rookery_hosts_v1_featureuse)>, optional | Plugin features with their config, after features, in this order. |
+| 6 | `binaryUrl` | string, optional | Where the machine downloads rookery, an https address, for a first-boot document that fetches it from there instead of installing from the server: a release asset on a mirror. With sha256. |
+| 7 | `sha256` | string, optional | The SHA-256 of that binary, as hex. |
+| 8 | `agent` | string, optional | The account sessions act as on the machine, when binary_url is given. By default agent. |
 
 ### HostInvited {#rookery_hosts_v1_hostinvited}
 

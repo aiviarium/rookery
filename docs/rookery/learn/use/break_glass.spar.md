@@ -85,7 +85,7 @@ rookery server backup upload rookery-backup.tar.gz   # a local one, into the fol
 rookery server restore-here NAME --force        # restore it, over this server's hosts and users
 ```
 
-`restore-here` keeps the server's own address and refuses an install that holds hosts or users unless `--force` is given. It checks every file first, and puts the old files back if the server doesn't come up. On the server itself, `sudo rookery server restore ARCHIVE` does the same with a local file.
+`restore-here` is `restore_backup` of `rookery.server` with `keep_address`, and `--force` its `force`, so any client can restore a backup the server holds. It keeps the server's own address and refuses an install that holds hosts or users unless `--force` is given. It checks every file first, and puts the old files back if the server doesn't come up. On the server itself, `sudo rookery server restore ARCHIVE` does the same with a local file.
 
 An upgrade keeps a dump of the database before it switches programs, and puts it back if it rolls back, so the old program doesn't meet a database that a newer one has changed.
 

@@ -18,6 +18,11 @@ A workstation's desktop is reached through forwards over the hub, like every por
 <must>make the remote desktop password on the host at apply, readable by the agent account, and check it against a hash only root reads, so the agent account keeps no login password</must>
 </rule>
 
+<rule id="vnc_password" refs="system.host_daemon">
+<must>make the shared desktop's VNC password on the host at apply, in plain text in the agent's `~/.config/tigervnc/password`, readable by the agent account alone, beside the obfuscated copy TigerVNC reads, and let a caller with `use` on the host read it through `Files.read`, as the remote desktop password is read; and never write it to a log, a status line, a setting or the command line</must>
+<rationale>a viewer in a frame needs the password to answer the server's challenge, and the person who may forward the port may read what guards it; the facet needs no method of its own for it</rationale>
+</rule>
+
 <rule id="native_clients" refs="system.command_line">
 <must>open a local port for a host's remote desktop and start the system's RDP client on it, and forward any declared port when asked</must>
 </rule>

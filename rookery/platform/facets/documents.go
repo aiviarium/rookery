@@ -33,6 +33,7 @@ func buildDocuments(d Deps) (*node.Facet, error) {
 	f := &documentsFacet{newBase(d, interfaces.Documents, "rookery.documents")}
 	return f.bind(interfaces.Documents, "rookery.documents", map[string]handler{
 		"Documents.create":      f.create,
+		"Documents.createText":  f.createText,
 		"Documents.get":         f.get,
 		"Documents.list":        f.list,
 		"Documents.update":      f.update,
@@ -40,6 +41,7 @@ func buildDocuments(d Deps) (*node.Facet, error) {
 		"Documents.read":        f.read,
 		"Documents.readText":    f.readText,
 		"Documents.edit":        f.edit,
+		"Documents.editText":    f.editText,
 		"Documents.describe":    f.describe,
 		"Documents.versions":    f.versions,
 		"Documents.saveVersion": f.saveVersion,
@@ -162,10 +164,28 @@ func (c caller) ownScheme(uri string) bool {
 }
 
 func (f *documentsFacet) create(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
-	in, err := f.input(call, "CreateDocument")
+	return f.make(ctx, call, c, "CreateDocument")
+}
+
+// createText is create with the content as text.
+func (f *documentsFacet) createText(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	return f.make(ctx, call, c, "CreateText")
+}
+
+// textBody gives a call that takes its content as text the input of one that
+// takes a Body.
+func (f *documentsFacet) textBody(typ string, in map[string]any) {
+	if typ == "CreateText" || typ == "EditText" {
+		in["content"] = f.t.MustUnion("Body", "text", sval.String(in, "text"))
+	}
+}
+
+func (f *documentsFacet) make(ctx context.Context, call *session.ServerCall, c caller, typ string) (any, error) {
+	in, err := f.input(call, typ)
 	if err != nil {
 		return nil, err
 	}
+	f.textBody(typ, in)
 	parent := sval.String(in, "parent")
 	if !strings.Contains(parent, "://") {
 		return nil, invalid("a document's parent is an entity's URI")
@@ -386,10 +406,20 @@ func (f *documentsFacet) readText(ctx context.Context, call *session.ServerCall,
 }
 
 func (f *documentsFacet) edit(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
-	in, err := f.input(call, "EditDocument")
+	return f.change(ctx, call, c, "EditDocument")
+}
+
+// editText is edit with the content as text.
+func (f *documentsFacet) editText(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	return f.change(ctx, call, c, "EditText")
+}
+
+func (f *documentsFacet) change(ctx context.Context, call *session.ServerCall, c caller, typ string) (any, error) {
+	in, err := f.input(call, typ)
 	if err != nil {
 		return nil, err
 	}
+	f.textBody(typ, in)
 	doc, _, err := f.open(ctx, c, in["id"], api.LevelUse)
 	if err != nil {
 		return nil, err

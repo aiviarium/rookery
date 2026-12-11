@@ -39,6 +39,19 @@ actions and the provisioner types it offers.
 <must>check a profile's feature values against each feature's configuration type, filling every declared default, and report problems at the fields they concern</must>
 </rule>
 
+<rule id="typed_config" refs="system.server">
+<must>publish the facet `rookery.featureconfig` beside `rookery.profiles`, with the method `set` that sets one feature's configuration in a host's profile as a new revision and answers the revision, taking the configuration as a variant of the union `FeatureConfig`, one variant for each installed, enabled feature that has a configuration, of the feature's own configuration type and titled and described as the feature is, so that a client draws a form typed to the feature; hold it at the access `set` needs, which is manage on the host</must>
+</rule>
+
+<rule id="typed_config_follows_plugins" refs="system.server">
+<must>publish the facet again when a plugin is installed, upgraded, turned on or off or removed, and on a new link to the hub, in the major version it is in while the hub takes the new content as a compatible successor and in the next major version when it does not, from `1.0.0` on, carry the hash of its content in the annotation `rookery.content`, which tells a change from none, and withdraw it while no feature has a configuration</must>
+<rationale>a facet's schema only grows within a major version and the set of features does not, so a feature that goes starts the next one; the version a person reads in a client stays a small number that counts breaks, and the content's hash is not part of it</rationale>
+</rule>
+
+<rule id="typed_config_put_kept" refs="system.server">
+<must>leave `put` as it is for every client that sends the whole profile</must>
+</rule>
+
 <rule id="rollout_batches" refs="system.server">
 <must>roll a profile out to at most four hosts at a time, each as a job of its own under the roll-out</must>
 </rule>

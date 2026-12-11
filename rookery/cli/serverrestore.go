@@ -89,18 +89,13 @@ func runServerRestoreHere(ctx context.Context, e *Env, args []string) error {
 		n.Close()
 		return err
 	}
-	// restore_here, which a server before restore_backup has too, unless
-	// the restore is forced.
-	method, in := "Server.restoreHere", any(name)
-	if *force {
-		method = "Server.restoreBackup"
-		if in, err = t.Struct("RestoreBackup", map[string]any{"name": name, "keepAddress": true, "force": true}); err != nil {
-			n.Close()
-			return err
-		}
+	in, err := t.Struct("RestoreBackup", map[string]any{"name": name, "keepAddress": true, "force": *force})
+	if err != nil {
+		n.Close()
+		return err
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*CallTimeout)
-	res, err := n.Call(cctx, serverFacet, method, in)
+	res, err := n.Call(cctx, serverFacet, "Server.restoreBackup", in)
 	cancel()
 	if err != nil {
 		n.Close()

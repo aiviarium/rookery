@@ -95,6 +95,17 @@ func TestIntegrationSingleMachine(t *testing.T) {
 		t.Fatalf("user list worked on a single machine (%s)", errOut)
 	}
 
+	// The hub names the folder of the host code assets the server wrote.
+	var hubConf struct {
+		AssetsDir string `json:"assetsDir"`
+	}
+	readJSON(t, filepath.Join(dir, "hub", "hub.json"), &hubConf)
+	if want := filepath.Join(dir, "hub", "assets"); hubConf.AssetsDir != want {
+		t.Errorf("the local hub's assetsDir is %q, want %q", hubConf.AssetsDir, want)
+	} else if es, err := os.ReadDir(want); err != nil || len(es) == 0 {
+		t.Errorf("the local hub's assets folder: %v, %d files", err, len(es))
+	}
+
 	state := filepath.Join(dir, "state", "rookery")
 	for _, f := range []string{"rookery.db", "blobs", "seal.key"} {
 		if _, err := os.Stat(filepath.Join(state, f)); err != nil {

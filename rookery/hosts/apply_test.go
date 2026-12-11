@@ -11,6 +11,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hosts"
@@ -116,6 +117,17 @@ func (w *world) call(n *node.Node, facetName, method string, in func(t *sval.Typ
 		v = in(sval.New(pf))
 	}
 	return n.Call(ctx, facetName, method, v)
+}
+
+// facetsNamed lists the facets at the hub whose names contain part.
+func facetsNamed(n *node.Node, part string) []string {
+	var out []string
+	for _, f := range n.Session().PeerSchema().Schema().Facets {
+		if strings.Contains(f.Name, part) {
+			out = append(out, f.Name)
+		}
+	}
+	return out
 }
 
 func draft(t *sval.Types, typ string, features ...string) value.Struct {
@@ -288,6 +300,16 @@ func TestApplyThroughTheHub(t *testing.T) {
 	// Its log ends with the slowest tasks, where its time went.
 	if !strings.Contains(strings.Join(text, "\n"), "slowest task: ") {
 		t.Fatalf("the apply's log has no slowest tasks:\n%s", strings.Join(text, "\n"))
+	}
+
+	// Every facet of Rookery's and of a host's has a title in a client's list, those of the applied features too.
+	w.e.Eventually("the applied features are facets at the hub", func() bool {
+		return len(facetsNamed(w.ada, ".f2.docker.engine")) > 0 && len(facetsNamed(w.ada, ".prov.")) > 0
+	})
+	for _, f := range w.ada.Session().PeerSchema().Schema().Facets {
+		if (strings.HasPrefix(f.Name, "rookery.") || strings.HasPrefix(f.Name, "host.")) && viewsiface.Title(f.Annotations, "") == "" {
+			t.Errorf("the facet %s has no title", f.Name)
+		}
 	}
 
 	v, err = w.call(w.ada, hosts.Name, "Actions.rollout", func(t *sval.Types) any {

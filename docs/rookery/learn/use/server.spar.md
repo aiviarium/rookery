@@ -124,7 +124,7 @@ sudo rookery server status
 sudo rookery server doctor
 ```
 
-`status` shows each part of the server. That is the units and the containers, the hub with its address and pin, the edge with its certificate and the connect link, the database, and `rookery serve` with its version and the hub document's revision. The sign-in follows. `--json` prints the same as JSON. `doctor` checks the same and prints, for each problem, the command that fixes it. Both need root or the `rookery` account.
+`status` shows each part of the server. That is the units and the containers, the hub with its address and pin, the edge with its certificate and the connect link, the database, and `rookery serve` with its version and the hub document's revision. The sign-in follows. `--json` prints the same as JSON. A client other than the command line reads what is wrong from `health` of `rookery.server`, which an admin may call: its findings, errors first, are the hosts that are offline or have quarantined facets, a failed or rolled-back upgrade, a failed release check, a failed plugin, a relay that is down, the last failed jobs and the errors the server logged. `rookery health` prints the same and adds the checks that need a call to each host. `doctor` checks the same and prints, for each problem, the command that fixes it. Both need root or the `rookery` account.
 
 ## The units {#the_units}
 

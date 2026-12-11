@@ -9,7 +9,7 @@ import (
 // beside its own.
 var (
 	// Apps is what apps declare.
-	Apps = define("rookery.apps", "1.0.0", "rookery.apps on node rookery",
+	Apps = define("rookery.apps", "1.1.0", "rookery.apps on node rookery",
 		"What apps declare about themselves: their collections, kinds of space and settings, in one idempotent declaration with a version.")
 	// Data is rows of collections and live queries.
 	Data = define("rookery.data", "1.1.0", "rookery.data on node rookery",
@@ -17,13 +17,13 @@ var (
 		retire(schema.SpaceType, 174, 181).retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 30, 35).
 		retire(schema.SpaceType, 150, 150)
 	// Spaces is spaces.
-	Spaces = define("rookery.spaces", "1.0.0", "rookery.spaces on node rookery",
+	Spaces = define("rookery.spaces", "1.2.0", "rookery.spaces on node rookery",
 		"Spaces, the shared places rows, documents and entities live in, and the kinds apps contribute.")
 	// Entities is entities by URI.
 	Entities = define("rookery.entities", "1.0.0", "rookery.entities on node rookery",
 		"The things apps register by URI so others can resolve, search, read and reference them.")
 	// Documents is content of any media type.
-	Documents = define("rookery.documents", "2.0.0", "rookery.documents on node rookery",
+	Documents = define("rookery.documents", "2.1.0", "rookery.documents on node rookery",
 		"Documents of any media type, with metadata, a preview and a search text: records, content as a byte stream or as text with its revision, edits at the revision they read, texts that workers give later, and saved versions.")
 	// Messages is channels and conversations.
 	Messages = define("rookery.messages", "1.0.0", "rookery.messages on node rookery",
@@ -41,7 +41,7 @@ var (
 	Events = define("rookery.events", "1.0.0", "rookery.events on node rookery",
 		"Events delivered at most once to whoever listens now.")
 	// Notify is people's inboxes.
-	Notify = define("rookery.notify", "1.0.0", "rookery.notify on node rookery",
+	Notify = define("rookery.notify", "1.1.0", "rookery.notify on node rookery",
 		"Notifications in a person's inbox, answers, preferences, and a stream of new ones.")
 	// Users is people.
 	Users = define("rookery.users", "1.2.0", "rookery.users on node rookery",
@@ -52,7 +52,7 @@ var (
 		"The groups grants can name, each a set of people, guests, other groups and groups the identity provider holds: made, deleted and changed by administrators, nested up to 16 levels, and read as who is in a group and which groups hold a principal.")
 	// Directory is Sparrow's directory interface, which the platform serves
 	// from its people records as facet rookery.directory.
-	Directory = Foreign(directoryiface.Interface(), "rookery.directory on node rookery",
+	Directory = Foreign(directoryiface.Interface(), "rookery.directory on node rookery", "Directory",
 		"The names, pictures and groups of the people and groups Rookery knows.")
 )
 

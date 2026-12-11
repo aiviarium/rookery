@@ -1,4 +1,4 @@
-// rookery.spaces 1.0.0, generated from its document by heron's
+// rookery.spaces 1.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -15,6 +15,7 @@ spaces: service {
   /// Changes a space, or moves it. Needs manage on it.
   update(request: UpdateSpace): call(SpaceInfo)
   /// The kinds of space apps contribute.
+  @effect(read)
   kinds(): call(List(SpaceKind))
 }
 
@@ -55,6 +56,8 @@ SpaceInfo: type {
   archived?: Bool
   /// Its key, short, unique and never changed, which references such as ROOK-12 start with. Personal spaces have none.
   key?: String
+  /// Its address, space://\<id>, which grants on it and the documents attached to it name it by.
+  uri?: Uri
 }
 
 /// A space to make, owned by the caller.
@@ -103,7 +106,7 @@ SpaceKind: type {
   description?: String
 }
 
-rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.2.0", case = camel, doc_key = "doc") {
   service(spaces, id = 0, name = "Spaces") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -126,6 +129,7 @@ rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.0.0", case =
   }
 
   Principal = alias(64)
+  Uri = alias(65)
   SpaceId = alias(71)
   Level = enum(76, sigils = [64, 65, 66])
   AppId = alias(98)
@@ -141,4 +145,78 @@ rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.0.0", case =
 /// Spaces, where people keep what they work on.
 @display("Spaces")
 @icon("house")
-rookery_spaces: sparrow.facet("rookery.spaces", version = "1.0.0", case = camel, implements = rookery_spaces_v1) {}
+rookery_spaces: sparrow.facet("rookery.spaces", version = "1.2.0", case = camel, implements = rookery_spaces_v1) {
+  // The spaces the caller may view, as a tree through their parents, each by its id (key) so a form
+  // that asks for a space offers them.
+  view("", {
+    title = "Spaces",
+    summary = "Where people keep what they work on. A space sits in one other, whose members and settings it inherits.",
+    actions = [
+      {form = {
+        call = {method = create},
+        label = "Make a space",
+        icon = "folder-plus",
+        fields = [
+          {path = [name]},
+          {path = [kind], help = "What it is for. A plugin can add kinds.", options = {call = {method = kinds}, key = [kind], item = {title = [label], subtitle = [description]}}},
+          {path = [parent], help = "The space to make it in. Leave empty for the top."},
+          {path = [slug]},
+          {path = [key], help = "Two to ten capital letters or digits, which never change."},
+          {path = [description]},
+        ],
+        then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
+      }},
+    ],
+    body = [
+      {collection = {
+        call = {method = list},
+        key = [id],
+        parent = [parent],
+        item = {title = [name], subtitle = [description], status = [level]},
+        columns = [[name], [kind], [key], [slug], [level], [archived]],
+        layout = tree,
+        open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
+        empty = "You can see no space yet. Make one above.",
+      }},
+    ],
+    rest = "More",
+  })
+
+  view("space", {
+    title = "Space",
+    input = SpaceId,
+    actions = [
+      {form = {
+        call = {method = update, set = [{to = [id], from = {input = []}}]},
+        load = {method = get, set = [{to = [id], from = {input = []}}]},
+        initial = [{to = [name], from = {item = [name]}}, {to = [slug], from = {item = [slug]}}, {to = [description], from = {item = [description]}}],
+        fields = [{path = [name]}, {path = [slug]}, {path = [description]}],
+        label = "Edit",
+        icon = "pencil",
+      }},
+      {form = {
+        call = {method = update, set = [{to = [id], from = {input = []}}]},
+        label = "Move",
+        icon = "folder-input",
+        fields = [{path = [parent], help = "The space to move it into."}, {path = [top_level], help = "Move it out of its parent, to the top."}],
+      }},
+      {action = {call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = true}}}]}, label = "Put away", icon = "archive", confirm = "Put this space away? It is kept, but out of the way."}},
+      {action = {call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = false}}}]}, label = "Bring back", icon = "archive-restore"}},
+    ],
+    body = [
+      {record = {
+        call = {method = get, set = [{to = [id], from = {input = []}}]},
+        item = {title = [name], subtitle = [description], status = [level]},
+        groups = [
+          {title = "Space", fields = [[name], [kind], [description], [key], [slug], [archived], [parent]]},
+          {title = "Who and when", fields = [[owner], [personal], [level], [created_at], [uri]]},
+        ],
+        actions = [
+          {link = {facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", input = {set = [{to = [], from = {item = [uri]}}]}}},
+          {link = {facet = "rookery.documents", view = "of", label = "Documents", icon = "file-text", input = {set = [{to = [], from = {item = [uri]}}]}}},
+          {link = {facet = "rookery.messages", view = "new-channel", label = "Make a channel", icon = "message-square-plus", input = {set = [{to = [], from = {item = [id]}}]}}},
+        ],
+      }},
+    ],
+  })
+}

@@ -11,8 +11,10 @@ conversations: service {
   /// The direct conversation, or the unnamed group, of the caller and these people, made if it is new.
   open(request: OpenConversation): call(Conversation)
   /// One conversation.
+  @effect(read)
   conversation(request: ConversationId): call(Conversation)
   /// The conversations the caller may read, the latest message first.
+  @effect(read)
   conversations(request: ConversationQuery): call(List(Conversation))
   /// Renames a conversation, sets its topic or archives it: manage on a channel's space, or a member of a direct or group conversation. A direct conversation has no name.
   update_conversation(request: UpdateConversation): call(Conversation)
@@ -39,8 +41,10 @@ messages: service {
   /// Takes the caller's reaction away.
   unreact(request: React): call(Message)
   /// A conversation's messages, a page at a time.
+  @effect(read)
   messages(request: MessageQuery): call(MessagePage)
   /// One message.
+  @effect(read)
   message(request: MessageId): call(Message)
   /// Each change in up to 50 conversations, until the caller ends the call or loses access to one of them.
   watch(request: List(WatchFrom)): call(Stream(ConversationEvent))
@@ -49,6 +53,7 @@ messages: service {
 }
 
 /// A conversation's id, a UUIDv7.
+@ref(facet = "rookery.messages", view = "conversation")
 ConversationId = Uuid
 
 /// A message's id, a UUIDv7.
@@ -93,8 +98,10 @@ Conversation: type {
   /// The seq of the last message the caller has read.
   read_seq: u64
   /// Messages outside threads after readSeq, by others.
+  @unit("{message}")
   unread: u64
   /// Messages after readSeq, in threads too, that mention the caller.
+  @unit("{message}")
   mentions: u64
   /// Its latest change, for Messages.watch.
   version: u64
@@ -115,6 +122,7 @@ CreateChannel: type {
 /// A direct or group conversation to open: the one these people have, or a new one.
 OpenConversation: type {
   /// The others: none for one with oneself, one for a direct conversation, two to 49 for a group.
+  @ref(facet = "rookery.users", view = "user", prefix = "user:")
   members: List(Principal)
   /// A name: with one, a new group is made, even for two people or for people who have one.
   name?: String
@@ -137,6 +145,7 @@ Members: type {
   /// The group.
   conversation: ConversationId
   /// The people.
+  @ref(facet = "rookery.users", view = "user", prefix = "user:")
   members: List(Principal)
 }
 
@@ -159,6 +168,7 @@ Attachment: type {
   /// Its media type.
   content_type: String
   /// Its size in bytes.
+  @unit("By")
   size: u64
 }
 
@@ -167,6 +177,7 @@ Reaction: type {
   /// The reaction.
   emoji: String
   /// How many reacted.
+  @unit("{reaction}")
   count: u64
   /// Whether the caller is one of them.
   mine: Bool
@@ -197,6 +208,7 @@ Message: type {
   /// The entities it links to, such as user:// and document://, in order.
   mentions: List(Uri)
   /// How many answers its thread has.
+  @unit("{message}")
   replies: u64
   /// When its thread was last answered.
   last_reply_at?: Timestamp
@@ -260,6 +272,8 @@ MessagePage: type {
   more: Bool
   /// The conversation's latest change when the page was read, to watch from.
   version: u64
+  /// The seq to pass as `before` for the page of older messages; absent when there are none, and when the page was read forwards with `after`.
+  next?: u64
 }
 
 /// How far the caller has read.
@@ -410,4 +424,182 @@ rookery_messages_v1: sparrow.interface("rookery.messages", version = "1.0.0", ca
 /// Channels, and direct and group conversations, and their messages.
 @display("Messages")
 @icon("message-square")
-rookery_messages: sparrow.facet("rookery.messages", version = "1.0.0", case = camel, implements = rookery_messages_v1) {}
+rookery_messages: sparrow.facet("rookery.messages", version = "1.0.0", case = camel, implements = rookery_messages_v1) {
+  // The conversations the caller may read, each by its id (key) so a form that asks for one offers
+  // them. A person's direct and group conversations have no name, so they are listed by who is in
+  // them.
+  view("", {
+    title = "Messages",
+    summary = "Channels of the spaces you may read, and your direct and group conversations, latest first.",
+    actions = [
+      {form = {
+        call = {method = create_channel},
+        label = "Make a channel",
+        icon = "message-square-plus",
+        fields = [{path = [space]}, {path = [name]}, {path = [topic]}],
+        then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+      }},
+      {form = {
+        call = {method = open},
+        label = "Message people",
+        icon = "message-circle",
+        fields = [{path = [members], help = "Pick the people. One for a direct conversation, two to 49 for a group."}, {path = [name], help = "Give a name to make a new group."}],
+        then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+      }},
+    ],
+    body = [
+      {collection = {
+        call = {method = conversations, set = [{to = [archived], from = {value = {bool = false}}}]},
+        key = [id],
+        item = {title = [name], subtitle = [topic], time = [last_message_at]},
+        columns = [[name], [kind], [space], [members], [unread], [mentions], [last_message_at]],
+        layout = table,
+        open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+        empty = "No conversations yet. Make a channel in a space, or message someone.",
+      }},
+      {section = {title = "Archived", collapsed = true, body = [
+        {collection = {
+          call = {method = conversations, set = [{to = [archived], from = {value = {bool = true}}}]},
+          item = {title = [name], subtitle = [topic], time = [last_message_at]},
+          columns = [[name], [kind], [space], [last_message_at]],
+          layout = table,
+          open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+          empty = "Nothing is archived.",
+        }},
+      ]}},
+    ],
+    rest = "More",
+  })
+
+  view("new-channel", {
+    title = "Make a channel",
+    summary = "A channel belongs to a space and is open to whoever may use it.",
+    input = SpaceId,
+    body = [
+      {form = {
+        call = {method = create_channel, set = [{to = [space], from = {input = []}}]},
+        label = "Make a channel",
+        icon = "message-square-plus",
+        fields = [{path = [name]}, {path = [topic]}],
+        then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+      }},
+    ],
+  })
+
+  view("conversation", {
+    title = "Conversation",
+    input = ConversationId,
+    actions = [
+      {form = {
+        call = {method = post, set = [{to = [conversation], from = {input = []}}]},
+        label = "Write a message",
+        icon = "send",
+        intent = primary,
+        fields = [{path = [body]}],
+      }},
+      {form = {
+        call = {method = update_conversation, set = [{to = [id], from = {input = []}}]},
+        load = {method = conversation, set = [{to = [], from = {input = []}}]},
+        initial = [{to = [name], from = {item = [name]}}, {to = [topic], from = {item = [topic]}}],
+        fields = [{path = [name]}, {path = [topic]}],
+        label = "Rename or set the topic",
+        icon = "pencil",
+      }},
+      {action = {call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = true}}}]}, label = "Archive", icon = "archive", confirm = "Archive this conversation? It becomes read only."}},
+      {action = {call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = false}}}]}, label = "Bring back", icon = "archive-restore"}},
+      {form = {call = {method = add_members, set = [{to = [conversation], from = {input = []}}]}, label = "Add people", icon = "user-plus", fields = [{path = [members], help = "Pick the people."}]}},
+      {form = {call = {method = remove_members, set = [{to = [conversation], from = {input = []}}]}, label = "Take people out", icon = "user-minus", intent = destructive, confirm = "Take these people out of the group?", fields = [{path = [members], help = "Pick the people."}]}},
+      {action = {call = {method = delete_conversation, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this conversation with all its messages?", then = {view = ""}}},
+    ],
+    body = [
+      {record = {
+        call = {method = conversation, set = [{to = [], from = {input = []}}]},
+        item = {title = [name], subtitle = [topic], time = [last_message_at]},
+        groups = [
+          {title = "Conversation", fields = [[name], [topic], [kind], [space], [members], [archived]]},
+          {title = "You", fields = [[level], [unread], [mentions], [read_seq], [last_seq]]},
+          {title = "History", fields = [[created_at], [created_by], [last_message_at], [uri]]},
+        ],
+        actions = [
+          {action = {call = {method = mark_read, set = [{to = [conversation], from = {item = [id]}}, {to = [seq], from = {item = [last_seq]}}]}, label = "Mark read", icon = "check-check"}},
+          {link = {facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", input = {set = [{to = [], from = {item = [uri]}}]}}},
+        ],
+      }},
+      {section = {title = "Latest messages", summary = "Outside threads, oldest first.", body = [
+        {collection = {
+          call = {method = messages, set = [{to = [conversation], from = {input = []}}]},
+          path = [messages],
+          page = {token = [before], next = [next]},
+          key = [id],
+          item = {title = [body], subtitle = [author], time = [created_at]},
+          columns = [[created_at], [author], [body], [replies], [reactions], [attachments]],
+          layout = timeline,
+          open = {view = "message", input = {type = MessageId, set = [{to = [], from = {item = [id]}}]}},
+          actions = [
+            {link = {view = "thread", label = "Replies", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}}},
+          ],
+          empty = "No messages yet.",
+        }},
+      ]}},
+    ],
+  })
+
+  view("message", {
+    title = "Message",
+    input = MessageId,
+    actions = [
+      {form = {
+        call = {method = edit_message, set = [{to = [id], from = {input = []}}]},
+        load = {method = message, set = [{to = [], from = {input = []}}]},
+        initial = [{to = [body], from = {item = [body]}}],
+        fields = [{path = [body]}],
+        label = "Edit",
+        icon = "pencil",
+      }},
+      {form = {call = {method = react, set = [{to = [message], from = {input = []}}]}, label = "React", icon = "smile-plus", fields = [{path = [emoji]}]}},
+      {form = {call = {method = unreact, set = [{to = [message], from = {input = []}}]}, label = "Take my reaction away", icon = "smile", fields = [{path = [emoji]}]}},
+      {action = {call = {method = delete_message, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this message?"}},
+    ],
+    body = [
+      {record = {
+        call = {method = message, set = [{to = [], from = {input = []}}]},
+        item = {subtitle = [author], time = [created_at]},
+        groups = [
+          {title = "Message", fields = [[body], [author], [created_at], [edited_at], [deleted]]},
+          {title = "Around it", fields = [[conversation], [seq], [thread], [replies], [last_reply_at]]},
+          {title = "Attached", fields = [[attachments], [reactions], [mentions]]},
+        ],
+        actions = [
+          {link = {view = "thread", label = "Replies", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}}},
+        ],
+      }},
+    ],
+  })
+
+  view("thread", {
+    title = "Replies",
+    summary = "The answers to a message, oldest first.",
+    input = MessageQuery,
+    actions = [
+      {form = {
+        call = {method = post, set = [{to = [conversation], from = {input = [conversation]}}, {to = [thread], from = {input = [thread]}}]},
+        label = "Reply",
+        icon = "reply",
+        intent = primary,
+        fields = [{path = [body]}],
+      }},
+    ],
+    body = [
+      {collection = {
+        call = {method = messages, set = [{to = [], from = {input = []}}]},
+        path = [messages],
+        key = [id],
+        item = {title = [body], subtitle = [author], time = [created_at]},
+        columns = [[created_at], [author], [body], [reactions]],
+        layout = timeline,
+        open = {view = "message", input = {type = MessageId, set = [{to = [], from = {item = [id]}}]}},
+        empty = "No replies yet.",
+      }},
+    ],
+  })
+}

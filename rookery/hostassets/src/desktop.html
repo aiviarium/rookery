@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop</title>
+<style>
+:root { color-scheme: light dark; font: 13px/1.4 var(--font, system-ui, sans-serif); }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--background, Canvas); color: var(--foreground, CanvasText); }
+#bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--border, color-mix(in srgb, currentColor 25%, transparent)); }
+#bar button, #password-form button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border, color-mix(in srgb, currentColor 40%, transparent)); border-radius: 4px; padding: 2px 10px; cursor: pointer; }
+#bar button:hover, #password-form button:hover { border-color: var(--accent, currentColor); }
+#note { flex: 1; color: var(--muted, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#note[data-tone="critical"] { color: var(--danger, #c00); }
+#password-form { display: flex; gap: 6px; padding: 6px 8px; }
+#password-form[hidden], #note[hidden], #copy[hidden] { display: none; }
+#password { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border, color-mix(in srgb, currentColor 40%, transparent)); border-radius: 4px; padding: 2px 6px; }
+#screen { flex: 1; min-height: 0; position: relative; }
+#clipboard { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="reconnect" type="button" title="Connect to the desktop again">Reconnect</button>
+  <button id="paste" type="button" title="Send your clipboard's text to the desktop">Paste</button>
+  <button id="copy" type="button" title="Copy the desktop's clipboard text" hidden>Copy</button>
+  <span id="note" role="status" aria-live="polite" hidden></span>
+</div>
+<form id="password-form" hidden>
+  <label for="password">Desktop password</label>
+  <input id="password" type="password" autocomplete="off" required>
+  <button type="submit">Connect</button>
+</form>
+<div id="screen"></div>
+<textarea id="clipboard" tabindex="-1" aria-hidden="true" readonly></textarea>
+<!--script-->
+</body>
+</html>

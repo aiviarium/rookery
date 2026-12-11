@@ -53,7 +53,7 @@ func runHealth(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer n.Close()
-	h := readHealth(ctx, n, *bundle != "")
+	h := readHealth(ctx, n, *bundle != "", e.local)
 	if *bundle != "" {
 		b, err := json.MarshalIndent(redact(h), "", "  ")
 		if err != nil {
@@ -73,7 +73,11 @@ func runHealth(ctx context.Context, e *Env, args []string) error {
 	return nil
 }
 
-func readHealth(ctx context.Context, n *node.Node, full bool) *health {
+// readHealth reads what the server says is wrong. The terminal holders are
+// each host's own facet, which the hub offers to a signed-in person and the
+// local socket does not, so with local it says it does not read them
+// instead of showing every one as a failure.
+func readHealth(ctx context.Context, n *node.Node, full, local bool) *health {
 	h := &health{At: time.Now().UTC(), Hosts: []map[string]any{}, Plugins: []map[string]any{}}
 	add := func(level, subject, msg string) {
 		h.Findings = append(h.Findings, finding{level, subject, msg})
@@ -91,20 +95,20 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 			h.Unread = append(h.Unread, "the server: "+err.Error())
 		} else {
 			h.Server = plainOf(t, "ServerInfo", res)
-			if r, _ := h.Server["release"].(map[string]any); str(r["problem"]) != "" {
-				add("warn", "server", "the release check failed: "+str(r["problem"]))
-			}
-			if u, _ := h.Server["upgrade"].(map[string]any); u["state"] == "failed" || u["state"] == "rolledBack" {
-				add("error", "server", fmt.Sprintf("the upgrade to %s %s: %s", str(u["to"]), u["state"], str(u["message"])))
-			}
-			if nw, _ := h.Server["network"].(map[string]any); nw != nil {
-				if r, _ := nw["relay"].(map[string]any); r != nil && r["up"] != true {
-					msg := "the link to the relay at " + str(r["address"]) + " is down, and with it the edge"
-					if e := str(r["error"]); e != "" {
-						msg += ": " + e
-					}
-					add("error", "server", msg)
+		}
+		if res, err := call(serverFacet, "Server.health", nil); err != nil {
+			h.Unread = append(h.Unread, "the server's health: "+err.Error())
+		} else {
+			// The server's own findings: what failed on it, hosts that are
+			// not linked or quarantine facets, failed plugins and jobs, and
+			// what it logged as an error.
+			for _, x := range anyList(plainOf(t, "ServerHealth", res)["findings"]) {
+				m, _ := x.(map[string]any)
+				level := "warn"
+				if str(m["level"]) == "error" {
+					level = "error"
 				}
+				add(level, str(m["subject"]), str(m["message"]))
 			}
 		}
 		if res, err := call(serverFacet, "Server.problems", nil); err != nil {
@@ -119,8 +123,7 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 	} else {
 		for _, x := range hosts {
 			name := "host " + str(x["name"])
-			switch st := str(x["state"]); st {
-			case "online":
+			if !local && str(x["state"]) == "online" {
 				if hv, err := holderVersion(ctx, n, str(x["facet"])); err != nil {
 					x["holder"] = map[string]any{"problem": err.Error()}
 				} else {
@@ -129,20 +132,19 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 						add("error", name, "the terminal holder: "+p)
 					}
 				}
-			default:
-				add("error", name, "its rookeryd is "+st)
 			}
 			if p := problemOf(x); p != "" {
 				add("error", name, p)
-			}
-			for _, q := range quarantinedSummary(x["quarantined"]) {
-				add("error", name, "quarantined "+q)
 			}
 			if b, _ := x["behind"].(bool); b {
 				add("warn", name, "its rookeryd "+str(x["version"])+" is behind the server's; `rookery host update` updates it")
 			}
 			h.Hosts = append(h.Hosts, x)
 		}
+	}
+
+	if local && len(h.Hosts) > 0 {
+		h.Unread = append(h.Unread, "the hosts' terminal holders: the local socket has no session with their facets; `rookery health` signed in reads them")
 	}
 
 	if t, err := facetTypes(n, pluginsFacet, false); err != nil {
@@ -152,10 +154,6 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 	} else {
 		for _, p := range plainList(t, "PluginInfo", res) {
 			delete(p, "definition")
-			name := "plugin " + str(p["id"])
-			if st := str(p["state"]); st == "failed" {
-				add("error", name, problemOf(p))
-			}
 			h.Plugins = append(h.Plugins, p)
 		}
 	}
@@ -167,21 +165,12 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 			h.Unread = append(h.Unread, "the jobs: "+err.Error())
 		} else if page, err := t.Fields("JobPage", res); err == nil {
 			h.Jobs = plainList(t, "Job", page["jobs"])
-			for _, j := range h.Jobs {
-				fl, _ := j["failure"].(map[string]any)
-				add("warn", "job "+str(j["kind"]), "failed: "+str(fl["message"]))
-			}
 			if full {
 				h.JobLogs = jobLogs(ctx, n, t, page["jobs"])
 			}
 		}
 	}
 
-	for _, p := range h.Problems {
-		if p["level"] == "error" {
-			add("error", "server log", str(p["message"]))
-		}
-	}
 	if full {
 		h.Facets = facetList(n)
 	}

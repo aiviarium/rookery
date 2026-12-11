@@ -7,6 +7,7 @@ include("../lib.spar")
 /// This server's own state.
 local: service {
   /// This server's state.
+  @effect(read)
   status(): call(Status)
   /// Adds this server as a nest host: a host with a hub link and a profile, whose rookeryd links to the hub on loopback.
   enrol_nest(request: NestRequest): call(Nest)
@@ -21,6 +22,7 @@ Status: type {
   /// The revision of the hub's document it last committed or saw.
   revision: u64
   /// How many documents it committed since it started leading.
+  @unit("{commit}")
   commits: u64
   /// Its version.
   version: String
@@ -70,4 +72,28 @@ rookery_local_v1: sparrow.interface("rookery.local", version = "1.1.0", case = c
 /// This server's own state, and the server as a nest host of its own.
 @display("Local")
 @icon("target")
-rookery_local: sparrow.facet("rookery.local", version = "1.1.0", case = camel, implements = rookery_local_v1) {}
+rookery_local: sparrow.facet("rookery.local", version = "1.1.0", case = camel, implements = rookery_local_v1) {
+  view("", {
+    title = "This server",
+    summary = "How this server runs, and the server as a host of its own.",
+    rest = "More",
+    actions = [
+      {form = {
+        call = {method = enrol_nest},
+        label = "Make this server a host",
+        icon = "server",
+        then = {view = "host", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}},
+      }},
+    ],
+    body = [
+      {record = {
+        call = {method = status},
+        item = {title = [version], time = [leader_since]},
+        groups = [
+          {title = "State", fields = [[version], [leader], [linked], [leader_since]]},
+          {title = "Hub document", fields = [[revision], [commits]]},
+        ],
+      }},
+    ],
+  })
+}

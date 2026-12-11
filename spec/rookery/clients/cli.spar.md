@@ -20,11 +20,24 @@
 <must>run on Linux, macOS and Windows, with the commands that set up or run on a host itself on Linux only</must>
 </rule>
 
+<rule id="flags_after_words" refs="system.command_line">
+<must>read a command's flags before or after its words, as its usage line shows them, so that `forward HOST NAME --listen ADDR` listens where it is told to</must>
+</rule>
+
+<rule id="user_role" refs="system.command_line">
+<must>set an account's role with `user role ACCOUNT ROLE`, through `rookery.accounts` `set_role`</must>
+</rule>
+
 <rule id="host_quarantined" refs="system.command_line">
 <when>a host has quarantined facets</when>
 <must>show each quarantined facet and its reason in `rookery host list` and `rookery host status`, including `--json`</must>
 </rule>
 
 <rule id="local_flag" refs="system.command_line">
-<must>take `--local` on `host list` and `host invite`; `user list`, `user invite`, `user deactivate`, `user reactivate`, `user remove` and `user reset`; `server check`, `server auto-upgrade`, `server backup`, `server backup upload`, `server backup download`, `server backup list`, `server restore-here` and `server move`; `apply`, `rollout`, `job watch`, `profile show`, `profile history`, `profile restore`, `profile set` and `profile features`, and reach the server's local socket with it instead of the hub, as `rookery --local` does for any command</must>
+<must>take `--local` on `host list` and `host invite`; `user list`, `user invite`, `user deactivate`, `user reactivate`, `user remove`, `user role` and `user reset`; `server check`, `server auto-upgrade`, `server backup`, `server backup upload`, `server backup download`, `server backup list`, `server restore-here` and `server move`; `apply`, `rollout`, `job watch`, `profile show`, `profile history`, `profile restore`, `profile set` and `profile features`, and reach the server's local socket with it instead of the hub, as `rookery --local` does for any command</must>
+</rule>
+
+<rule id="health_local" refs="system.command_line">
+<when>`rookery health` runs through the local socket</when>
+<must>say it does not read the hosts' terminal holders, which are facets of the hosts that the socket's session does not list, and show none of them as failed</must>
 </rule>

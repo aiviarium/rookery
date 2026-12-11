@@ -4,9 +4,9 @@
 
 Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.
 
-- Version: 1.3.0
+- Version: 1.4.0
 - Implemented by: rookery.services on node rookery
-- Hash: `01bf4bc48a0bf5303fe49ac4e99eca32b3efd9515ed91da5dbde86f29832e004d5`
+- Hash: `01c855451be49120d077d2571fa30383fedc9b0de79ccb85340657c713f5600e16`
 - Vectors: `rookery/interfaces/vectors/rookery.services@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -26,6 +26,7 @@ Services and their revisions.
 | 6 | `revisions` | [RevisionQuery](#rookery_services_v1_revisionquery) | list&lt;[Revision](#rookery_services_v1_revision)> | use | not_found | A service's revisions, newest first. (idempotent) |
 | 7 | `remove` | [RemoveService](#rookery_services_v1_removeservice) | [JobRef](#rookery_services_v1_jobref) | use | not_found, permission_denied, failed_precondition | Takes a service down on its host and forgets it with its revisions, as a job. Needs manage on it. |
 | 8 | `hosts` | unit | list&lt;[ServiceHost](#rookery_services_v1_servicehost)> | use |  | The hosts whose profile holds docker/engine, online or not, that the caller may make services on. (idempotent) |
+| 9 | `service` | [ServiceId](#rookery_services_v1_serviceid) | [Service](#rookery_services_v1_service) | use | not_found | One service, by its key: what get answers, for a view or a reference that names the key's type. (idempotent) |
 
 ## Service 1: Deploys {#rookery_services_v1_service_1_deploys}
 
@@ -699,3 +700,9 @@ struct 445. Removing a host's orphaned volumes.
 |---|---|---|---|
 | 0 | `host` | [HostId](#rookery_services_v1_hostid) | The host. |
 | 1 | `dryRun` | bool | Only say which would go. |
+
+### ServiceId {#rookery_services_v1_serviceid}
+
+alias 446. A service's id.
+
+Encoded as uuid.

@@ -373,8 +373,17 @@ func TestMessagesChannels(t *testing.T) {
 		t.Fatalf("the last page: %v", p)
 	}
 	last := e.msg(p["messages"].([]any)[0])
-	if got := e.bodies(mo, id, map[string]any{"before": last["seq"]}); len(got) != 4 || got[0] != first["body"] {
+	if p["next"] != last["seq"] {
+		t.Fatalf("the page names %v to go on from, not the seq of its oldest message %v", p["next"], last["seq"])
+	}
+	if got := e.bodies(mo, id, map[string]any{"before": p["next"]}); len(got) != 4 || got[0] != first["body"] {
 		t.Fatalf("the page before: %v", got)
+	}
+	if all := e.page(mo, id, nil); all["more"] != false || all["next"] != nil {
+		t.Fatalf("the last of the pages has a way on: %v", all)
+	}
+	if fwd := e.page(mo, id, map[string]any{"after": second["seq"], "limit": uint64(2)}); fwd["more"] != true || fwd["next"] != nil {
+		t.Fatalf("a page read forwards names a seq to go back from: %v", fwd)
 	}
 	if got := e.bodies(mo, id, map[string]any{"after": second["seq"], "limit": uint64(2)}); !slices.Equal(got, []string{"Filler a", "Filler b"}) {
 		t.Fatalf("the page after: %v", got)

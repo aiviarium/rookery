@@ -7,6 +7,7 @@ include("../lib.spar")
 /// The feature as applied.
 feature: service {
   /// What the host's last apply made of the feature.
+  @effect(read)
   state(): call(FeatureState)
 }
 
@@ -26,7 +27,7 @@ FeatureState: type {
   feature: String
   /// The plugin's version.
   version: String
-  /// The config it was applied with, by field, with every default filled in. Fields marked rookery.ui.secret are left out.
+  /// The config it was applied with, by field, with every default filled in. Fields with the password format are left out.
   config: ValueMap
   /// The systemd units it runs.
   units: List(String)

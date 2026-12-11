@@ -132,6 +132,7 @@ func commands() []command {
 		{"user invite", "EMAIL --name NAME [--mail]", "add a person at the issuer", runUserInvite},
 		{"user deactivate", "ACCOUNT", "stop an account from signing in", userAction("deactivate", "ACCOUNT", setActive(false))},
 		{"user reactivate", "ACCOUNT", "let a deactivated account sign in again", userAction("reactivate", "ACCOUNT", setActive(true))},
+		{"user role", "ACCOUNT admin|ops|member", "set what an account may do: admin to administer, member for the rest", runUserRole},
 		{"user remove", "ACCOUNT", "remove an account from the issuer", userAction("remove", "ACCOUNT", userRemove)},
 		{"user reset", "ACCOUNT [--mail]", "start a password reset, and print the link or have it mailed", userAction("reset", "ACCOUNT [--mail]", userReset)},
 		{"plugin source add", "folder|git LOCATION [--ref REF | --releases [--release-url URL]] [--trust KEY]...", "add a plugin source and read it", runPluginSourceAdd},

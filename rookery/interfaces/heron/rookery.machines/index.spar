@@ -1,4 +1,4 @@
-// rookery.machines 1.1.0, generated from its document by heron's
+// rookery.machines 1.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -10,6 +10,8 @@ machines: service {
   list(request: MachineQuery): call(MachinePage)
   /// One machine.
   get(request: MachineId): call(Machine)
+  /// The machines a provisioner made, by name, as list gives them: the key a view or a reference names, for list's provisioner filter.
+  of_provisioner(request: ProvisionerId): call(MachinePage)
   /// Makes a machine with a provisioner, as a job. Needs use on the provisioner's facet.
   create(request: CreateMachine): call(Created)
   /// Destroys a machine and forgets it, with its host, as a job. Needs manage on it.
@@ -35,6 +37,7 @@ Machine: type {
   /// Its name.
   name: String
   /// The provisioner facet that holds it.
+  @ref(facet = "rookery.provisioners", view = "provisioner")
   provisioner: String
   /// The host it is the machine of.
   host?: HostId
@@ -61,6 +64,7 @@ Machine: type {
 /// Which machines.
 MachineQuery: type {
   /// Only this provisioner facet's.
+  @ref(facet = "rookery.provisioners", view = "provisioner")
   provisioner?: String
   /// Only this host's machine.
   host?: HostId
@@ -97,6 +101,7 @@ CreateMachine: type {
   /// Its name.
   name: String
   /// The provisioner facet.
+  @ref(facet = "rookery.provisioners", view = "provisioner")
   provisioner: String
   /// Values of the fields of its createMachine arguments struct, by name; the hub converts each to the field's type.
   arguments: ValueMap
@@ -135,6 +140,7 @@ LogsRequest: type {
   /// The machine.
   id: MachineId
   /// Start with this many of the last lines.
+  @unit("{line}")
   tail: u64
   /// Go on with what follows.
   follow: Bool
@@ -163,9 +169,15 @@ ExecResult: type {
   /// Its exit status.
   exit: Int
   /// Its standard output, at most 1 MiB.
+  @media_type("text/plain")
   stdout: Bytes
   /// Its standard error, at most 1 MiB.
+  @media_type("text/plain")
   stderr: Bytes
+  /// Its standard output as text, UTF-8, where bytes that are not are replaced. Rookery always sends it.
+  stdout_text?: String
+  /// Its standard error as text, likewise.
+  stderr_text?: String
 }
 
 /// A plugin feature for a new host's profile, as rookery.profiles has it.
@@ -176,7 +188,7 @@ FeatureUse: type {
   config: ValueMap
 }
 
-rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.3.0", case = camel, doc_key = "doc") {
   service(machines, id = 0, name = "Machines") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -213,6 +225,11 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.1.0", ca
       annotation("rookery.errors", ["not_found", "permission_denied", "unavailable"])
       annotation("sparrow.level", "use")
     }
+    // A plain call, not read: a keyed lister would change which forms the derived views offer.
+    of_provisioner = method<unwrap>(10) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
     retry = method<unwrap>(9) {
       annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
       annotation("sparrow.level", "use")
@@ -226,6 +243,7 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.1.0", ca
   HostId = alias(68)
   JobId = alias(69)
   MachineId = alias(72)
+  ProvisionerId = alias(99)
   Level = enum(76, sigils = [64, 65, 66])
   JobRef = struct(78)
   Value = union(79)
@@ -259,47 +277,60 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.1.0", ca
   HostType = enum(560, sigils = [560, 561, 562])
 }
 
-// The views of the machines: the main one lists them, and view machine acts on one
-// (rookery.clients.views.machines_views).
+// The views of the machines: the main one lists them and makes one, view machine acts on one, and
+// view of-provisioner lists the ones a provisioner made (rookery.clients.views.machines_views).
 /// The machines provisioners made, and what to do with them.
 @display("Machines")
 @icon("box")
-rookery_machines: sparrow.facet("rookery.machines", version = "1.1.0", case = camel, implements = rookery_machines_v1) {
+rookery_machines: sparrow.facet("rookery.machines", version = "1.3.0", case = camel, implements = rookery_machines_v1) {
   view("", {
     title = "Machines",
-    summary = "The machines provisioners made.",
+    summary = "The machines provisioners made. Make one here, or open one to work on it.",
+    rest = "More",
+    actions = [
+      {form = {
+        call = {method = create},
+        label = "Make a machine",
+        icon = "plus",
+        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}},
+      }},
+    ],
     body = [
       {collection = {
         call = {method = list},
         path = [machines],
-        item = {subtitle = [provisioner]},
-        columns = [[name], [state], [provisioner], [address], [created_at]],
+        item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
+        columns = [[name], [state], [provisioner], [address], [host], [created_at]],
         layout = table,
         open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
         actions = [
-          {action = {call = {method = destroy, set = [{to = [], from = {item = [id]}}]}, label = "Destroy", icon = "trash-2", intent = destructive, confirm = "Destroy this machine and its disks?"}},
+          {action = {call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = {value = {text = "running"}}}]}, label = "Start", icon = "play", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+          {action = {call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = {value = {text = "stopped"}}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this machine? What runs on it stops too.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+          {action = {call = {method = destroy, set = [{to = [], from = {item = [id]}}]}, label = "Destroy", icon = "trash-2", intent = destructive, confirm = "Destroy this machine, its disks and its host?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
         ],
-        empty = "No machines yet.",
+        empty = "No machines yet: make one with a provisioner.",
       }},
     ],
   })
 
   view("machine", {
     title = "Machine",
+    summary = "One machine: where it stands, its log as it is written, and what to do with it.",
     input = MachineId,
     actions = [
       {action = {call = {method = refresh, set = [{to = [], from = {input = []}}]}, label = "Refresh", icon = "refresh-cw"}},
-      {action = {call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry", icon = "rotate-ccw"}},
-      {form = {call = {method = set_power, set = [{to = [id], from = {input = []}}]}, label = "Start or stop", icon = "power"}},
+      {action = {call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry what failed", icon = "rotate-ccw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {action = {call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = {value = {text = "running"}}}]}, label = "Start", icon = "play", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {action = {call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = {value = {text = "stopped"}}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this machine? What runs on it stops too.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
       {form = {call = {method = exec, set = [{to = [id], from = {input = []}}]}, label = "Run a command", icon = "terminal"}},
-      {action = {call = {method = destroy, set = [{to = [], from = {input = []}}]}, label = "Destroy", icon = "trash-2", intent = destructive, confirm = "Destroy this machine and its disks?", then = {view = ""}}},
+      {action = {call = {method = destroy, set = [{to = [], from = {input = []}}]}, label = "Destroy", icon = "trash-2", intent = destructive, confirm = "Destroy this machine, its disks and its host?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
     ],
     body = [
       {record = {
         call = {method = get, set = [{to = [], from = {input = []}}]},
-        item = {subtitle = [provisioner]},
+        item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
         groups = [
-          {title = "Machine", fields = [[id], [external_id], [host], [address], [endpoints], [created_at], [checked_at]]},
+          {title = "Machine", fields = [[id], [provisioner], [external_id], [host], [address], [endpoints], [created_at], [checked_at], [level]]},
           {title = "Arguments", fields = [[arguments]]},
           {title = "Problem", fields = [[problem]]},
         ],
@@ -312,6 +343,23 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.1.0", case = ca
           empty = "No log lines yet.",
         }},
       ]}},
+    ],
+  })
+
+  view("of-provisioner", {
+    title = "Machines of a provisioner",
+    summary = "The machines one provisioner made.",
+    input = ProvisionerId,
+    body = [
+      {collection = {
+        call = {method = of_provisioner, set = [{to = [], from = {input = []}}]},
+        path = [machines],
+        item = {title = [name], status = [state], time = [created_at]},
+        columns = [[name], [state], [address], [host], [created_at]],
+        layout = table,
+        open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
+        empty = "This provisioner has made no machine.",
+      }},
     ],
   })
 }

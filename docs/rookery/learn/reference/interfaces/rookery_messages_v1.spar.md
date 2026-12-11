@@ -6,7 +6,7 @@ Conversations people write in: channels of spaces, direct and group conversation
 
 - Version: 1.0.0
 - Implemented by: rookery.messages on node rookery
-- Hash: `010d4c893c7211494ceebc8aafcb17504169ce5f34763a66845a4e7b0a63583ce2`
+- Hash: `013dd6c0724cc2d75129b99b399f735be1f516e15618017cd9adfba7fd34224ab0`
 - Vectors: `rookery/interfaces/vectors/rookery.messages@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -269,6 +269,7 @@ struct 144. A page of messages.
 | 0 | `messages` | list&lt;[Message](#rookery_messages_v1_message)> | The messages, oldest first. |
 | 1 | `more` | bool | Whether there are more beyond the page. |
 | 2 | `version` | uint | The conversation's latest change when the page was read, to watch from. |
+| 3 | `next` | uint, optional | The seq to pass as `before` for the page of older messages; absent when there are none, and when the page was read forwards with `after`. |
 
 ### MarkRead {#rookery_messages_v1_markread}
 

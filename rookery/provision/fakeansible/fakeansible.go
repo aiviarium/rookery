@@ -224,7 +224,7 @@ func thingFacet() *schema.Facet {
 		Fields: []schema.Field{{Tag: 0, Name: "who", Type: str, Annotations: schema.Annotations{}}}},
 		schema.TypeDef{ID: 130, Kind: schema.KindStruct, Name: "BoomInput", Fields: []schema.Field{}, Annotations: schema.Annotations{}})
 	ann := func(label, account string) schema.Annotations {
-		return schema.Annotations{"rookery.ui.label": cbor.AppendText(nil, label), "rookery.account": cbor.AppendText(nil, account),
+		return schema.Annotations{"sparrow.title": cbor.AppendText(nil, label), "rookery.account": cbor.AppendText(nil, account),
 			"sparrow.level": cbor.AppendText(nil, map[string]string{"agent": "use", "root": "manage"}[account])}
 	}
 	f.Types = append(f.Types, schema.TypeDef{ID: 131, Kind: schema.KindEnum, Name: "StatusState", Values: []uint64{131, 132, 133, 134},

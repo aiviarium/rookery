@@ -3,7 +3,7 @@
 # lane when none is), and CI runs one job for each. A lane stops at its first
 # failure; one that needs a tool this machine lacks says so and skips.
 #   go          gofmt, build, vet, golangci-lint, the key-exchange guard, the e2e module compiles
-#   gen         the interface documents and files regenerate without a diff
+#   gen         the interface documents and files, and the host assets bundled from their sources and pinned libraries, regenerate without a diff
 #   rookery     unit tests of rookery/ outside its platform (SHARDS=n SHARD=i runs one slice of them)
 #   integration the whole rookery binary on its SQLite store
 #   platform    unit tests of rookery/platform/ and the conformance coverage of the storage spec
@@ -50,6 +50,9 @@ lane_gen() {
   log rookery/interfaces
   HERON="$root/.cache/bin/heron" rookery/interfaces/heron/generate.sh --check
   (cd rookery/interfaces && go run ./cmd/gen -check)
+  # Needs the network for npm tarballs it has not kept (checked against the pinned integrity) and Sparrow's client helper.
+  log rookery/hostassets
+  (cd rookery && go run ./hostassets/cmd/gen -check)
 }
 
 lane_rookery() {

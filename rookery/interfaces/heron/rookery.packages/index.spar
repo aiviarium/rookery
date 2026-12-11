@@ -43,6 +43,7 @@ Package: type {
   /// What it is, in one line.
   description: String
   /// Its approximate installed size in bytes.
+  @unit("By")
   size?: Int
   /// Whether the host has it installed.
   installed: Bool

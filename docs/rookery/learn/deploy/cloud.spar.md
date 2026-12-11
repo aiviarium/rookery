@@ -2,6 +2,8 @@
 
 `rookery machine seed` writes cloud-init user data for a machine that no provisioner of Rookery makes, such as a VM at a cloud provider. On its first boot the machine downloads `rookery`, checks its SHA-256 and runs `rookery host join` with the invite in the seed. Rookery doesn't create or pay for the machine: you make it at the provider and paste the seed in as its user data.
 
+The seed is the answer of `invite` of `rookery.hosts` when it is given the address and SHA-256 of the program and the agent account, so a client other than the command line can make one the same way.
+
 ## Make the seed {#make_the_seed}
 
 The machine downloads the program from a URL you give, usually a release asset. Take the SHA-256 from the release's `SHA256SUMS`:

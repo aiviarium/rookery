@@ -7,16 +7,20 @@ include("../lib.spar")
 /// The host itself.
 host: service {
   /// Who the host is, what runs on it and what was applied, without measuring anything.
+  @effect(read)
   status(): call(HostStatus)
   /// Load, CPU, memory, filesystems, network, GPUs and unit states, read now.
+  @effect(read)
   stats(): call(Stats)
   /// Reboots the host, powers it off or suspends it. Refused while sessions run, unless forced.
+  @effect(delete)
   power(request: PowerRequest): call
   /// Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves.
   update(): call(Session)
   /// Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced.
   update_rookeryd(request: RookerydUpdate): call(RookerydUpdated)
   /// Points the host at another hub: writes the primary address and its fallbacks to host.json atomically and answers them, leaving the current connection up. The next dial after a drop tries the primary, then each fallback in order.
+  @effect(delete)
   set_hub(request: SetHub): call(SetHub)
   /// Events about the host itself, such as low disk space or the agent's quota, until the caller ends the call: first each condition that is active, then each as it begins. A condition is told once and again only after it has cleared.
   watch_events(): call(Stream(HostEvent))
@@ -37,8 +41,10 @@ sessions: service {
   /// Joins a session: its output as a byte stream, live, and the caller's input as another.
   attach(request: AttachRequest): call(Attached)
   /// A part of what a session wrote, by bytes or by its last lines.
+  @effect(read)
   output(request: OutputRequest): call(Output)
   /// A terminal's screen as text.
+  @effect(read)
   screen(request: ScreenRequest): call(Screen)
   /// Types into a terminal or writes to a process's input, without attaching.
   write(request: WriteRequest): call
@@ -47,6 +53,7 @@ sessions: service {
   /// Sends a signal to a session's process group.
   signal(request: SignalRequest): call
   /// Ends a session (HUP, then TERM and KILL for a terminal, KILL after 5 seconds for a process) and forgets it with its output.
+  @effect(delete)
   close(request: SessionId): call
   /// Makes the caller a participant of a session of another account, such as root's or an action's. Sessions of the agent account need none.
   adopt(request: SessionId): call(Session)
@@ -63,6 +70,7 @@ sessions: service {
 /// Files inside the host's roots: as the agent account, or with the methods ending in As, at manage, as another account such as root.
 files: service {
   /// What a path is, or nothing when nothing is there.
+  @effect(read)
   stat(request: String): call(FileInfo | Null)
   /// A page of what a folder holds.
   list(request: ListRequest): call(Listing)
@@ -73,8 +81,10 @@ files: service {
   /// Removes a file, or a folder with recursive. Nothing there is no error.
   remove(request: RemoveRequest): call
   /// The accounts the file methods may act as, with their roots: root, the agent, the operator and the people's accounts.
+  @effect(read)
   accounts(): call(List(LocalAccount))
   /// What a path is, as an account.
+  @effect(read)
   stat_as(request: StatAs): call(FileInfo | Null)
   /// A page of what a folder holds, as an account.
   list_as(request: ListAs): call(Listing)
@@ -125,12 +135,14 @@ apply: service {
 /// Port forwards and endpoint dialing, as byte streams.
 network: service {
   /// The sockets listening on the host, to forward ports to.
+  @effect(read)
   listeners(): call(List(Listener))
   /// A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte.
   connect(request: PortConnect): call(Bytes)
   /// A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources.
   dial(request: EndpointDial): call(Bytes)
   /// The ports Network.connect reaches: those the applied features declare.
+  @effect(read)
   ports(): call(List(ForwardPort))
 }
 
@@ -141,14 +153,18 @@ docker: service {
   /// Starts, stops, restarts or takes down a project, streaming the output.
   act(request: ComposeAction): call(Stream(LogItem))
   /// A project's containers, with their state and health.
+  @effect(read)
   status(request: String): call(ProjectStatus)
   /// A project's container logs, oldest first, then new lines with follow. Each item's fields hold its container's name under container.
   logs(request: ComposeLogs): call(Stream(LogItem))
   /// Every project on the host.
+  @effect(read)
   projects(): call(List(ProjectStatus))
   /// The volumes on the engine.
+  @effect(read)
   volumes(request: VolumeQuery): call(List(DockerVolume))
   /// One volume, measured.
+  @effect(read)
   volume(request: String): call(DockerVolume)
   /// Makes a local volume labelled as Rookery's, and gives it its owner.
   create_volume(request: VolumeCreate): call(DockerVolume)
@@ -159,8 +175,10 @@ docker: service {
 /// Terminals beyond a session's methods: programs in terminals that outlive rookeryd and the callers that attach to them. The per-terminal methods follow Sessions' rules of who may use what.
 terminals: service {
   /// The terminal holder of the agent's terminals, started when it does not run.
+  @effect(read)
   status(): call(TerminalsStatus)
   /// The templates terminals can be started as.
+  @effect(read)
   templates(): call(List(TerminalTemplate))
   /// Starts a program or a template with its task in a terminal as the agent account.
   run(request: TerminalRun): call(Session)
@@ -179,6 +197,7 @@ terminals: service {
   /// Sets whether a terminal replaces a lost program with a shell.
   keep(request: TerminalKeep): call(Session)
   /// Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it.
+  @effect(delete)
   kill(request: SessionId): call(Session)
 }
 
@@ -197,6 +216,7 @@ urls: service {
   /// Decides where a URL goes, from the local socket only: opens it on the host's desktop or records it for the user. to_user sends it to the user whatever the rules say.
   open(request: OpenUrl): call(OpenResult)
   /// The URLs that wait for the user, the newest first.
+  @effect(read)
   pending(): call(List(OpenRequest))
   /// The URLs that wait for the user, then each new one, until the caller ends the call.
   watch(): call(Stream(OpenRequest))
@@ -215,8 +235,10 @@ desktop: service {
 /// A terminal's size.
 TermSize: type {
   /// Columns.
+  @unit("{column}")
   cols: u64
   /// Rows.
+  @unit("{row}")
   rows: u64
 }
 
@@ -275,6 +297,7 @@ HostStatus: type {
   /// Where the file methods may go.
   roots: List(FileRoot)
   /// How many sessions are running.
+  @unit("{session}")
   sessions: u64
   /// The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart.
   build?: Bytes
@@ -299,8 +322,10 @@ HostLink: type {
 /// How much room the host has, read cheaply.
 StorageStatus: type {
   /// Free bytes on the root filesystem, for programs that are not root.
+  @unit("By")
   free_bytes: u64
   /// The root filesystem's size in bytes.
+  @unit("By")
   total_bytes: u64
   /// The agent account's disk quota. Absent when the host sets none or cannot read it.
   quota?: QuotaStatus
@@ -309,8 +334,10 @@ StorageStatus: type {
 /// A disk quota in bytes.
 QuotaStatus: type {
   /// What the agent account uses on the filesystem that is closest to its limit.
+  @unit("By")
   used_bytes: u64
   /// The block soft limit, or the hard limit when there is no soft one.
+  @unit("By")
   limit_bytes: u64
 }
 
@@ -321,8 +348,10 @@ HostEvent: type {
   /// The filesystem it is about, such as / or the mount a quota is on.
   path: String
   /// Bytes left: the free space, or what is left of the quota.
+  @unit("By")
   free_bytes: u64
   /// Bytes in all: the filesystem's size, or the quota's limit.
+  @unit("By")
   total_bytes: u64
   /// When it was seen.
   at: Timestamp
@@ -331,18 +360,23 @@ HostEvent: type {
 /// What a host event tells.
 HostEventKind: enum {
   /// The root filesystem has less than 10% or 5 GiB free. It clears above 15%.
+  @tone(caution)
   low_storage: Self
   /// The agent account has used 90% of its disk quota. It clears under 85%.
+  @tone(caution)
   quota_low: Self
 }
 
 /// Memory in bytes.
 Memory: type {
   /// In all.
+  @unit("By")
   total: u64
   /// In use.
+  @unit("By")
   used: u64
   /// Available to programs.
+  @unit("By")
   available: u64
 }
 
@@ -353,10 +387,13 @@ Filesystem: type {
   /// Its type, such as ext4.
   fstype: String
   /// Its size.
+  @unit("By")
   total: u64
   /// Used.
+  @unit("By")
   used: u64
   /// Available.
+  @unit("By")
   available: u64
 }
 
@@ -367,8 +404,10 @@ NetInterface: type {
   /// Its addresses, with prefix length.
   addresses: List(String)
   /// Bytes received since boot.
+  @unit("By")
   rx_bytes: u64
   /// Bytes sent since boot.
+  @unit("By")
   tx_bytes: u64
 }
 
@@ -377,20 +416,26 @@ Gpu: type {
   /// Its model.
   name: String
   /// Its memory in bytes.
+  @unit("By")
   memory_total: u64
   /// Memory in use.
+  @unit("By")
   memory_used: u64
   /// Its load, from 0 to 1.
+  @unit("1")
   utilization: Float
 }
 
 /// How many systemd units are in each state.
 UnitCounts: type {
   /// Active.
+  @unit("{unit}")
   active: u64
   /// Failed.
+  @unit("{unit}")
   failed: u64
   /// Inactive.
+  @unit("{unit}")
   inactive: u64
 }
 
@@ -401,8 +446,10 @@ Stats: type {
   /// The load averages over 1, 5 and 15 minutes.
   load: List(Float)
   /// Logical CPUs.
+  @unit("{cpu}")
   cpus: u64
   /// CPU use since the last read, from 0 to 1.
+  @unit("1")
   cpu: Float
   /// Memory.
   memory: Memory
@@ -417,6 +464,7 @@ Stats: type {
   /// Unit states.
   units: UnitCounts
   /// Milliseconds since boot.
+  @unit("ms")
   uptime_ms: u64
 }
 
@@ -452,8 +500,10 @@ SessionKind: enum {
 /// Whether a session runs.
 SessionState: enum {
   /// It runs.
+  @tone(positive)
   running: Self
   /// Its program ended. Its output is kept until it is closed.
+  @tone(neutral)
   exited: Self
 }
 
@@ -488,6 +538,7 @@ Session: type {
   /// A terminal's size.
   size?: TermSize
   /// How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB.
+  @unit("By")
   output_bytes: u64
   /// Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these.
   lasting?: Bool
@@ -516,6 +567,7 @@ OpenSession: type {
   /// A terminal's size.
   size?: TermSize
   /// End it after this long.
+  @unit("ms")
   timeout_ms?: u64
   /// Standard input to write first, for a process.
   input?: Bytes
@@ -534,6 +586,7 @@ AttachRequest: type {
   /// The session.
   session: SessionId
   /// Output from this byte offset, or the oldest kept. Absent: a terminal's current screen drawn with its modes and scrollback, then its output; a process's output from its start.
+  @unit("By")
   from?: u64
   /// Only watch; send no input.
   read_only: Bool
@@ -550,6 +603,7 @@ Attached: type {
   /// The session as it is now.
   session: Session
   /// The output offset the stream starts at.
+  @unit("By")
   offset: u64
   /// What the session writes, until its program ends or the caller leaves. A viewer that falls more than 1 MiB behind gets the terminal reset (ESC c) and drawn again instead of what it missed.
   output: sparrow.ByteStream
@@ -572,23 +626,32 @@ OutputRequest: type {
   /// For a process. merged by default.
   stream?: OutputStream
   /// From this byte offset.
+  @unit("By")
   from?: u64
   /// At most this many bytes.
+  @unit("By")
   limit?: u64
   /// Only the last lines, instead of from.
+  @unit("{line}")
   tail_lines?: u64
 }
 
 /// A part of a session's output.
 Output: type {
   /// The bytes.
+  @media_type("text/plain")
   data: Bytes
   /// The offset of the first byte.
+  @unit("By")
   from: u64
   /// The offset after the last byte.
+  @unit("By")
   next: u64
   /// Whether the program ended and nothing more will come.
   ended: Bool
+  /// The same as text, UTF-8, where bytes that are not are replaced. Rookery always sends it.
+  @media_type("text/plain")
+  text?: String
 }
 
 /// A terminal's screen.
@@ -598,6 +661,7 @@ ScreenRequest: type {
   /// Keep colours and attributes as escape sequences.
   ansi: Bool
   /// Also this many lines of scrollback, above the screen's lines. A terminal keeps 5000.
+  @unit("{line}")
   history?: u64
 }
 
@@ -612,6 +676,7 @@ Screen: type {
   /// Its size.
   size: TermSize
   /// The output offset it shows.
+  @unit("By")
   offset: u64
 }
 
@@ -653,7 +718,7 @@ SignalRequest: type {
 WriteRequest: type {
   /// The session.
   session: SessionId
-  /// What to type or write. It is never recorded.
+  /// What to type or write, byte for byte, as a program sends it. A person types text with Terminals.send. It is never recorded.
   data: Bytes
 }
 
@@ -668,6 +733,7 @@ ExecRequest: type {
   /// Its standard input.
   stdin?: Bytes
   /// At most this long. 60 seconds by default, an hour at most.
+  @unit("ms")
   timeout_ms?: u64
 }
 
@@ -684,13 +750,19 @@ ExecResult: type {
   /// Its exit status; -1 when a signal ended it.
   exit_code: Int
   /// Its standard output, cut to what one message holds.
+  @media_type("text/plain")
   stdout: Bytes
   /// Its standard error, likewise.
+  @media_type("text/plain")
   stderr: Bytes
   /// Whether output was cut.
   truncated: Bool
   /// Whether its timeout ended it.
   timed_out: Bool
+  /// Its standard output as text, UTF-8, where bytes that are not are replaced. Rookery always sends it.
+  stdout_text?: String
+  /// Its standard error as text, likewise.
+  stderr_text?: String
 }
 
 /// What a path is.
@@ -712,6 +784,7 @@ FileInfo: type {
   /// What it is.
   kind: FileKind
   /// Its size in bytes.
+  @unit("By")
   size: u64
   /// Its permission bits.
   mode: u64
@@ -746,8 +819,10 @@ ReadRequest: type {
   /// Its absolute path, inside a root.
   path: String
   /// From this byte.
+  @unit("By")
   offset?: u64
   /// At most this many bytes.
+  @unit("By")
   length?: u64
 }
 
@@ -884,8 +959,10 @@ Process: type {
   /// Its state letter, such as R or S.
   state: String
   /// Its CPU use, from 0 to the number of CPUs.
+  @unit("1")
   cpu: Float
   /// Its resident memory in bytes.
+  @unit("By")
   memory: u64
   /// When it started.
   started_at: Timestamp
@@ -918,12 +995,16 @@ ApplyRequest: type {
 /// How a task of an apply went.
 TaskStatus: enum {
   /// It changed nothing.
+  @tone(positive)
   ok: Self
   /// It changed something.
+  @tone(info)
   changed: Self
   /// It failed.
+  @tone(critical)
   failed: Self
   /// It did not apply.
+  @tone(neutral)
   skipped: Self
 }
 
@@ -936,6 +1017,7 @@ TaskEvent: type {
   /// How it went.
   status: TaskStatus
   /// How long it took.
+  @unit("ms")
   duration_ms: u64
   /// The feature the task belongs to, as plugin/feature. Absent for the host's own tasks.
   feature?: String
@@ -950,10 +1032,13 @@ ApplyResult: type {
   /// The revision applied.
   revision: u64
   /// Tasks that changed something.
+  @unit("{task}")
   changed: u64
   /// Tasks that failed.
+  @unit("{task}")
   failed: u64
   /// Tasks skipped.
+  @unit("{task}")
   skipped: u64
   /// Why it failed.
   failure?: Failure
@@ -1078,8 +1163,10 @@ ReadAs: type {
   /// Its absolute path, inside one of the account's roots.
   path: String
   /// From this byte.
+  @unit("By")
   offset?: u64
   /// At most this many bytes.
+  @unit("By")
   length?: u64
 }
 
@@ -1160,6 +1247,7 @@ ComposeVerb: enum {
   /// Restart its containers.
   restart: Self
   /// Remove its containers and networks, then its folder. Named volumes stay unless removeVolumes.
+  @tone(critical)
   down: Self
 }
 
@@ -1274,6 +1362,7 @@ ComposeLogs: type {
   /// The project.
   project: String
   /// The last this many lines of each container first; 100 by default.
+  @unit("{line}")
   tail?: u64
   /// Then each new line, until the caller ends the call.
   follow: Bool
@@ -1294,6 +1383,7 @@ DockerVolume: type {
   /// When it was made.
   created_at?: Timestamp
   /// How much it holds, when measured.
+  @unit("By")
   size_bytes?: u64
   /// The containers that mount it, stopped ones too.
   containers: List(String)
@@ -1432,6 +1522,7 @@ TerminalSend: type {
   /// Then wait for the turn it started.
   wait: Bool
   /// With wait: at most this long, 180 seconds by default.
+  @unit("ms")
   timeout_ms?: u64
 }
 
@@ -1450,6 +1541,7 @@ TerminalWait: type {
   /// Until what it prints from now on, without escape sequences, contains this text. Absent: until it goes quiet.
   output?: String
   /// At most this long, 180 seconds by default.
+  @unit("ms")
   timeout_ms?: u64
 }
 
@@ -1458,6 +1550,7 @@ TerminalInterrupt: type {
   /// The terminal.
   session: SessionId
   /// How long to watch for an effect, 10 seconds by default.
+  @unit("ms")
   timeout_ms?: u64
   /// esc or ctrl+c. Absent: ctrl+c.
   key?: String
@@ -1486,6 +1579,7 @@ TerminalPlaced: type {
   /// Its path on the host. It is removed with the terminal.
   path: String
   /// Its size.
+  @unit("By")
   bytes: u64
 }
 
@@ -1534,6 +1628,7 @@ QueueRequest: type {
   /// The tier, such as heavy or medium.
   tier: String
   /// How long the command may run, in milliseconds. Required: zero is refused. The host cuts it to its longest.
+  @unit("ms")
   timeout_ms: u64
   /// The command, its arguments joined by spaces, for display.
   command: String
@@ -1558,12 +1653,16 @@ QueueEvent: type {
   /// What happened.
   kind: QueueEventKind
   /// With waiting: how many commands wait ahead of this one.
+  @unit("{command}")
   position?: u32
   /// How many commands of the tier run now.
+  @unit("{command}")
   running: u32
   /// How many commands of the tier may run at once.
+  @unit("{command}")
   limit: u32
   /// The longest timeout the host allows, which the command's timeout was cut to when it was above.
+  @unit("ms")
   max_timeout_ms: u64
 }
 
@@ -1580,6 +1679,7 @@ QueueEntry: type {
   /// When it joined the queue, or started running, once it does.
   since: Timestamp
   /// Its timeout, in milliseconds, after the host cut it.
+  @unit("ms")
   timeout_ms: u64
 }
 
@@ -1588,6 +1688,7 @@ QueueTier: type {
   /// The tier's name.
   name: String
   /// How many commands may run at once.
+  @unit("{command}")
   limit: u32
   /// The commands that run, the oldest first.
   running: List(QueueEntry)
@@ -1700,6 +1801,7 @@ TerminalAgent: type {
   /// When blocked: permission, question or auth.
   blocked_on?: String
   /// From 0 to 100, when it said.
+  @unit("%")
   progress?: u64
   /// When the state last changed.
   since?: Timestamp
@@ -1707,7 +1809,7 @@ TerminalAgent: type {
   source?: String
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.24.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.25.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -2190,4 +2292,393 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.24.0", case = ca
 /// The host itself: its terminals and processes, files, units, logs, network, Docker engine and desktop.
 @display("Host")
 @icon("terminal")
-rookery_host: sparrow.facet("rookery.host", version = "1.24.0", case = camel, implements = rookery_host_v1) {}
+rookery_host: sparrow.facet("rookery.host", version = "1.25.0", case = camel, implements = rookery_host_v1) {
+  view("", {
+    title = "Host",
+    summary = "This host: how it is doing, its terminals and processes, files, journal, units and ports, and the Docker engine where docker/engine is applied.",
+    rest = "More",
+    actions = [
+      {link = {view = "terminal", label = "Open a terminal", icon = "terminal"}},
+      {link = {view = "desktop", label = "Open the desktop", icon = "monitor"}},
+    ],
+    body = [
+      {tabs = {tabs = [
+        {title = "Overview", summary = "Who the host is, what runs on it and how loaded it is.", icon = "gauge", body = [
+          {record = {
+            call = {method = host.status},
+            item = {title = [hostname], subtitle = [type], time = [booted_at]},
+            groups = [
+              {title = "Host", fields = [[id], [hostname], [version], [os], [booted_at], [type], [sessions]]},
+              {title = "Features applied", fields = [[features]]},
+              {title = "Link to the hub", fields = [[link]]},
+              {title = "Room", fields = [[storage]]},
+              {title = "Last apply", fields = [[applied], [build]]},
+            ],
+            actions = [
+              {link = {view = "host", label = "Apply, rename, remove", icon = "server-cog", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}}},
+              {link = {view = "profile", label = "Profile and features", icon = "layers", facet = "rookery.profiles", input = {set = [{to = [], from = {item = [id]}}]}}},
+              {action = {
+                call = {method = host.update},
+                label = "Upgrade system packages",
+                icon = "package-check",
+                confirm = "Upgrade this host's packages with apt, as root? It goes on in a terminal that stays after you leave.",
+                then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
+              }},
+              {form = {call = {method = update_rookeryd}, label = "Update rookeryd", icon = "download", confirm = "Replace rookeryd with the server's build? It restarts once the call is answered."}},
+              {form = {call = {method = host.power}, label = "Reboot or power off", icon = "power", intent = destructive, confirm = "Reboot, power off or suspend this host? Sessions that run end, unless you force it."}},
+              {form = {call = {method = set_hub}, label = "Point at another hub", icon = "network", intent = destructive, confirm = "Point this host at another hub? The next dial after a drop tries the new address first."}},
+            ],
+          }},
+          {section = {title = "Load now", summary = "Read when you open this tab.", body = [
+            {record = {
+              call = {method = stats},
+              groups = [
+                {title = "CPU and load", fields = [[at], [cpus], [cpu], [load], [uptime_ms]]},
+                {title = "Memory", fields = [[memory], [swap]]},
+                {title = "Filesystems", fields = [[filesystems]]},
+                {title = "Network", fields = [[network]]},
+                {title = "Graphics cards", fields = [[gpus]]},
+                {title = "Units", fields = [[units]]},
+              ],
+            }},
+          ]}},
+          {section = {title = "Warnings", summary = "Low disk space and the agent's quota, as they begin.", body = [
+            {collection = {
+              call = {method = watch_events},
+              item = {title = [kind], subtitle = [path], time = [at]},
+              columns = [[kind], [path], [free_bytes], [total_bytes], [at]],
+              layout = table,
+              empty = "No warning: the host has room.",
+            }},
+          ]}},
+        ]},
+        {title = "Terminals", summary = "Terminals and processes that run here, live. Open one to read it, type into it or end it.", icon = "square-terminal", body = [
+          {collection = {
+            call = {method = sessions.watch},
+            path = [sessions],
+            remove = [removed],
+            item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
+            columns = [[title], [kind], [account], [state], [started_at], [owner]],
+            layout = table,
+            open = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
+            actions = [
+              {action = {call = {method = adopt, set = [{to = [], from = {item = [id]}}]}, label = "Join it", icon = "user-plus"}},
+              {action = {call = {method = terminals.kill, set = [{to = [], from = {item = [id]}}]}, label = "End its program", icon = "square", intent = destructive, confirm = "End this terminal's program? The terminal stays, finished, with its screen."}},
+              {action = {call = {method = close, set = [{to = [], from = {item = [id]}}]}, label = "Close", icon = "x", intent = destructive, confirm = "Close this session and forget its output?"}},
+            ],
+            empty = "No terminal or process runs: open a terminal, or run a command.",
+          }},
+          {form = {call = {method = sessions.open}, label = "Start a terminal or a process", icon = "plus", then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}}}},
+          {form = {call = {method = terminals.run}, label = "Run a program or a template in a terminal", icon = "play", then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}}}},
+          {form = {call = {method = exec}, label = "Run a command", icon = "terminal"}},
+          {form = {call = {method = exec_privileged}, label = "Run a command as another account", icon = "shield"}},
+          {section = {title = "Terminal programs", summary = "The holder that keeps terminals alive, and the templates a terminal can start as.", collapsed = true, body = [
+            {show = {call = {method = terminals.status}}},
+            {collection = {
+              call = {method = templates},
+              key = [name],
+              item = {title = [name], summary = [description]},
+              columns = [[name], [description], [command], [error]],
+              layout = table,
+              empty = "No template is set up.",
+            }},
+          ]}},
+        ]},
+        {title = "Files", summary = "The folders you may reach on this host, and what is in them.", icon = "folder-tree", body = [
+          {collection = {
+            call = {method = host.status},
+            path = [roots],
+            key = [path],
+            item = {title = [path], subtitle = [label]},
+            columns = [[path], [label], [writable]],
+            layout = table,
+            open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+            empty = "No folder is open to files.",
+          }},
+          {form = {
+            call = {method = files.list},
+            fields = [{path = [path], label = "Folder", help = "An absolute path inside the folders above."}],
+            label = "Go to a folder",
+            icon = "folder-open",
+            then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+          }},
+          {section = {title = "Accounts", summary = "The accounts the file calls may act as, with their folders.", collapsed = true, body = [
+            {collection = {
+              call = {method = accounts},
+              key = [name],
+              item = {title = [name], subtitle = [home]},
+              columns = [[name], [user], [uid], [home]],
+              layout = table,
+            }},
+          ]}},
+        ]},
+        {title = "Journal", summary = "What the host logged, newest at the bottom, as it is written.", icon = "scroll-text", body = [
+          {collection = {
+            call = {method = follow, set = [{to = [limit], from = {value = {int = 200}}}]},
+            key = [cursor],
+            item = {title = [message], subtitle = [unit], time = [at]},
+            layout = log,
+            empty = "The journal holds nothing yet.",
+          }},
+          {form = {
+            call = {method = logs.read},
+            label = "Find in the journal",
+            icon = "search",
+            result = {path = [entries], fields = [[at], [unit], [priority], [message]]},
+          }},
+        ]},
+        {title = "Units", summary = "The host's systemd units and their state.", icon = "cog", body = [
+          {collection = {
+            call = {method = units.list},
+            key = [name],
+            item = {title = [name], subtitle = [description], status = [active]},
+            columns = [[name], [description], [active], [sub], [enabled]],
+            layout = table,
+            actions = [
+              {action = {call = {method = units.get, set = [{to = [], from = {item = [name]}}]}, label = "Details", icon = "info"}},
+              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "start"}}}]}, label = "Start", icon = "play"}},
+              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "restart"}}}]}, label = "Restart", icon = "rotate-cw"}},
+              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "reload"}}}]}, label = "Reload", icon = "refresh-cw"}},
+              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "stop"}}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this unit?"}},
+              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "enable"}}}]}, label = "Enable", icon = "toggle-right"}},
+              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "disable"}}}]}, label = "Disable", icon = "toggle-left", intent = destructive, confirm = "Disable this unit? It no longer starts at boot."}},
+            ],
+            empty = "This host has no systemd.",
+          }},
+        ]},
+        {title = "Processes", summary = "What runs on the host, from /proc.", icon = "activity", body = [
+          {collection = {
+            call = {method = processes.list},
+            key = [pid],
+            item = {title = [name], subtitle = [user], status = [state], time = [started_at]},
+            columns = [[pid], [name], [user], [state], [cpu], [memory], [started_at]],
+            layout = table,
+            actions = [
+              {form = {call = {method = processes.signal, set = [{to = [pid], from = {item = [pid]}}]}, label = "Send a signal", icon = "zap", intent = destructive, confirm = "Send this signal to the process?"}},
+            ],
+          }},
+        ]},
+        {title = "Network", summary = "The ports the host's features forward, and the sockets that listen on it.", icon = "network", body = [
+          {text = "A forwarded port opens from VS Code's module or `rookery forward`, which carry its bytes: a view cannot draw a connection."},
+          {collection = {
+            call = {method = ports},
+            item = {title = [label], subtitle = [protocol]},
+            columns = [[label], [port], [name], [protocol], [feature]],
+            layout = table,
+            empty = "This host forwards no port.",
+          }},
+          {section = {title = "Listening sockets", collapsed = true, body = [
+            {collection = {
+              call = {method = listeners},
+              item = {title = [address], subtitle = [process]},
+              columns = [[address], [port], [protocol], [process]],
+              layout = table,
+              empty = "Nothing listens.",
+            }},
+          ]}},
+        ]},
+        {title = "Docker", summary = "The host's Docker engine: Compose projects and volumes. The tab is there where docker/engine is applied.", icon = "container", body = [
+          {notice = {tone = info, title = "The Docker engine", text = "Where the engine is not running, the lists below say so and nothing else here is affected. Services of rookery.services run on it."}},
+          {collection = {
+            call = {method = projects},
+            key = [project],
+            item = {title = [project], subtitle = [name], time = [deployed_at]},
+            columns = [[project], [deployed], [name], [revision], [deployed_at], [containers]],
+            layout = table,
+            actions = [
+              {action = {call = {method = docker.status, set = [{to = [], from = {item = [project]}}]}, label = "Containers", icon = "boxes"}},
+              {form = {call = {method = docker.logs, set = [{to = [project], from = {item = [project]}}]}, label = "Logs", icon = "scroll-text"}},
+              {action = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "start"}}}, {to = [remove_volumes], from = {value = {bool = false}}}]}, label = "Start", icon = "play"}},
+              {action = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "restart"}}}, {to = [remove_volumes], from = {value = {bool = false}}}]}, label = "Restart", icon = "rotate-cw"}},
+              {action = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "stop"}}}, {to = [remove_volumes], from = {value = {bool = false}}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this project's containers?"}},
+              {form = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "down"}}}]}, label = "Take down", icon = "trash-2", intent = destructive, confirm = "Take this project down? Its containers go; with the entry on, its volumes go too."}},
+            ],
+            empty = "No Compose project runs here.",
+          }},
+          {form = {call = {method = deploy}, label = "Deploy a Compose project", icon = "rocket"}},
+          {section = {title = "Volumes", body = [
+            {collection = {
+              call = {method = docker.volumes, set = [{to = [all], from = {value = {bool = true}}}, {to = [sizes], from = {value = {bool = false}}}]},
+              key = [name],
+              item = {title = [name], subtitle = [driver], time = [created_at]},
+              columns = [[name], [driver], [size_bytes], [containers], [projects], [created_at]],
+              layout = table,
+              actions = [
+                {action = {call = {method = volume, set = [{to = [], from = {item = [name]}}]}, label = "Measure", icon = "ruler"}},
+                {action = {call = {method = remove_volume, set = [{to = [], from = {item = [name]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this volume and its data? Refused while a container mounts it."}},
+              ],
+              empty = "This host has no volume.",
+            }},
+            {form = {call = {method = create_volume}, label = "Make a volume", icon = "plus"}},
+          ]}},
+        ]},
+        {title = "Applies", summary = "What the last apply left on the host. Applying starts from the host's page in Hosts.", icon = "history", body = [
+          {record = {
+            call = {method = host.status},
+            item = {title = [hostname], subtitle = [type]},
+            groups = [{title = "Last apply", fields = [[applied], [build]]}, {title = "Features applied", fields = [[features]]}],
+            actions = [
+              {link = {view = "host", label = "Apply from the host's page", icon = "play", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}}},
+            ],
+          }},
+          {text = "The jobs of each apply, with their log, are in rookery.jobs: filter them by the host's subject. The profile's own revisions are in its profile."},
+        ]},
+        {title = "Activity", summary = "Heavy commands waiting their turn, links that programs asked to open, and windows on the desktop.", icon = "radar", body = [
+          {section = {title = "Queue", body = [
+            {collection = {
+              call = {method = queue.list},
+              path = [tiers],
+              key = [name],
+              item = {title = [name]},
+              columns = [[name], [limit], [running], [waiting]],
+              layout = table,
+              empty = "The queue has no tier.",
+            }},
+          ]}},
+          {section = {title = "Links waiting for you", body = [
+            {collection = {
+              call = {method = urls.watch},
+              key = [id],
+              item = {title = [url], subtitle = [program], time = [at], person = [account]},
+              columns = [[url], [program], [account], [at]],
+              layout = table,
+              actions = [
+                {action = {call = {method = dismiss, set = [{to = [], from = {item = [id]}}]}, label = "Dismiss", icon = "x"}},
+              ],
+              empty = "No program waits for you to open a link.",
+            }},
+          ]}},
+          {section = {title = "Windows", summary = "The last windows that opened on the desktop and what its policy did with them.", collapsed = true, body = [
+            {collection = {
+              call = {method = watch_windows},
+              item = {title = [title], subtitle = [program], status = [action], time = [at]},
+              columns = [[title], [class], [program], [action], [rule], [at]],
+              layout = table,
+              empty = "No window opened.",
+            }},
+          ]}},
+        ]},
+      ]}},
+    ],
+  })
+
+  view("session", {
+    title = "Session",
+    summary = "One terminal or process: its screen and output, and what to do with it.",
+    input = SessionId,
+    actions = [
+      {form = {call = {method = sessions.write, set = [{to = [session], from = {input = []}}]}, label = "Type into it", icon = "keyboard"}},
+      {form = {call = {method = terminals.send, set = [{to = [session], from = {input = []}}]}, label = "Paste text and press Enter", icon = "send"}},
+      {form = {call = {method = terminals.keys, set = [{to = [session], from = {input = []}}]}, label = "Press keys", icon = "command"}},
+      {form = {call = {method = terminals.wait, set = [{to = [session], from = {input = []}}]}, label = "Wait for it", icon = "hourglass"}},
+      {form = {call = {method = terminals.interrupt, set = [{to = [session], from = {input = []}}]}, label = "Press the stop key", icon = "octagon-x"}},
+      {form = {call = {method = terminals.put, set = [{to = [session], from = {input = []}}]}, label = "Put a file beside it", icon = "upload"}},
+      {form = {call = {method = resize, set = [{to = [session], from = {input = []}}]}, label = "Resize", icon = "move-diagonal"}},
+      {form = {call = {method = terminals.label, set = [{to = [session], from = {input = []}}]}, label = "Set labels", icon = "tags"}},
+      {form = {call = {method = terminals.keep, set = [{to = [session], from = {input = []}}]}, label = "Keep a shell when its program is lost", icon = "shield"}},
+      {action = {call = {method = adopt, set = [{to = [], from = {input = []}}]}, label = "Join it", icon = "user-plus"}},
+      {form = {call = {method = sessions.signal, set = [{to = [session], from = {input = []}}]}, label = "Send a signal", icon = "zap", intent = destructive, confirm = "Send this signal to the session's process group?"}},
+      {action = {call = {method = terminals.kill, set = [{to = [], from = {input = []}}]}, label = "End its program", icon = "square", intent = destructive, confirm = "End this terminal's program? The terminal stays, finished, with its screen."}},
+      {action = {call = {method = close, set = [{to = [], from = {input = []}}]}, label = "Close", icon = "x", intent = destructive, confirm = "Close this session and forget its output?", then = {view = ""}}},
+    ],
+    body = [
+      {record = {
+        call = {method = sessions.get, set = [{to = [], from = {input = []}}]},
+        item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
+        groups = [
+          {title = "Session", fields = [[id], [kind], [command], [cwd], [account], [owner], [participants], [started_at], [ended_at], [exit_code], [size], [output_bytes]]},
+          {title = "Terminal", fields = [[template], [keep], [lasting], [labels], [agent]]},
+        ],
+      }},
+      {section = {title = "Screen", summary = "A terminal's screen as text, read when you open this view.", body = [
+        {collection = {
+          call = {method = screen, set = [{to = [session], from = {input = []}}, {to = [ansi], from = {value = {bool = false}}}]},
+          path = [lines],
+          item = {title = []},
+          layout = log,
+          empty = "This session has no screen: it is a process, or it has not drawn anything.",
+        }},
+      ]}},
+      {section = {title = "Output", summary = "What the session wrote, from its start.", collapsed = true, body = [
+        {content = {call = {method = output, set = [{to = [session], from = {input = []}}]}, path = [text], media_type = "text/plain"}},
+      ]}},
+    ],
+  })
+
+  view("path", {
+    title = "Folder or file",
+    summary = "A path on the host: what it is, and what a folder holds.",
+    input = ListRequest,
+    actions = [
+      {action = {call = {method = files.read, set = [{to = [path], from = {input = [path]}}]}, label = "Download", icon = "download"}},
+      {form = {
+        call = {method = rename},
+        initial = [{to = [from], from = {input = [path]}}],
+        label = "Rename or move",
+        icon = "pencil",
+        then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+      }},
+      {form = {
+        call = {method = files.write},
+        initial = [{to = [path], from = {input = [path]}}],
+        label = "Upload a file",
+        icon = "upload",
+      }},
+      {action = {
+        call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = {value = {bool = false}}}]},
+        label = "Remove",
+        icon = "trash-2",
+        intent = destructive,
+        confirm = "Remove this file, or this empty folder?",
+        then = {view = ""},
+      }},
+      {action = {
+        call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = {value = {bool = true}}}]},
+        label = "Remove with everything in it",
+        icon = "trash",
+        intent = destructive,
+        confirm = "Remove this folder and everything in it?",
+        then = {view = ""},
+      }},
+    ],
+    body = [
+      {record = {
+        call = {method = stat, set = [{to = [], from = {input = [path]}}]},
+        item = {title = [path], subtitle = [kind], time = [modified_at]},
+        groups = [{title = "Path", fields = [[kind], [size], [mode], [modified_at], [target]]}],
+      }},
+      {section = {title = "What it holds", summary = "For a folder.", body = [
+        {collection = {
+          call = {method = files.list, set = [{to = [], from = {input = []}}]},
+          path = [entries],
+          key = [path],
+          item = {title = [path], subtitle = [kind], time = [modified_at]},
+          columns = [[path], [kind], [size], [modified_at], [mode]],
+          layout = table,
+          open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+          empty = "Nothing in it: it is empty, or it is a file.",
+        }},
+      ]}},
+    ],
+  })
+
+  view("desktop", {
+    title = "Desktop",
+    summary = "The host's shared desktop, drawn in a frame.",
+    icon = "monitor",
+    body = [{embed = {web = "desktop", height = 640, fallback = [
+      {text = "The desktop is drawn by the host's own viewer, which this client does not run. Its ports are listed here: `rookery desktop` opens it in a remote desktop client, and `rookery forward` reaches a port."},
+      {collection = {call = {method = ports}, item = {title = [label], subtitle = [protocol]}, columns = [[port], [name], [protocol], [feature]], layout = table, empty = "This host forwards no port: add workstation/desktop to its profile."}},
+    ]}}],
+  })
+
+  view("terminal", {
+    title = "Terminal",
+    summary = "A terminal on the host, as the agent account.",
+    icon = "terminal",
+    body = [{embed = {web = "terminal", height = 480, fallback = [
+      {text = "The terminal is drawn by the host's own viewer, which this client does not run. The terminals that run here are listed; `rookery session attach` joins one."},
+      {collection = {call = {method = sessions.list}, item = {title = [title], subtitle = [state]}, columns = [[title], [kind], [state], [started_at]], layout = table, empty = "No terminal runs on this host."}},
+    ]}}],
+  })
+}

@@ -185,6 +185,10 @@ func valueOut(f *data.FieldDef, v any) (api.Value, error) {
 		case int64:
 			return time.UnixMicro(t).UTC(), nil
 		}
+	case "boolean":
+		if n, ok := v.(int64); ok {
+			return n != 0, nil
+		}
 	}
 	return v, nil
 }

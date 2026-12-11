@@ -12,8 +12,13 @@ shell.
 <must>keep no secret in a problem: replace the value of an attribute that holds a secret, such as a token, a password or a key, before the problem is kept</must>
 </rule>
 
+<rule id="server_health" refs="system.server">
+<must>answer `health` of `rookery.server` to an admin with what the server can read of itself that an admin acts on, as findings with a level of error or warning, a subject and a message, errors first: hosts that are offline or have quarantined facets, a failed or rolled-back upgrade, a release check that failed, a plugin that failed, a relay that is down, the last failed jobs and the server's logged errors; and answer permission denied to anyone else</must>
+<then>a client that is not the command line lists what is wrong with an installation from one call</then>
+</rule>
+
 <rule id="health_command" refs="system.command_line">
-<must>answer `rookery health` with the findings an admin acts on, errors before warnings: hosts that are not linked, whose daemon or terminal holder is not running or that have quarantined facets, a failed upgrade or release check, the last failed jobs and the server's logged errors, and print what it read as JSON with `--json`</must>
+<must>answer `rookery health` with the findings of `health` of `rookery.server`, adding those that need a call to each host: a daemon that is behind the server's release, a terminal holder that is not running, and a host's own problem; errors before warnings; and print what it read as JSON with `--json`</must>
 <then>one command says what is wrong with a whole installation</then>
 </rule>
 

@@ -41,6 +41,7 @@ func buildUsers(d Deps) (*node.Facet, error) {
 		"Users.search":      f.search,
 		"Users.setDisabled": f.setDisabled,
 		"Users.ensure":      f.ensure,
+		"Users.byPrincipal": f.byPrincipal,
 		"Users.updateMe":    f.updateMe,
 	})
 }
@@ -70,7 +71,8 @@ func (f *usersFacet) usersOutFor(c caller, us []api.User) []any {
 	return out
 }
 
-// me is the calling person. Their personal space is their own id.
+// me is the calling person, with their personal space, which it makes where
+// they have none yet, so that the id it gives is of a space that exists.
 func (f *usersFacet) me(ctx context.Context, _ *session.ServerCall, c caller) (any, error) {
 	person, err := c.person()
 	if err != nil {
@@ -80,7 +82,15 @@ func (f *usersFacet) me(ctx context.Context, _ *session.ServerCall, c caller) (a
 	if err != nil {
 		return nil, err
 	}
-	return f.mustStruct("Me", map[string]any{"user": f.userOut(u), "admin": c.admin, "personalSpace": value.UUID(u.ID)}), nil
+	space := u.ID // a platform without spaces has none to name
+	if f.d.Data != nil {
+		sp, err := f.d.Data.EnsurePersonal(ctx, person)
+		if err != nil {
+			return nil, err
+		}
+		space = sp.ID
+	}
+	return f.mustStruct("Me", map[string]any{"user": f.userOut(u), "admin": c.admin, "personalSpace": value.UUID(space)}), nil
 }
 
 func (f *usersFacet) list(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
@@ -123,6 +133,29 @@ func (f *usersFacet) get(ctx context.Context, call *session.ServerCall, c caller
 	u, err := f.d.Platform.Users().Get(ctx, id)
 	if err != nil {
 		return nil, f.notFound("person", id, err)
+	}
+	return f.userOutFor(c, u), nil
+}
+
+// byPrincipal is one person by the principal grants and groups name them by,
+// which is what a reference to a person carries, or a guest by theirs.
+func (f *usersFacet) byPrincipal(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	p, err := principalIn(call)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, ok := api.GuestOf(p); ok {
+		return f.guestOut(p), nil
+	}
+	u, err := f.d.Platform.Users().GetByPrincipal(ctx, p)
+	if errors.Is(err, api.ErrInvalid) {
+		return nil, invalid("%s is not a person's principal", p)
+	}
+	if errors.Is(err, api.ErrNotFound) {
+		return nil, f.t.NotFound("person", p)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return f.userOutFor(c, u), nil
 }

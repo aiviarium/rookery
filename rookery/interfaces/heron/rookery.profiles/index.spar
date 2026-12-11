@@ -1,4 +1,4 @@
-// rookery.profiles 1.4.0, generated from its document by heron's
+// rookery.profiles 1.5.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -15,14 +15,18 @@ profiles: service {
   /// Stores a new revision that restores an earlier one. Needs manage on it. Apply it with rookery.hosts.
   restore(request: ProfileAt): call(Profile)
   /// What is wrong with a profile; an empty list means it is valid.
+  @effect(read)
   check(request: CheckProfile): call(List(Problem))
   /// The revisions of a host's profile, newest first.
+  @effect(read)
   history(request: HistoryRequest): call(List(ProfileRevision))
   /// The host types, the role's settings and the installed plugins' features.
+  @effect(read)
   catalogue(): call(Catalogue)
   /// Sets a feature's declared secret, sealed apart from the profile. Needs manage on the host.
   set_secret(request: SetSecret): call
   /// Forgets a feature's declared secret. Needs manage on the host.
+  @effect(delete)
   clear_secret(request: SecretRef): call
 }
 
@@ -123,6 +127,7 @@ TypeInfo: type {
 /// A plugin feature a profile can list.
 FeatureInfo: type {
   /// Its id, as plugin/feature.
+  @role(id)
   feature: String
   /// Its plugin.
   plugin: PluginId
@@ -171,6 +176,7 @@ SetSecret: type {
   /// The secret.
   ref: SecretRef
   /// Its new value.
+  @format(password)
   value: String
 }
 
@@ -184,7 +190,7 @@ Catalogue: type {
   features: List(FeatureInfo)
 }
 
-rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.4.0", case = camel, doc_key = "doc") {
+rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.5.0", case = camel, doc_key = "doc") {
   service(profiles, id = 0, name = "Profiles") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -250,4 +256,158 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.4.0", ca
 /// Hosts' profiles and what they can hold.
 @display("Profiles")
 @icon("list-checks")
-rookery_profiles: sparrow.facet("rookery.profiles", version = "1.4.0", case = camel, implements = rookery_profiles_v1) {}
+rookery_profiles: sparrow.facet("rookery.profiles", version = "1.5.0", case = camel, implements = rookery_profiles_v1) {
+  view("", {
+    title = "Profiles",
+    summary = "What each host is and which features run on it. Open a host's profile, or look up what a profile can hold.",
+    rest = "More",
+    actions = [
+      {form = {
+        call = {method = get},
+        label = "Open a host's profile",
+        icon = "list-checks",
+        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
+      }},
+    ],
+    body = [
+      {collection = {
+        call = {method = catalogue},
+        path = [features],
+        key = [feature],
+        item = {title = [label], subtitle = [plugin], summary = [description]},
+        columns = [[feature], [label], [plugin], [types], [requires], [recommended]],
+        layout = table,
+        empty = "No plugin offers a feature: install a plugin that does, in rookery.plugins.",
+      }},
+      {section = {title = "Host types", summary = "What Rookery does with a host, as a profile says.", collapsed = true, body = [
+        {collection = {
+          call = {method = catalogue},
+          path = [types],
+          key = [type],
+          item = {title = [label], summary = [description]},
+          columns = [[type], [label], [description]],
+          layout = table,
+        }},
+      ]}},
+    ],
+  })
+
+  view("profile", {
+    title = "Profile",
+    summary = "A host's profile: its type, settings and features, how it changed, and how to change it.",
+    input = HostId,
+    actions = [
+      {form = {
+        call = {method = put, set = [{to = [host], from = {input = []}}]},
+        load = {method = get, set = [{to = [], from = {input = []}}]},
+        initial = [
+          {to = [base], from = {item = [revision]}},
+          {to = [profile, type], from = {item = [type]}},
+          {to = [profile, features], from = {item = [features]}},
+          {to = [profile, settings], from = {item = [settings]}},
+        ],
+        label = "Edit the profile",
+        icon = "pencil",
+        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
+      }},
+      {form = {
+        call = {method = check, set = [{to = [host], from = {input = []}}]},
+        load = {method = get, set = [{to = [], from = {input = []}}]},
+        initial = [
+          {to = [profile, type], from = {item = [type]}},
+          {to = [profile, features], from = {item = [features]}},
+          {to = [profile, settings], from = {item = [settings]}},
+        ],
+        label = "Check the profile",
+        icon = "shield-check",
+      }},
+      {link = {view = "", label = "Change a feature's settings, typed", icon = "sliders-horizontal", facet = "rookery.featureconfig"}},
+      {link = {view = "host", label = "Apply it on the host", icon = "play", facet = "rookery.hosts", input = {set = [{to = [], from = {input = []}}]}}},
+    ],
+    body = [
+      {record = {
+        call = {method = get, set = [{to = [], from = {input = []}}]},
+        item = {title = [type], time = [updated_at], person = [updated_by]},
+        groups = [
+          {title = "Profile", fields = [[host], [revision], [type], [updated_at], [updated_by]]},
+          {title = "Settings", fields = [[settings]]},
+        ],
+      }},
+      {section = {title = "Features", summary = "In the order they apply.", body = [
+        {collection = {
+          call = {method = get, set = [{to = [], from = {input = []}}]},
+          path = [features],
+          key = [feature],
+          item = {title = [feature], subtitle = [secrets]},
+          columns = [[feature], [secrets], [config]],
+          layout = table,
+          actions = [
+            {form = {
+              call = {method = set_secret, set = [{to = [ref, host], from = {input = []}}, {to = [ref, feature], from = {item = [feature]}}]},
+              fields = [{path = [ref, name], label = "Secret name", help = "The secret's name, as the feature declares it."}, {path = [value], label = "Value"}],
+              label = "Set a secret",
+              icon = "key-round",
+            }},
+            {form = {
+              call = {method = clear_secret, set = [{to = [host], from = {input = []}}, {to = [feature], from = {item = [feature]}}]},
+              fields = [{path = [name], label = "Secret name", help = "The secret to forget."}],
+              label = "Forget a secret",
+              icon = "eraser",
+              intent = destructive,
+              confirm = "Forget this secret? The host keeps working until its next apply.",
+            }},
+          ],
+          empty = "This profile has no feature.",
+        }},
+      ]}},
+      {section = {title = "History", summary = "The revisions of this profile, newest first.", body = [
+        {collection = {
+          call = {method = history, set = [{to = [host], from = {input = []}}]},
+          key = [revision],
+          item = {title = [revision], time = [at], person = [by]},
+          columns = [[revision], [at], [by]],
+          layout = table,
+          open = {view = "revision", input = {type = ProfileAt, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}},
+          actions = [
+            {action = {
+              call = {method = restore, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]},
+              label = "Restore",
+              icon = "history",
+              intent = destructive,
+              confirm = "Make this revision the profile again, as a new revision?",
+              then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
+            }},
+          ],
+          empty = "This profile has no earlier revision.",
+        }},
+      ]}},
+    ],
+  })
+
+  view("revision", {
+    title = "Profile revision",
+    summary = "A profile as it was at one revision.",
+    input = ProfileAt,
+    actions = [
+      {action = {
+        call = {method = restore, set = [{to = [], from = {input = []}}]},
+        label = "Restore",
+        icon = "history",
+        intent = destructive,
+        confirm = "Make this revision the profile again, as a new revision?",
+        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
+      }},
+    ],
+    body = [
+      {record = {
+        call = {method = get_revision, set = [{to = [], from = {input = []}}]},
+        item = {title = [type], time = [updated_at], person = [updated_by]},
+        groups = [
+          {title = "Profile", fields = [[host], [revision], [type], [updated_at], [updated_by]]},
+          {title = "Features", fields = [[features]]},
+          {title = "Settings", fields = [[settings]]},
+        ],
+      }},
+    ],
+  })
+}

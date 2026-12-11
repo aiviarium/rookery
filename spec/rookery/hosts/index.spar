@@ -5,6 +5,7 @@ include(
   "./queue.spar.md",
   "./open_urls.spar.md",
   "./remote_desktop.spar.md",
+  "./host_clients.spar.md",
   "./toolchains.spar.md",
   "./desktop_tools.spar.md",
   "./memory.spar.md",

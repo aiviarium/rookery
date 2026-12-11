@@ -19,6 +19,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/hostassets"
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
@@ -45,7 +46,7 @@ type hostsFacet struct {
 // Build makes the facet.
 func Build(d facet.Deps) (*node.Facet, error) {
 	h := &hostsFacet{d: d, t: sval.New(conform.Facet(interfaces.Hosts, Name))}
-	return conform.Bind(interfaces.Hosts, Name, map[string]session.Handler{
+	f, err := conform.Bind(interfaces.Hosts, Name, map[string]session.Handler{
 		"Hosts.list":      session.HandlerFunc(h.list),
 		"Hosts.get":       session.HandlerFunc(h.get),
 		"Hosts.getByName": session.HandlerFunc(h.getByName),
@@ -62,6 +63,12 @@ func Build(d facet.Deps) (*node.Facet, error) {
 
 		"Actions.updateRookeryd": session.HandlerFunc(h.updateRookeryd),
 	})
+	if err != nil {
+		return nil, err
+	}
+	// It brings the module for VS Code (rookery.hosts.host_clients.vscode_module).
+	hostassets.AnnotateHosts(&f.Def)
+	return f, nil
 }
 
 func (h *hostsFacet) list(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -249,6 +256,14 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
+	binaryURL, sum, agent := sval.String(r, "binaryUrl"), sval.String(r, "sha256"), sval.String(r, "agent")
+	if binaryURL != "" || sum != "" || agent != "" {
+		// Checked before a host is added: a first-boot document that fetches
+		// rookery from another address.
+		if _, err := seed.UserData(seed.Options{BinaryURL: binaryURL, SHA256: sum, Invite: "x", Name: sval.String(r, "name"), Agent: agent}); err != nil {
+			return nil, h.t.Invalid([]string{"binaryUrl"}, err.Error())
+		}
+	}
 	life := InviteLife
 	if ms := sval.Uint(r, "expiresInMs"); ms > 0 {
 		life = time.Duration(ms) * time.Millisecond
@@ -288,7 +303,11 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 		// (rookery.topology.single_machine_hosts).
 		return h.t.Struct("HostInvited", out)
 	}
-	if ud, err := seed.HostUserData(x.Name, token); err == nil {
+	if binaryURL != "" {
+		if ud, err := seed.UserData(seed.Options{BinaryURL: binaryURL, SHA256: sum, Invite: token, Name: x.Name, Agent: agent}); err == nil {
+			out["cloudInit"] = ud
+		}
+	} else if ud, err := seed.HostUserData(x.Name, token); err == nil {
 		out["cloudInit"] = ud
 	}
 	if line, err := seed.JoinScript(token); err == nil {

@@ -1,4 +1,4 @@
-// rookery.notify 1.0.0, generated from its document by heron's
+// rookery.notify 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -17,6 +17,7 @@ notify: service {
   /// Mutes a kind for the caller, or hears it again.
   set_preference(request: Preference): call
   /// The caller's preferences.
+  @effect(read)
   preferences(): call(List(Preference))
   /// The caller's new notifications as they come, until the caller ends the call.
   watch(): call(Stream(Notification))
@@ -33,6 +34,7 @@ NotifyAction: type {
 /// A notification to send.
 Send: type {
   /// The person.
+  @ref(facet = "rookery.users", view = "user", prefix = "user:")
   to: Principal
   /// Its kind, which people can mute, such as notes.mention.
   kind: String
@@ -95,6 +97,7 @@ NotificationPage: type {
   /// The notifications.
   notifications: List(Notification)
   /// How many are unread in all.
+  @unit("{notification}")
   unread: u64
   /// Where the next page starts. Absent on the last page.
   next?: Cursor
@@ -124,7 +127,7 @@ Preference: type {
   native: Bool
 }
 
-rookery_notify_v1: sparrow.interface("rookery.notify", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_notify_v1: sparrow.interface("rookery.notify", version = "1.1.0", case = camel, doc_key = "doc") {
   service(notify, id = 0, name = "Notify") {
     send = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "not_found"])
@@ -172,4 +175,71 @@ rookery_notify_v1: sparrow.interface("rookery.notify", version = "1.0.0", case =
 /// Notifications, and the answers they offer.
 @display("Notifications")
 @icon("bell")
-rookery_notify: sparrow.facet("rookery.notify", version = "1.0.0", case = camel, implements = rookery_notify_v1) {}
+rookery_notify: sparrow.facet("rookery.notify", version = "1.1.0", case = camel, implements = rookery_notify_v1) {
+  // The caller's own inbox. A notification has no call of its own to open it with, so each is acted
+  // on in its row, and answers are given by the answer's id the row lists.
+  view("", {
+    title = "Notifications",
+    summary = "What was sent to you, and what you take.",
+    actions = [
+      {action = {call = {method = mark_read}, label = "Mark everything read", icon = "check-check"}},
+    ],
+    body = [
+      {tabs = {tabs = [
+        {title = "Unread", body = [
+          {collection = {
+            call = {method = list, set = [{to = [unread_only], from = {value = {bool = true}}}]},
+            path = [notifications],
+            key = [id],
+            item = {title = [title], subtitle = [body], time = [created_at]},
+            columns = [[created_at], [kind], [title], [body], [from], [actions]],
+            layout = table,
+            actions = [
+              {action = {call = {method = mark_read, set = [{to = [ids], from = {item = [id]}}]}, label = "Mark read", icon = "check"}},
+              {form = {call = {method = answer, set = [{to = [id], from = {item = [id]}}]}, label = "Answer", icon = "reply", fields = [{path = [action], help = "The id of one of the answers it offers."}]}},
+            ],
+            empty = "Nothing unread.",
+          }},
+        ]},
+        {title = "All", body = [
+          {collection = {
+            call = {method = list, set = [{to = [unread_only], from = {value = {bool = false}}}]},
+            path = [notifications],
+            key = [id],
+            item = {title = [title], subtitle = [body], time = [created_at]},
+            columns = [[created_at], [kind], [title], [body], [from], [read_at], [answer]],
+            layout = table,
+            actions = [
+              {form = {call = {method = answer, set = [{to = [id], from = {item = [id]}}]}, label = "Answer", icon = "reply", fields = [{path = [action], help = "The id of one of the answers it offers."}]}},
+            ],
+            empty = "Nothing has been sent to you.",
+          }},
+        ]},
+      ]}},
+      {section = {title = "What you hear", summary = "A kind you mute is not put in your inbox.", body = [
+        {collection = {
+          call = {method = preferences},
+          key = [kind],
+          item = {title = [kind]},
+          columns = [[kind], [muted], [native]],
+          layout = table,
+          actions = [
+            {form = {call = {method = set_preference, set = [{to = [kind], from = {item = [kind]}}]}, label = "Change", icon = "pencil", fields = [{path = [muted]}, {path = [native]}], initial = [{to = [muted], from = {item = [muted]}}, {to = [native], from = {item = [native]}}]}},
+          ],
+          add = {call = {method = set_preference}, label = "Mute or hear a kind", icon = "bell-off"},
+          empty = "You have set nothing: you hear every kind.",
+        }},
+      ]}},
+      {section = {title = "As they come", collapsed = true, body = [
+        {collection = {
+          call = {method = watch},
+          key = [id],
+          item = {title = [title], subtitle = [body], time = [created_at]},
+          layout = list,
+          empty = "Waiting for the next one.",
+        }},
+      ]}},
+    ],
+    rest = "More",
+  })
+}

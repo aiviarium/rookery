@@ -92,6 +92,8 @@ rookery: package(version = "0.2.0-draft", sealed = true) {
   no_shell: nongoal {{
     A user interface of its own: a web console, a web build, client code of plugins or a
     screen for a feature. Rookery serves facets and their views, which stock renderers draw.
+    The code its host facets bring, a desktop and a terminal for a frame and a module for VS
+    Code, is how those clients reach a host: it is no console beside them.
   }}
 
   no_http_api: nongoal {{

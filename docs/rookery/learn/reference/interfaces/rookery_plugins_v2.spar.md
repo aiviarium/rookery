@@ -6,7 +6,7 @@ Plugin sources pinned by commit, which follow a ref or published releases, take 
 
 - Version: 2.10.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `0103c23f1ad5f9f913abfa86463b6b04771bc5696687e2b9ae462eb17ffc02837a`
+- Hash: `018bbbb6a4216665b6b77654b8e64f51cb196a99fb521af5df77ab4c4f01d5abd6`
 - Vectors: `rookery/interfaces/vectors/rookery.plugins@2.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -463,7 +463,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 8 | `units` | list&lt;string> | The systemd units it runs. |
 | 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
 | 10 | `offers` | list&lt;[Offer](#rookery_plugins_v2_offer)> | The provisioner types a nest offers once the feature is applied. |
-| 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden. |
+| 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry sparrow.title, sparrow.doc and sparrow.constraints, and rookery.ui.* annotations for what those have no word for; methods sparrow.title, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden. |
 | 12 | `ports` | list&lt;[PortDefinition](#rookery_plugins_v2_portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 | 13 | `recommended` | list&lt;[HostType](#rookery_plugins_v2_hosttype)>, optional | The host types it is on by default for, in a new profile: some of hostTypes. |
 | 14 | `terminalProfiles` | list&lt;string> | Removed. |

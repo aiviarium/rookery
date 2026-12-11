@@ -4,9 +4,9 @@
 
 Hosts' profiles, with revisions: what an apply makes of a host. And the catalogue of host types, role settings and plugin features a profile can hold.
 
-- Version: 1.4.0
+- Version: 1.5.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `01357f5d4e41f46bea00b6e4cf9cbce700f32df7f8e00f8172c1c52cb5b42da3a3`
+- Hash: `0189e004ce742c1560c705333458221b321264a453bc7f302e73fd46fc30e88ea1`
 - Vectors: `rookery/interfaces/vectors/rookery.profiles@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

@@ -893,6 +893,18 @@ rookery user reactivate ACCOUNT
 | --- | --- |
 | `--local` | use the local socket on the server (root or the rookery account), not the hub |
 
+### `rookery user role` {#cli_rookery_user_role}
+
+Set what an account may do: admin to administer, member for the rest.
+
+```text
+rookery user role ACCOUNT admin|ops|member
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+
 ### `rookery user remove` {#cli_rookery_user_remove}
 
 Remove an account from the issuer.

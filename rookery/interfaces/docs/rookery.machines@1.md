@@ -4,9 +4,9 @@
 
 The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.
 
-- Version: 1.1.0
+- Version: 1.3.0
 - Implemented by: rookery.machines on node rookery
-- Hash: `01accd6e5ab9dd62254d0b83af8b89298df21e038d74493b28ad60d39c6b164b67`
+- Hash: `012065aa881393f45516d7a432542e650c42a700c61cbae628724293ade1402443`
 - Vectors: [vectors/rookery.machines@1.json](../vectors/rookery.machines@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -27,6 +27,7 @@ What provisioners made.
 | 7 | `logs` | [LogsRequest](#logsrequest) | stream<[LogItem](#logitem)> | use | not_found, failed_precondition | A machine's console or log: its last lines, then what follows. |
 | 8 | `connect` | [ConnectRequest](#connectrequest) | bytes stream | use | not_found, permission_denied, unavailable | A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it. |
 | 9 | `retry` | [MachineId](#machineid) | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Repeats the failed work of a failed machine, as a job: making it again skips the steps that are done, and removing it again destroys what is left. Needs manage on it. |
+| 10 | `ofProvisioner` | [ProvisionerId](#provisionerid) | [MachinePage](#machinepage) | use | not_found | The machines a provisioner made, by name, as list gives them: the key a view or a reference names, for list's provisioner filter. |
 
 ## Types
 
@@ -240,6 +241,12 @@ enum 92. A transport protocol.
 | 71 | `tcp` | TCP. |
 | 72 | `udp` | UDP. |
 
+### ProvisionerId
+
+alias 99. A provisioner's facet name, as rookery.provisioners lists it: host.<id>.prov.<plugin>.<type>.
+
+Encoded as string.
+
 ### Machine
 
 struct 128. A machine a provisioner made.
@@ -369,6 +376,8 @@ struct 139. How a command ended.
 | 0 | `exit` | int | Its exit status. |
 | 1 | `stdout` | bytes | Its standard output, at most 1 MiB. |
 | 2 | `stderr` | bytes | Its standard error, at most 1 MiB. |
+| 3 | `stdoutText` | string, optional | Its standard output as text, UTF-8, where bytes that are not are replaced. Rookery always sends it. |
+| 4 | `stderrText` | string, optional | Its standard error as text, likewise. |
 
 ### FeatureUse
 

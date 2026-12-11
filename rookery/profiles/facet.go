@@ -120,22 +120,32 @@ func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
+	r, err := f.save(ctx, h, sval.Uint(pp, "base"), p, c, []string{"profile"})
+	if err != nil {
+		return nil, err
+	}
+	return f.profileOut(ctx, h, r)
+}
+
+// save checks a profile and stores it as the next revision of a host's.
+// path is where the profile is in the call, for a problem to name.
+func (f *profilesFacet) save(ctx context.Context, h rk.Host, base uint64, p provision.Profile, c rk.Actor, path []string) (Record, error) {
 	cat, _, err := f.d.Catalogue(ctx)
 	if err != nil {
-		return nil, err
+		return Record{}, err
 	}
 	if probs := provision.Check(p, cat); len(probs) > 0 {
-		return nil, f.t.Invalid(append([]string{"profile"}, probs[0].Path...), probs[0].Message)
+		return Record{}, f.t.Invalid(append(path, probs[0].Path...), probs[0].Message)
 	}
-	r, err := f.s.Put(ctx, h, sval.Uint(pp, "base"), p, c.Principal)
+	r, err := f.s.Put(ctx, h, base, p, c.Principal)
 	if errors.Is(err, rk.ErrConflict) {
-		return nil, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), rk.ErrConflict.Error()+": ")}
+		return Record{}, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), rk.ErrConflict.Error()+": ")}
 	}
 	if err != nil {
-		return nil, err
+		return Record{}, err
 	}
 	facet.Base{D: f.d}.Audit(ctx, facet.Caller{Actor: c}, "profile.save", facet.HostResource(h.ID), rk.Values{"name": h.Name, "revision": r.Revision}, nil)
-	return f.profileOut(ctx, h, r)
+	return r, nil
 }
 
 func (f *profilesFacet) restore(ctx context.Context, call *session.ServerCall) (any, error) {

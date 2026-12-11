@@ -1,4 +1,4 @@
-// rookery.accounts 1.2.0, generated from its document by heron's
+// rookery.accounts 1.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -23,6 +23,7 @@ accounts: service {
   /// Ends the pause of an account's password sign-in after failed attempts.
   unlock(request: String): call(Account)
   /// The caller's own credentials: their passkeys and whether they have a password.
+  @effect(read)
   credentials(): call(List(Credential))
   /// Removes one of the caller's own credentials by its id. The last one is refused with failed_precondition.
   remove_credential(request: String): call
@@ -51,6 +52,7 @@ AccountState: enum {
 /// A person's account at the issuer.
 Account: type {
   /// Their id there, the subject of their tokens.
+  @role(id)
   subject: String
   /// Their display name.
   name: String
@@ -154,7 +156,7 @@ FirstAdminLink: type {
   expires_at: Timestamp
 }
 
-rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.2.0", case = camel, doc_key = "doc") {
+rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.3.0", case = camel, doc_key = "doc") {
   service(accounts, id = 0, name = "Accounts") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["unavailable"])
@@ -226,4 +228,67 @@ rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.2.0", ca
 /// The accounts at the embedded issuer, and each signed-in person's own credentials.
 @display("Accounts")
 @icon("key-round")
-rookery_accounts: sparrow.facet("rookery.accounts", version = "1.2.0", case = camel, implements = rookery_accounts_v1) {}
+rookery_accounts: sparrow.facet("rookery.accounts", version = "1.3.0", case = camel, implements = rookery_accounts_v1) {
+  // The issuer has no call for one account, so each account is acted on in its row. The links the
+  // issuer makes are shown where the call that makes them is, for the administrator to pass on.
+  view("", {
+    title = "Accounts",
+    summary = "Who can sign in at this server's own sign-in service, and how each signs in. Administrators invite people and change what they may do; everyone manages their own credentials.",
+    actions = [
+      {form = {
+        call = {method = invite, set = [{to = [mail], from = {value = {bool = false}}}]},
+        label = "Invite someone",
+        icon = "user-plus",
+        fields = [{path = [email]}, {path = [name]}, {path = [role], help = "admin, ops or member. Member by default."}],
+        result = {fields = [[link], [account]]},
+      }},
+      {action = {call = {method = credential_link}, label = "Add a way for me to sign in", icon = "key-round", result = {fields = [[link], [expires_at]]}}},
+    ],
+    body = [
+      {collection = {
+        call = {method = list},
+        path = [accounts],
+        key = [subject],
+        item = {title = [name], subtitle = [login], status = [state]},
+        columns = [[name], [login], [email], [role], [state]],
+        layout = table,
+        actions = [
+          {form = {
+            call = {method = set_role, set = [{to = [subject], from = {item = [subject]}}]},
+            label = "Change role",
+            icon = "shield",
+            fields = [{path = [role], help = "admin, ops or member."}],
+            initial = [{to = [role], from = {item = [role]}}],
+          }},
+          {action = {call = {method = deactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Stop sign-in", icon = "user-x", intent = destructive, confirm = "Stop this account from signing in?"}},
+          {action = {call = {method = reactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Allow sign-in", icon = "user-check"}},
+          {action = {call = {method = unlock, set = [{to = [], from = {item = [subject]}}]}, label = "Unlock", icon = "lock-open"}},
+          {action = {
+            call = {method = reset, set = [{to = [subject], from = {item = [subject]}}, {to = [mail], from = {value = {bool = false}}}]},
+            label = "Reset sign-in",
+            icon = "rotate-ccw",
+            intent = destructive,
+            confirm = "End this account's sessions, and make a link to set new credentials?",
+            result = {fields = [[link]]},
+          }},
+          {action = {call = {method = remove, set = [{to = [], from = {item = [subject]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this account? They can no longer sign in."}},
+        ],
+        empty = "No accounts. If the server trusts another issuer, its people are managed there.",
+      }},
+      {section = {title = "Your sign-in", summary = "The passkeys and password you sign in with. Add one before you remove another: the last one stays.", body = [
+        {collection = {
+          call = {method = credentials},
+          key = [id],
+          item = {title = [name], subtitle = [kind], time = [last_used_at]},
+          columns = [[name], [kind], [created_at], [last_used_at]],
+          layout = table,
+          actions = [
+            {action = {call = {method = remove_credential, set = [{to = [], from = {item = [id]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this way of signing in?"}},
+          ],
+          empty = "No credentials.",
+        }},
+      ]}},
+    ],
+    rest = "More",
+  })
+}

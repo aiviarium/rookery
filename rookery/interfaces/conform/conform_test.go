@@ -9,6 +9,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/value"
@@ -100,5 +101,24 @@ func TestAssertImplementsWantsEveryHandler(t *testing.T) {
 	conform.AssertImplements(f, nf, interfaces.Jobs)
 	if len(f.msgs) != 1 || !strings.Contains(f.msgs[0], "Jobs.list") {
 		t.Fatalf("the check said %q", f.msgs)
+	}
+}
+
+func TestInstancesOfAnInterfaceAreTitledApart(t *testing.T) {
+	text := func(f *schema.Facet, key string) string {
+		s, _ := cbor.NewDecoder(f.Annotations[key]).Text()
+		return s
+	}
+	own := conform.Facet(interfaces.Host, "")
+	inst := conform.Facet(interfaces.Host, "host.0a1b")
+	if text(inst, "sparrow.title") != "Host" || text(inst, "sparrow.icon") != text(own, "sparrow.icon") || text(inst, "sparrow.icon") == "" {
+		t.Fatalf("an instance has the title and icon of its interface's facet: %q, %q", text(inst, "sparrow.title"), text(inst, "sparrow.icon"))
+	}
+	conform.Titled(inst, "studio", "")
+	if text(inst, "sparrow.title") != "studio" || text(inst, "sparrow.icon") != text(own, "sparrow.icon") {
+		t.Fatalf("titled: %q, %q", text(inst, "sparrow.title"), text(inst, "sparrow.icon"))
+	}
+	if text(conform.Facet(interfaces.Host, "host.0a1b"), "sparrow.title") != "Host" {
+		t.Fatal("a title is the instance's own, not shared")
 	}
 }

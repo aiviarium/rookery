@@ -99,17 +99,9 @@ over SSH.
 <must>offer `move` of `rookery.server` as its declaration gives it: at `manage`, it tells every connected host the new hub address, with the current one as its fallback, and names the hosts it could not reach</must>
 </rule>
 
-<rule id="rookery_server_server_methods_restore" refs="system.server">
-<must>offer `restore` of `rookery.server` as its declaration gives it: at `manage`, it restores a backup from the server's backups folder as a job</must>
-</rule>
-
-<rule id="rookery_server_server_methods_restore_here" refs="system.server">
-<must>offer `restore_here` of `rookery.server` as its declaration gives it: at `manage`, it restores one the same way while keeping this machine's own address, for a server moved here from another address</must>
-</rule>
-
 <rule id="rookery_server_server_methods_restore_backup" refs="system.server">
-<must>offer `restore_backup` of `rookery.server` as its declaration gives it: at `manage`, it restores one the same way, keeping this machine's own address when `keep_address` is set, and over an install that holds hosts or users when `force` is set</must>
-<rationale>a restore over the server's own hosts, such as going back to last night's backup, is forced, and needs no shell on the server</rationale>
+<must>offer `restore_backup` of `rookery.server` as its declaration gives it: at `manage`, it restores a backup from the server's backups folder as a job, keeping this machine's own address when `keep_address` is set, for a server moved here from another address, and over an install that holds hosts or users when `force` is set</must>
+<rationale>one call for every restore, with its choices as fields: a restore over the server's own hosts, such as going back to last night's backup, is forced, and needs no shell on the server</rationale>
 </rule>
 
 <rule id="rookery_server_server_methods_set_auto_upgrade" refs="system.server">

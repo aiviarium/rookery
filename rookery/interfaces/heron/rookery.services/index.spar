@@ -1,4 +1,4 @@
-// rookery.services 1.3.0, generated from its document by heron's
+// rookery.services 1.4.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -10,6 +10,8 @@ services: service {
   list(request: ServiceQuery): call(ServicePage)
   /// One service.
   get(request: Uuid): call(Service)
+  /// One service, by its key: what get answers, for a view or a reference that names the key's type.
+  service(request: ServiceId): call(Service)
   /// Makes a service at revision 1, not deployed. Needs manage on rookery.services or on the host.
   create(request: CreateService): call(Service)
   /// Renames a service. Needs manage on it.
@@ -17,12 +19,15 @@ services: service {
   /// Saves a new revision of a service's spec. It is not deployed until deploy. Needs manage on it.
   put(request: PutSpec): call(Revision)
   /// One revision.
+  @effect(read)
   revision(request: RevisionAt): call(Revision)
   /// A service's revisions, newest first.
+  @effect(read)
   revisions(request: RevisionQuery): call(List(Revision))
   /// Takes a service down on its host and forgets it with its revisions, as a job. Needs manage on it.
   remove(request: RemoveService): call(JobRef)
   /// The hosts whose profile holds docker/engine, online or not, that the caller may make services on.
+  @effect(read)
   hosts(): call(List(ServiceHost))
 }
 
@@ -35,10 +40,12 @@ deploys: service {
   /// Starts a service's containers, as a job. Needs manage on it.
   start(request: Uuid): call(JobRef)
   /// Stops a service's containers, as a job. Needs manage on it.
+  @effect(delete)
   stop(request: Uuid): call(JobRef)
   /// Restarts a service's containers, as a job. Needs manage on it.
   restart(request: Uuid): call(JobRef)
   /// How a service is doing, read from its host now.
+  @effect(read)
   status(request: Uuid): call(ServiceStatus)
   /// A service's container logs, then new lines with follow. Each item's fields hold its container's name under container. Needs use on it.
   logs(request: ServiceLogs): call(Stream(LogItem))
@@ -59,8 +66,13 @@ volumes: service {
   /// Removes a volume. Refused while a container or a service's deployed revision mounts it.
   remove(request: VolumeRef): call
   /// Removes Rookery's volumes on a host that nothing mounts and no service's deployed revision names, and answers their names.
+  @effect(delete)
   prune(request: PruneVolumes): call(List(String))
 }
+
+/// A service's id.
+@ref(facet = "rookery.services", view = "service")
+ServiceId = Uuid
 
 /// A secret of rookery.secrets, global, in the namespace rookery.services. Its value is read only when deploying.
 SecretRef: type {
@@ -127,6 +139,7 @@ MountSpec: type {
   /// Mount it read-only.
   read_only: Bool
   /// For tmpfs: its size. No limit by default.
+  @unit("By")
   size_bytes?: u64
 }
 
@@ -135,6 +148,7 @@ FileSpec: type {
   /// Where in the container, an absolute path.
   path: String
   /// Its content.
+  @format(multiline)
   content: String
   /// Its mode; 0644 by default.
   mode?: u64
@@ -157,12 +171,16 @@ HealthSpec: type {
   /// What to run in the container: a program and its arguments, or one item that runs in a shell.
   command: List(String)
   /// How often; 30 s by default.
+  @unit("ms")
   interval_ms?: u64
   /// How long one check may take; 30 s by default.
+  @unit("ms")
   timeout_ms?: u64
   /// How many failures in a row make it unhealthy; 3 by default.
+  @unit("{retry}")
   retries?: u64
   /// How long failures do not count after a start.
+  @unit("ms")
   start_period_ms?: u64
 }
 
@@ -189,8 +207,10 @@ ServiceSpec: type {
   /// Its health check. Absent: the image's.
   health?: HealthSpec
   /// At most this many CPUs.
+  @unit("{cpu}")
   cpus?: Float
   /// At most this much memory.
+  @unit("By")
   memory_bytes?: u64
   /// Who the process runs as, user\[:group] by name or id. The image's by default.
   user?: String
@@ -240,6 +260,7 @@ Deployed: type {
 /// A service.
 Service: type {
   /// Its id, which never changes.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// Its name, unique on its host. It can change.
   name: String
@@ -296,6 +317,7 @@ CreateService: type {
 /// A new revision of a service's spec.
 PutSpec: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// The revision this was edited from. The put is aborted when another came after it.
   base: u64
@@ -308,6 +330,7 @@ PutSpec: type {
 /// A service's spec at one revision.
 Revision: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   service: Uuid
   /// Its number, from 1.
   revision: u64
@@ -324,6 +347,7 @@ Revision: type {
 /// One revision of a service.
 RevisionAt: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// The revision.
   revision: u64
@@ -332,6 +356,7 @@ RevisionAt: type {
 /// A service's revisions, newest first.
 RevisionQuery: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// Only those before this revision.
   before?: u64
@@ -342,6 +367,7 @@ RevisionQuery: type {
 /// Changes to a service's record. Absent fields stay.
 ServiceUpdate: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// A new name.
   name?: String
@@ -350,6 +376,7 @@ ServiceUpdate: type {
 /// A deploy of a service.
 DeployRequest: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// The revision; the latest by default.
   revision?: u64
@@ -360,6 +387,7 @@ DeployRequest: type {
 /// Deploying an earlier revision.
 RollbackRequest: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// The revision; by default the one deployed before the current one.
   revision?: u64
@@ -368,6 +396,7 @@ RollbackRequest: type {
 /// A service to remove.
 RemoveService: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// Keep the named volumes it mounts (true), or remove those no other service mounts (false). Absent: each volume's keep decides.
   keep_volumes?: Bool
@@ -454,6 +483,7 @@ Container: type {
 /// How a service is doing, read from its host now.
 ServiceStatus: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// How it is doing.
   state: ServiceState
@@ -470,8 +500,10 @@ ServiceStatus: type {
 /// Which logs of a service.
 ServiceLogs: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// The last this many lines first; 100 by default.
+  @unit("{line}")
   tail?: u64
   /// Then each new line, until the caller ends the call.
   follow: Bool
@@ -480,6 +512,7 @@ ServiceLogs: type {
 /// A shell in a service's container.
 TerminalRequest: type {
   /// The service.
+  @ref(facet = "rookery.services", view = "service")
   id: Uuid
   /// The container; its first running one by default.
   container?: String
@@ -512,6 +545,7 @@ Volume: type {
   /// The host.
   host: HostId
   /// Its name, unique on the host.
+  @role(id)
   name: String
   /// Its driver, such as local.
   driver: String
@@ -522,6 +556,7 @@ Volume: type {
   /// The uid:gid it was made for.
   owner?: String
   /// How much it holds, when measured.
+  @unit("By")
   size_bytes?: u64
   /// The services whose deployed revision mounts it.
   services: List(Uuid)
@@ -583,7 +618,7 @@ PruneVolumes: type {
   dry_run: Bool
 }
 
-rookery_services_v1: sparrow.interface("rookery.services", version = "1.3.0", case = camel, doc_key = "doc") {
+rookery_services_v1: sparrow.interface("rookery.services", version = "1.4.0", case = camel, doc_key = "doc") {
   service(services, id = 0, name = "Services") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -617,6 +652,10 @@ rookery_services_v1: sparrow.interface("rookery.services", version = "1.3.0", ca
       annotation("sparrow.level", "use")
     }
     hosts = method<idempotent>(8) {
+      annotation("sparrow.level", "use")
+    }
+    service = method<idempotent, unwrap>(9) {
+      annotation("rookery.errors", ["not_found"])
       annotation("sparrow.level", "use")
     }
   }
@@ -742,6 +781,7 @@ rookery_services_v1: sparrow.interface("rookery.services", version = "1.3.0", ca
   CreateVolume = struct(443)
   VolumeUpdate = struct(444)
   PruneVolumes = struct(445)
+  ServiceId = alias(446)
 }
 
 // The facet of the interface, described for those who list facets
@@ -749,4 +789,158 @@ rookery_services_v1: sparrow.interface("rookery.services", version = "1.3.0", ca
 /// Services and their revisions, their deploys, and the volumes on the hosts' Docker engines.
 @display("Services")
 @icon("layers")
-rookery_services: sparrow.facet("rookery.services", version = "1.3.0", case = camel, implements = rookery_services_v1) {}
+rookery_services: sparrow.facet("rookery.services", version = "1.4.0", case = camel, implements = rookery_services_v1) {
+  view("", {
+    title = "Services",
+    summary = "The containers Rookery runs on your hosts: deploy, roll back, start, stop and follow them.",
+    rest = "More",
+    actions = [
+      {form = {call = {method = services.create}, label = "Make a service", icon = "plus", then = {view = "service", input = {type = ServiceId, set = [{to = [], from = {item = [id]}}]}}}},
+    ],
+    body = [
+      {collection = {
+        call = {method = services.list},
+        path = [services],
+        query = [text],
+        item = {title = [name], subtitle = [image], status = [state], time = [updated_at]},
+        columns = [[name], [state], [host], [image], [revision], [deployed], [updated_at]],
+        layout = table,
+        open = {view = "service", input = {type = ServiceId, set = [{to = [], from = {item = [id]}}]}},
+        actions = [
+          {action = {call = {method = start, set = [{to = [], from = {item = [id]}}]}, label = "Start", icon = "play", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+          {action = {call = {method = stop, set = [{to = [], from = {item = [id]}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this service's containers?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+          {action = {call = {method = restart, set = [{to = [], from = {item = [id]}}]}, label = "Restart", icon = "rotate-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+        ],
+        empty = "No service yet: make one on a host that runs Docker.",
+      }},
+      {section = {title = "Hosts that can run services", summary = "Hosts whose profile holds docker/engine. Open one to see its volumes.", body = [
+        {collection = {
+          call = {method = hosts},
+          key = [host],
+          item = {title = [name]},
+          columns = [[name], [host], [level]],
+          layout = table,
+          actions = [
+            {link = {view = "volumes", label = "Volumes", icon = "hard-drive", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}}},
+          ],
+          empty = "No host runs Docker: add docker/engine to a host's profile.",
+        }},
+      ]}},
+    ],
+  })
+
+  view("service", {
+    title = "Service",
+    summary = "One service: how it is doing, its containers and logs as they come, and its revisions.",
+    input = ServiceId,
+    actions = [
+      {form = {call = {method = deploy, set = [{to = [id], from = {input = []}}]}, label = "Deploy", icon = "rocket", intent = primary, then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {form = {call = {method = rollback, set = [{to = [id], from = {input = []}}]}, label = "Roll back", icon = "undo-2", confirm = "Deploy an earlier revision now?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {action = {call = {method = start, set = [{to = [], from = {input = []}}]}, label = "Start", icon = "play", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {action = {call = {method = stop, set = [{to = [], from = {input = []}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this service's containers?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {action = {call = {method = restart, set = [{to = [], from = {input = []}}]}, label = "Restart", icon = "rotate-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {form = {call = {method = terminal, set = [{to = [id], from = {input = []}}]}, label = "Open a shell", icon = "terminal"}},
+      {form = {call = {method = services.update, set = [{to = [id], from = {input = []}}]}, label = "Rename", icon = "pencil"}},
+      {form = {call = {method = services.remove, set = [{to = [id], from = {input = []}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Take this service down and forget it, with its revisions?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+    ],
+    body = [
+      {record = {
+        call = {method = services.service, set = [{to = [], from = {input = []}}]},
+        item = {title = [name], subtitle = [image], status = [state], time = [updated_at]},
+        groups = [
+          {title = "Service", fields = [[id], [host], [revision], [deployed], [created_at], [updated_at], [level]]},
+          {title = "Problem", fields = [[problem]]},
+        ],
+        actions = [
+          {link = {view = "revision", label = "Spec: read and edit", icon = "file-pen", input = {type = RevisionAt, set = [{to = [id], from = {item = [id]}}, {to = [revision], from = {item = [revision]}}]}}},
+          {link = {view = "volumes", label = "Volumes on its host", icon = "hard-drive", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}}},
+        ],
+      }},
+      {section = {title = "Containers", summary = "Read from the host now.", body = [
+        {collection = {
+          call = {method = status, set = [{to = [], from = {input = []}}]},
+          path = [containers],
+          key = [name],
+          item = {title = [name], subtitle = [image], status = [state], summary = [status]},
+          columns = [[name], [state], [health], [status], [image], [ports]],
+          layout = table,
+          empty = "No container runs: deploy the service, or start it.",
+        }},
+      ]}},
+      {section = {title = "Log", body = [
+        {collection = {
+          call = {method = logs, set = [{to = [id], from = {input = []}}, {to = [tail], from = {value = {int = 200}}}, {to = [follow], from = {value = {bool = true}}}]},
+          item = {title = [text], time = [at], status = [level], subtitle = [step]},
+          layout = log,
+          empty = "No log lines yet.",
+        }},
+      ]}},
+      {section = {title = "Revisions", summary = "Every save of the spec is a revision, newest first. Deploying puts one on the host.", body = [
+        {collection = {
+          call = {method = revisions, set = [{to = [id], from = {input = []}}]},
+          key = [revision],
+          item = {title = [revision], subtitle = [note], time = [at], person = [by]},
+          columns = [[revision], [note], [at], [by]],
+          layout = table,
+          open = {view = "revision", input = {type = RevisionAt, set = [{to = [id], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}},
+          actions = [
+            {action = {call = {method = rollback, set = [{to = [id], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}, label = "Deploy this revision", icon = "undo-2", intent = destructive, confirm = "Deploy this revision now?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+          ],
+          empty = "This service has no earlier revision.",
+        }},
+      ]}},
+    ],
+  })
+
+  view("revision", {
+    title = "Service revision",
+    summary = "A service's spec as it was at one revision.",
+    input = RevisionAt,
+    actions = [
+      {form = {
+        call = {method = put, set = [{to = [id], from = {input = [id]}}]},
+        load = {method = revision, set = [{to = [], from = {input = []}}]},
+        initial = [{to = [base], from = {item = [revision]}}, {to = [spec], from = {item = [spec]}}],
+        label = "Save a new revision from this one",
+        icon = "file-pen",
+        intent = primary,
+        then = {view = "revision", input = {type = RevisionAt, set = [{to = [id], from = {item = [service]}}, {to = [revision], from = {item = [revision]}}]}},
+      }},
+      {action = {call = {method = rollback, set = [{to = [id], from = {input = [id]}}, {to = [revision], from = {input = [revision]}}]}, label = "Deploy this revision", icon = "undo-2", intent = destructive, confirm = "Deploy this revision now?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+    ],
+    body = [
+      {record = {
+        call = {method = revision, set = [{to = [], from = {input = []}}]},
+        item = {title = [revision], subtitle = [note], time = [at], person = [by]},
+        groups = [
+          {title = "Revision", fields = [[service], [revision], [at], [by], [note]]},
+          {title = "Spec", fields = [[spec]]},
+        ],
+      }},
+    ],
+  })
+
+  view("volumes", {
+    title = "Volumes",
+    summary = "The Docker volumes of one host that Rookery manages, and the ones it finds.",
+    input = HostId,
+    actions = [
+      {form = {call = {method = volumes.create, set = [{to = [host], from = {input = []}}]}, label = "Make a volume", icon = "plus"}},
+      {form = {call = {method = prune, set = [{to = [host], from = {input = []}}]}, label = "Remove unused volumes", icon = "eraser", intent = destructive, confirm = "Remove Rookery's volumes that nothing mounts? With the dry run on, it only lists them."}},
+    ],
+    body = [
+      {collection = {
+        call = {method = volumes.list, set = [{to = [host], from = {input = []}}, {to = [all], from = {value = {bool = true}}}, {to = [sizes], from = {value = {bool = true}}}]},
+        key = [name],
+        item = {title = [name], subtitle = [driver], time = [created_at]},
+        columns = [[name], [managed], [size_bytes], [services], [containers], [keep], [created_at]],
+        layout = table,
+        actions = [
+          {form = {call = {method = volumes.update, set = [{to = [host], from = {input = []}}, {to = [name], from = {item = [name]}}]}, label = "Keep or let go", icon = "lock"}},
+          {action = {call = {method = volumes.remove, set = [{to = [host], from = {input = []}}, {to = [name], from = {item = [name]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this volume and its data? Refused while a container or a deployed revision mounts it."}},
+        ],
+        empty = "This host has no volume.",
+      }},
+    ],
+  })
+}

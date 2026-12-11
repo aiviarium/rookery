@@ -2,6 +2,8 @@
 // their documents by heron's scripts/sparrow-import; edit it as source.
 
 /// Who acts or is granted: user:\<sub>, group:\<id> or node:\<id>, and * for everyone in a grant (core 10.4).
+@ref(facet = "rookery.users", view = "user", prefix = "user:")
+@ref(facet = "rookery.groups", view = "group", prefix = "group:")
 Principal = String
 
 /// A resource or an entity, as scheme://id, such as host://\<32 hex digits> or notes.note://\<id>.
@@ -14,12 +16,15 @@ Cursor = Bytes
 Labels = Map(String, String)
 
 /// A host's id, a UUIDv7. Its 32 hex digits name the host's node, host.\<hex>.
+@ref(facet = "rookery.hosts", view = "host")
 HostId = Uuid
 
 /// A job's id, a UUIDv7.
+@ref(facet = "rookery.jobs", view = "job")
 JobId = Uuid
 
 /// The id of a machine a provisioner made, a UUIDv7.
+@ref(facet = "rookery.machines", view = "machine")
 MachineId = Uuid
 
 /// A level on a resource. Each includes the ones before it.
@@ -264,7 +269,12 @@ Step: type {
   ended_at?: Timestamp
 }
 
+/// A provisioner's facet name, as rookery.provisioners lists it: host.\<id>.prov.\<plugin>.\<type>.
+@ref(facet = "rookery.provisioners", view = "provisioner")
+ProvisionerId = String
+
 /// A plugin's id, such as incus: lowercase letters, digits and -.
+@ref(facet = "rookery.plugins", view = "plugin")
 PluginId = String
 
 /// What a machine is doing. Readers treat values they don't know as unknown.
@@ -372,6 +382,7 @@ PackageEntry: type {
   /// Its catalogue group, such as browsers or cli.
   group: String
   /// Its approximate installed size in bytes, when known.
+  @unit("By")
   size?: Int
   /// For a recipe, the tasks file in the plugin's folder that installs it.
   recipe?: String
@@ -417,7 +428,7 @@ FeatureDefinition: type {
   guide?: String
   /// The provisioner types a nest offers once the feature is applied.
   offers: List(Offer)
-  /// Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden.
+  /// Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry sparrow.title, sparrow.doc and sparrow.constraints, and rookery.ui.* annotations for what those have no word for; methods sparrow.title, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden.
   facet: Bytes
   /// The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect.
   ports?: List(PortDefinition)

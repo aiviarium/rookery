@@ -41,6 +41,11 @@ machine's first boot and sets its host name to the host's name.
 <then>a machine joins from a stock install of a Linux distribution, with no installer of Rookery's own</then>
 </rule>
 
+<rule id="invite_seed_options" refs="system.server">
+<must>take with `invite` of `rookery.hosts`, beside the host's name, the address of a rookery program to fetch, its SHA-256 and the name of the agent account, and when an address is given make the first-boot document fetch that program, check it against that SHA-256 and run it as that account, refusing a document that cannot be made with `invalid_argument` before it adds a host</must>
+<then>`machine seed` is `invite` with these fields, and every client can make a first-boot document for a machine that is to join from a program of its own</then>
+</rule>
+
 <rule id="join_key" refs="system.command_line">
 <must>make the host's key on the machine itself, of the type `mldsa65-ed25519`, readable only by root, and never send its private half anywhere</must>
 </rule>

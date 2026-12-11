@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,11 +116,14 @@ func openHost(ctx context.Context, e *Env, name string) (*hostConn, error) {
 }
 
 // hostArg takes the host from the first argument, then parses flags.
-func hostArg(fs interface{ Parse([]string) error }, args []string, what string) (string, error) {
+func hostArg(fs *flag.FlagSet, args []string, what string) (string, error) {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return "", usagef("give the host: rookery %s HOST", what)
 	}
-	if err := fs.Parse(args[1:]); err != nil {
+	// Flags may follow the words after the host, as the usage lines show;
+	// the words stay for fs.Args.
+	pos, rest := splitArgs(fs, args[1:])
+	if err := fs.Parse(append(rest, append([]string{"--"}, pos...)...)); err != nil {
 		return "", usageError{err}
 	}
 	return args[0], nil
@@ -208,7 +213,9 @@ func (i hostInvite) facet() string {
 	return str(m["facet"])
 }
 
-func inviteHost(ctx context.Context, e *Env, name, typ string, features []string, labels map[string]string, life time.Duration, local bool) (*hostInvite, error) {
+// inviteHost asks for an invite. extra gives the request more fields, such as
+// a seed's binaryUrl.
+func inviteHost(ctx context.Context, e *Env, name, typ string, features []string, labels map[string]string, life time.Duration, local bool, extra ...map[string]any) (*hostInvite, error) {
 	n, err := connect(ctx, e, local)
 	if err != nil {
 		return nil, err
@@ -226,8 +233,12 @@ func inviteHost(ctx context.Context, e *Env, name, typ string, features []string
 	for _, f := range features {
 		fl = append(fl, f)
 	}
-	in, err := t.Struct("HostInviteRequest", map[string]any{"name": name, "type": t.Enum("HostType." + typ), "features": fl,
-		"labels": ls, "expiresInMs": uint64(life.Milliseconds())})
+	req := map[string]any{"name": name, "type": t.Enum("HostType." + typ), "features": fl,
+		"labels": ls, "expiresInMs": uint64(life.Milliseconds())}
+	for _, m := range extra {
+		maps.Copy(req, m)
+	}
+	in, err := t.Struct("HostInviteRequest", req)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +426,7 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool, quarant
 				fmt.Fprintf(tw, "%s\t%s\n", f, callError("read its status", err))
 				continue
 			}
-			label := plugindef.AnnotationText(m.Annotations, "rookery.ui.label")
+			label := plugindef.AnnotationText(m.Annotations, "sparrow.title")
 			if label == "" {
 				label = f
 			}

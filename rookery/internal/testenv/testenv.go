@@ -32,6 +32,7 @@ import (
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/rookery/hostassets"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/serve"
@@ -131,6 +132,9 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		// The hub document Rookery commits lists the hosted protocols,
 		// which a hub that serves the Web Profile accepts.
 		Web: true,
+		// The code assets hosts bring, which the real hub serves from the
+		// assets folder rookery hub-config fills.
+		Assets: hostassets.Source(),
 	})
 	if err != nil {
 		t.Fatal(err)

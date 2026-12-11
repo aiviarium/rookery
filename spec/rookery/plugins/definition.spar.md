@@ -94,7 +94,11 @@ same package the server carries.
 </rule>
 
 <rule id="member_annotations" refs="system.server">
-<must>carry a member's doc comment as `rookery.ui.help`, its default as `rookery.ui.default`, and the plugin kinds' annotations `label`, `choices` and `group` on it as `rookery.ui.label`, `rookery.ui.choices` and `rookery.ui.group`</must>
+<must>carry a member's doc comment as `sparrow.doc`, the plugin kinds' annotation `label` on it as `sparrow.title`, and a secret's password format and a text's multiline format as `sparrow.constraints`, as every facet describes itself (rookery.clients.views.forms_from_types)</must>
+</rule>
+
+<rule id="member_rookery_annotations" refs="system.server">
+<must>carry what Sparrow's description annotations have no word for as `rookery.ui.default`, `rookery.ui.choices`, `rookery.ui.group`, `rookery.ui.packages`, `rookery.ui.kind` and, on a role's settings, `rookery.hostTypes`: a member's default, the values or action it chooses from, the group it sits in, the sources of a package selection, how a form takes a number or a size, and the host types that take it</must>
 </rule>
 
 <rule id="choices_values" refs="system.server">
@@ -110,7 +114,7 @@ same package the server carries.
 </rule>
 
 <rule id="action_annotations" refs="system.server">
-<must>annotate an action's method with `rookery.ui.label` and `rookery.account`, and with `rookery.confirm`, `rookery.ui.result`, `rookery.role`, `rookery.job`, `rookery.ui.hidden` and `rookery.ui.group` where the action gives them</must>
+<must>annotate an action's method with `sparrow.title` and `rookery.account`, and with `rookery.confirm`, `rookery.ui.result`, `rookery.role`, `rookery.job`, `rookery.ui.hidden` and `rookery.ui.group` where the action gives them</must>
 </rule>
 
 <rule id="action_levels" refs="system.server">

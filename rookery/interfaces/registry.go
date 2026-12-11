@@ -55,6 +55,9 @@ type Def struct {
 	// Summary is a short paragraph on what it covers, for its reference
 	// page. Interface documents carry no annotations of their own.
 	Summary string
+	// Title is what a client calls the facet, for an interface that has no
+	// tree of its own to say so (Foreign).
+	Title string
 	// Internal marks an interface between parts of Rookery that ship
 	// together (defineInternal).
 	Internal bool
@@ -169,8 +172,8 @@ func define(name, version, implementers, summary string) *Def {
 // Foreign wraps an interface another project defines, such as Sparrow's
 // sparrow.directory, so a facet can implement it with conform. It is not
 // one of All: its vectors and reference are its own project's.
-func Foreign(iface *schema.Interface, implementers, summary string) *Def {
-	d := &Def{Name: iface.Name, Version: iface.Version, Implementers: implementers, Summary: summary}
+func Foreign(iface *schema.Interface, implementers, title, summary string) *Def {
+	d := &Def{Name: iface.Name, Version: iface.Version, Implementers: implementers, Title: title, Summary: summary}
 	d.once.Do(func() {
 		d.iface = iface.Clone()
 		d.hash, d.err = d.iface.Hash()

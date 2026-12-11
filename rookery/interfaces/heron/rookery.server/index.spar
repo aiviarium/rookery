@@ -1,4 +1,4 @@
-// rookery.server 1.13.0, generated from its document by heron's
+// rookery.server 1.14.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -7,32 +7,40 @@ include("../lib.spar")
 /// The server itself.
 server: service {
   /// The version the server runs, and what the last release check found.
+  @effect(read)
   status(): call(ServerInfo)
   /// Reads the release source now, and answers what it found.
   check_release(): call(ServerInfo)
   /// Turns upgrading the server by itself on or off.
   set_auto_upgrade(request: Bool): call(ServerInfo)
   /// Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set.
+  @effect(delete)
   upgrade(request: UpgradeRequest): call(JobRef)
   /// A backup of the server as a byte stream: a consistent copy of Rookery's state, which holds the built-in issuer's accounts and the files its sealed values need. It holds secrets: keep it safe. Admins only. Check it against its sha256.
+  @media_type("application/gzip")
   backup(): call(ServerBackup)
   /// The backups in the server's backups folder, newest first. Admins only.
+  @effect(read)
   backups(): call(List(Backup))
-  /// Restores a backup from the server's backups folder: the state and the keys go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
-  restore(name: String): call(JobRef)
-  /// Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
-  restore_here(name: String): call(JobRef)
-  /// Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields when keep_address is set, and over an install that holds hosts or users when force is set: restore and restore_here refuse such an install. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
+  /// Restores a backup from the server's backups folder: the state and the keys go back, with the server stopped and started again. It keeps this machine's own address fields from server.json when keep_address is set, for a server moved here from another address, and restores over an install that holds hosts or users only when force is set. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
+  @effect(delete)
   restore_backup(request: RestoreBackup): call(JobRef)
   /// A backup's bytes from the server's backups folder, as a byte stream, after its record. Admins only. Check it against its manifest.
+  @media_type("application/gzip")
   download_backup(name: String): call(BackupData)
   /// Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't rookery-backup-\<UTC time\>.tar.gz. Answers the backup it kept. Admins only.
   upload_backup(request: BackupPut): call(Backup)
   /// Tells every connected host the new hub address, with this server's current one as its fallback, and answers each host's result and the hosts it could not reach, by name. Hosts that are not connected keep the old address until `rookery host rehome`. Admins only.
+  @effect(delete)
   move(request: Move): call(MoveResult)
   /// The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only.
+  @effect(read)
   problems(): call(List(ServerProblem))
+  /// What is wrong with the installation, errors before warnings: a failed release check or upgrade, a relay link that is down, hosts that are not linked or quarantine a facet, a plugin that failed, the last failed jobs and what the server logged as an error. An empty list is a healthy one. Admins only. The first thing to read when something misbehaves.
+  @effect(read)
+  health(): call(ServerHealth)
   /// Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only.
+  @effect(delete)
   set_edge_address(address: String): call(JobRef)
 }
 
@@ -69,6 +77,7 @@ Backup: type {
   /// Its file name, rookery-backup-\<UTC time\>.tar.gz.
   name: String
   /// Its size in bytes.
+  @unit("By")
   size: u64
   /// When it was made.
   created_at: Timestamp
@@ -78,7 +87,7 @@ Backup: type {
 RestoreBackup: type {
   /// Its file name in the server's backups folder, rookery-backup-\<UTC time\>.tar.gz.
   name: String
-  /// Keep this machine's own address fields from server.json, as restore_here does.
+  /// Keep this machine's own address fields from server.json, for a server moved here from another address.
   keep_address?: Bool
   /// Restore even over an install that holds hosts or users, replacing them.
   force?: Bool
@@ -97,6 +106,7 @@ BackupPut: type {
   /// Its file name, rookery-backup-\<UTC time\>.tar.gz.
   name: String
   /// Its size in bytes.
+  @unit("By")
   size: u64
   /// Its bytes.
   data: sparrow.ByteStream
@@ -217,6 +227,7 @@ ServerBackup: type {
   /// The SHA-256 of the archive.
   sha256: Bytes
   /// Its size in bytes.
+  @unit("By")
   size: u64
   /// The tar.gz archive: manifest.json, which lists each file with its SHA-256 and what the archive leaves out, and the files.
   data: sparrow.ByteStream
@@ -244,7 +255,35 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.13.0", case = camel, doc_key = "doc") {
+/// How bad a finding is.
+HealthLevel: enum {
+  /// Something is broken, or lost.
+  @tone(critical)
+  error: Self
+  /// Something needs a look, and nothing is lost yet.
+  @tone(caution)
+  warning: Self
+}
+
+/// One thing wrong, and what it is about.
+HealthFinding: type {
+  /// How bad it is.
+  level: HealthLevel
+  /// What it is about, such as server, host studio, plugin docker, job apply or server log.
+  subject: String
+  /// What is wrong, in a sentence for people.
+  message: String
+}
+
+/// What is wrong with the installation, as of one moment.
+ServerHealth: type {
+  /// When it was read.
+  at: Timestamp
+  /// The findings, errors first. Empty when nothing is wrong.
+  findings: List(HealthFinding)
+}
+
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.14.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -267,14 +306,6 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.13.0", case 
     backups = method<idempotent>(6) {
       annotation("sparrow.level", "manage")
     }
-    restore = method<unwrap>(7) {
-      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "not_found", "unavailable"])
-      annotation("sparrow.level", "manage")
-    }
-    restore_here = method<unwrap>(11) {
-      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "not_found", "unavailable"])
-      annotation("sparrow.level", "manage")
-    }
     download_backup = method(8) {
       annotation("rookery.errors", ["invalid_argument", "not_found", "unavailable"])
       annotation("sparrow.level", "manage")
@@ -292,6 +323,9 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.13.0", case 
     }
     set_edge_address = method<unwrap>(12) {
       annotation("rookery.errors", ["invalid_argument", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    health = method<idempotent>(16) {
       annotation("sparrow.level", "manage")
     }
     restore_backup = method<unwrap>(15) {
@@ -323,6 +357,9 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.13.0", case 
   BackupData = struct(595)
   BackupPut = struct(596)
   RestoreBackup = struct(146)
+  HealthLevel = enum(147, sigils = [133, 134])
+  HealthFinding = struct(148)
+  ServerHealth = struct(149)
   Move = struct(136)
   HostMoved = struct(137)
   MoveResult = struct(138)
@@ -338,4 +375,105 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.13.0", case 
 /// The server itself: where it is reached, its relay, its backups and its upgrades.
 @display("Server")
 @icon("network")
-rookery_server: sparrow.facet("rookery.server", version = "1.13.0", case = camel, implements = rookery_server_v1) {}
+rookery_server: sparrow.facet("rookery.server", version = "1.14.0", case = camel, implements = rookery_server_v1) {
+  view("", {
+    title = "Server",
+    summary = "This Rookery server: what is wrong with it, its version and upgrades, its backups and its address.",
+    rest = "More",
+    body = [
+      {tabs = {tabs = [
+        {title = "Health", summary = "What is wrong with the installation, errors first. An empty list is a healthy one.", icon = "heart-pulse", body = [
+          {collection = {
+            call = {method = health},
+            path = [findings],
+            item = {title = [message], subtitle = [subject], status = [level]},
+            columns = [[level], [subject], [message]],
+            layout = table,
+            empty = "Nothing is wrong.",
+          }},
+          {section = {title = "Logged problems", summary = "The last warnings and errors the server logged, newest first.", collapsed = true, body = [
+            {collection = {
+              call = {method = problems},
+              item = {title = [message], subtitle = [level], time = [at]},
+              columns = [[at], [level], [message], [attrs]],
+              layout = table,
+              empty = "The server logged no warning or error.",
+            }},
+          ]}},
+        ]},
+        {title = "Version", summary = "The version that runs, what is newer, and upgrading.", icon = "package", body = [
+          {record = {
+            call = {method = status},
+            item = {title = [version], subtitle = [os]},
+            groups = [
+              {title = "Running", fields = [[version], [os], [arch], [can_upgrade]]},
+              {title = "Newest release", fields = [[release]]},
+              {title = "Last upgrade", fields = [[upgrade]]},
+              {title = "Upgrading by itself", fields = [[auto_upgrade]]},
+            ],
+            actions = [
+              {action = {call = {method = check_release}, label = "Look for a new release", icon = "refresh-cw"}},
+              {form = {
+                call = {method = upgrade},
+                label = "Upgrade the server",
+                icon = "rocket",
+                intent = primary,
+                confirm = "Upgrade the server now? It restarts, and rolls back if the new program does not come up healthy.",
+                then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+              }},
+              {action = {call = {method = set_auto_upgrade, set = [{to = [], from = {value = {bool = true}}}]}, label = "Upgrade by itself", icon = "toggle-right"}},
+              {action = {call = {method = set_auto_upgrade, set = [{to = [], from = {value = {bool = false}}}]}, label = "Stop upgrading by itself", icon = "toggle-left"}},
+            ],
+          }},
+        ]},
+        {title = "Backups", summary = "Consistent copies of Rookery's state in the server's backups folder, newest first. They hold secrets: keep them safe.", icon = "archive", body = [
+          {collection = {
+            call = {method = backups},
+            key = [name],
+            item = {title = [name], time = [created_at]},
+            columns = [[name], [size], [created_at]],
+            layout = table,
+            actions = [
+              {action = {call = {method = download_backup, set = [{to = [name], from = {item = [name]}}]}, label = "Download", icon = "download"}},
+              {form = {
+                call = {method = restore_backup, set = [{to = [name], from = {item = [name]}}]},
+                label = "Restore",
+                icon = "history",
+                intent = destructive,
+                confirm = "Restore this backup? The state and the keys go back, and the server stops and starts again.",
+                then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+              }},
+            ],
+            empty = "The backups folder holds no backup.",
+          }},
+          {form = {call = {method = backup}, label = "Back up now and download", icon = "download"}},
+          {form = {call = {method = upload_backup}, label = "Upload a backup", icon = "upload"}},
+        ]},
+        {title = "Address", summary = "Where people, hosts and machines reach the hub and the identity provider.", icon = "globe", body = [
+          {record = {
+            call = {method = status},
+            path = [network],
+            groups = [{title = "Reached at", fields = [[edge], [hub], [connect], [relay]]}],
+            actions = [
+              {form = {
+                call = {method = set_edge_address},
+                label = "Change the edge address",
+                icon = "pencil",
+                intent = destructive,
+                confirm = "Change the edge address? The server installs again with it and restarts.",
+                then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+              }},
+              {form = {
+                call = {method = move},
+                label = "Move the server to another address",
+                icon = "move",
+                intent = destructive,
+                confirm = "Tell every connected host the new hub address? Hosts that are not connected keep the old one.",
+              }},
+            ],
+          }},
+        ]},
+      ]}},
+    ],
+  })
+}

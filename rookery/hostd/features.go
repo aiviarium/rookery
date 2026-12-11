@@ -27,6 +27,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
@@ -76,6 +77,15 @@ func ComposeFeature(plugin string, f plugindef.Feature, version string) (*schema
 	out.Name = ""
 	out.Version = version
 	out.Annotations = schema.Annotations{"rookery.feature": cbor.AppendText(nil, plugin+"/"+f.ID)}
+	// Titled as the feature is, which is the same on every host that applied it.
+	title := f.Label
+	if title == "" {
+		title = plugin + "/" + f.ID
+	}
+	conform.Titled(out, title, "")
+	if f.Description != "" {
+		out.Annotations[viewsiface.AnnotationDoc] = cbor.AppendText(nil, f.Description)
+	}
 	if f.Facet == nil {
 		return nil, fmt.Errorf("feature %s has no facet", f.ID)
 	}
@@ -339,6 +349,7 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 	}
 	d.apl.pub.Lock()
 	defer d.apl.pub.Unlock()
+	d.syncHostFacet(ctx, hub)
 	want := map[string]*node.Facet{}
 	cur := hub.Schema()
 	r := d.record()
@@ -382,6 +393,7 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 				d.log.Warn("a provisioner cannot be published", "facet", name, "err", err)
 				continue
 			}
+			conform.Titled(&pf.Def, d.hostName()+": "+typ+" provisioner", "")
 			want[name] = pf
 		}
 	}

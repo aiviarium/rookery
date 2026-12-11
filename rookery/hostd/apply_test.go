@@ -170,6 +170,8 @@ func TestApply(t *testing.T) {
 		t.Fatal("the applied bundle's SHA-256")
 	}
 
+	h.e.Eventually("the host's view gains the Docker tab", func() bool { return h.dockerTab(t) })
+
 	// The node publishes a facet for each feature, and offers the
 	// provisioners its features declare that it has a working engine for:
 	// not incus/vm, which has none here.
@@ -216,6 +218,7 @@ func TestApply(t *testing.T) {
 	for _, f := range []string{hostd.ProvisionerFacet(h.name, "docker/container"), hostd.FeatureFacet(h.name, "docker/engine")} {
 		h.e.Eventually("ada no longer sees "+f, func() bool { return !testenv.Sees(h.ada, f) })
 	}
+	h.e.Eventually("the host's view drops the Docker tab", func() bool { return !h.dockerTab(t) })
 	h.e.Eventually("ada sees demo/thing", func() bool { return testenv.Sees(h.ada, hostd.FeatureFacet(h.name, "demo/thing")) })
 	b3 := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, 5)
 	res, err = h.applyBundle(t, b3, b3.Data, 5, false)

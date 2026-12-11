@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.24.0
+- Version: 1.25.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0140d0380a8a9e7bc04e449ebfc3607f59397c561b318950cc0f367054fd097613`
+- Hash: `016027d54858ab5eb1ef6c5027d1db2022879a1bba21e2a9ed17009d6e4f7336f3`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -640,6 +640,7 @@ struct 153. A part of a session's output.
 | 1 | `from` | uint | The offset of the first byte. |
 | 2 | `next` | uint | The offset after the last byte. |
 | 3 | `ended` | bool | Whether the program ended and nothing more will come. |
+| 4 | `text` | string, optional | The same as text, UTF-8, where bytes that are not are replaced. Rookery always sends it. |
 
 ### ScreenRequest
 
@@ -702,7 +703,7 @@ struct 159. Input for a session, without attaching.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `session` | [SessionId](#sessionid) | The session. |
-| 1 | `data` | bytes | What to type or write. It is never recorded. |
+| 1 | `data` | bytes | What to type or write, byte for byte, as a program sends it. A person types text with Terminals.send. It is never recorded. |
 
 ### ExecRequest
 
@@ -736,6 +737,8 @@ struct 162. How a command ended.
 | 2 | `stderr` | bytes | Its standard error, likewise. |
 | 3 | `truncated` | bool | Whether output was cut. |
 | 4 | `timedOut` | bool | Whether its timeout ended it. |
+| 5 | `stdoutText` | string, optional | Its standard output as text, UTF-8, where bytes that are not are replaced. Rookery always sends it. |
+| 6 | `stderrText` | string, optional | Its standard error as text, likewise. |
 
 ### FileKind
 
@@ -1645,7 +1648,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 8 | `units` | list<string> | The systemd units it runs. |
 | 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
 | 10 | `offers` | list<[Offer](#offer)> | The provisioner types a nest offers once the feature is applied. |
-| 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden. |
+| 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry sparrow.title, sparrow.doc and sparrow.constraints, and rookery.ui.* annotations for what those have no word for; methods sparrow.title, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden. |
 | 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 | 13 | `recommended` | list<[HostType](#hosttype)>, optional | The host types it is on by default for, in a new profile: some of hostTypes. |
 | 14 | `terminalProfiles` | list<string> | Removed. |

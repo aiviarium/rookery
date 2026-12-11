@@ -356,6 +356,15 @@ func TestHostdUnitProtectedFromOOM(t *testing.T) {
 	}
 }
 
+// rookeryd dials the hub again by itself, so its unit waits for no online check, which a machine whose network
+// manager has none that answers holds up until its timeout.
+func TestHostdUnitDoesNotWaitForTheNetworkToBeOnline(t *testing.T) {
+	u := hostdUnit()
+	if strings.Contains(u, "network-online") || !strings.Contains(u, "\nAfter=network.target\n") {
+		t.Fatalf("rookeryd's unit orders itself by the network: %s", u)
+	}
+}
+
 // rookery serve carries the hub's WebSocket endpoint on 443 under the hub's
 // name: on the sign-in's own listeners where it is at 443, on listeners of
 // its own where it is not, and never in a Compose project.

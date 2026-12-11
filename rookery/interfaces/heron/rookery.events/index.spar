@@ -35,8 +35,10 @@ EventPublish: type {
 /// How far an event got.
 Delivered: type {
   /// Subscribers it was sent to.
+  @unit("{subscriber}")
   delivered: u64
   /// Subscribers too far behind to take it.
+  @unit("{subscriber}")
   dropped: u64
 }
 
@@ -86,4 +88,20 @@ rookery_events_v1: sparrow.interface("rookery.events", version = "1.0.0", case =
 /// Events, sent at most once to those who may receive them.
 @display("Events")
 @icon("radio")
-rookery_events: sparrow.facet("rookery.events", version = "1.0.0", case = camel, implements = rookery_events_v1) {}
+rookery_events: sparrow.facet("rookery.events", version = "1.0.0", case = camel, implements = rookery_events_v1) {
+  // Events are sent at most once to those subscribed at the moment, so there is nothing to list:
+  // listen to see them, and publish to send one.
+  view("", {
+    title = "Events",
+    summary = "Named events apps send to each other, at most once, to those listening now. Listen to see them as they come, or send one.",
+    body = [
+      {section = {title = "Send an event", summary = "Only those who are listening now get it.", body = [
+        {form = {call = {method = publish}, label = "Send", icon = "radio", result = {fields = [[delivered], [dropped]]}}},
+      ]}},
+      {section = {title = "Listen", summary = "Events as they come, until you stop.", body = [
+        {form = {call = {method = subscribe}, label = "Listen", icon = "ear", fields = [{path = [names], help = "Names, or prefixes ending in *, such as notes.*"}]}},
+      ]}},
+    ],
+    rest = "More",
+  })
+}

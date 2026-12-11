@@ -334,7 +334,7 @@ func (d *Daemon) output(ctx context.Context, call *session.ServerCall, c *caller
 	} else {
 		data, start, next = s.since(from, stream, limit)
 	}
-	return d.t.MustStruct("Output", map[string]any{"data": nonNil(data), "from": start, "next": next, "ended": !s.running && next >= s.total}), nil
+	return d.t.MustStruct("Output", map[string]any{"data": nonNil(data), "text": sval.Text(data), "from": start, "next": next, "ended": !s.running && next >= s.total}), nil
 }
 
 func tailLines(b []byte, n int) []byte {
@@ -528,6 +528,7 @@ func (d *Daemon) exec(privileged bool) handler {
 			return nil, err
 		}
 		return d.t.MustStruct("ExecResult", map[string]any{"exitCode": int64(r.code), "stdout": nonNil(r.stdout), "stderr": nonNil(r.stderr),
+			"stdoutText": sval.Text(r.stdout), "stderrText": sval.Text(r.stderr),
 			"truncated": r.truncated, "timedOut": r.timedOut}), nil
 	}
 }

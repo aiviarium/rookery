@@ -261,43 +261,10 @@ func (f *serverFacet) uploadBackup(ctx context.Context, call *session.ServerCall
 	return f.backupInfo(backup.Info{Name: name, Size: fi.Size(), CreatedAt: fi.ModTime().UTC()}), nil
 }
 
-// restore asks the upgrade unit to put a backup back, and follows it
-// until the server restarts.
-func (f *serverFacet) restore(ctx context.Context, call *session.ServerCall) (any, error) {
-	return f.restoreCall(ctx, call, named(false))
-}
-
-// restoreHere is a restore that keeps this machine's own address fields,
-// for a server whose backup came from another address.
-func (f *serverFacet) restoreHere(ctx context.Context, call *session.ServerCall) (any, error) {
-	return f.restoreCall(ctx, call, named(true))
-}
-
-// named reads a restore's input that is the backup's name itself.
-func named(keepAddress bool) func(any) (string, bool, bool, error) {
-	return func(in any) (string, bool, bool, error) {
-		name, _ := in.(string)
-		return name, keepAddress, false, nil
-	}
-}
-
-// restoreBackup is a restore that says whether it keeps this machine's
-// address and whether it replaces hosts and users.
+// restoreBackup starts a restore of the backup its input names, keeping this
+// machine's own address when it says so, and over hosts and users only when
+// it forces it.
 func (f *serverFacet) restoreBackup(ctx context.Context, call *session.ServerCall) (any, error) {
-	return f.restoreCall(ctx, call, func(in any) (string, bool, bool, error) {
-		r, err := f.t.Fields("RestoreBackup", in)
-		if err != nil {
-			return "", false, false, err
-		}
-		keep, _ := r["keepAddress"].(bool)
-		force, _ := r["force"].(bool)
-		return sval.String(r, "name"), keep, force, nil
-	})
-}
-
-// restoreCall starts a restore of the backup its input names: restore and
-// restore_here name it as their input, restore_backup in a struct.
-func (f *serverFacet) restoreCall(ctx context.Context, call *session.ServerCall, read func(in any) (name string, keepAddress, force bool, err error)) (any, error) {
 	who, err := f.d.Who(ctx, call)
 	if err != nil {
 		return nil, err
@@ -309,10 +276,13 @@ func (f *serverFacet) restoreCall(ctx context.Context, call *session.ServerCall,
 	if err != nil {
 		return nil, err
 	}
-	name, keepAddress, force, err := read(in)
+	r, err := f.t.Fields("RestoreBackup", in)
 	if err != nil {
 		return nil, err
 	}
+	name := sval.String(r, "name")
+	keepAddress, _ := r["keepAddress"].(bool)
+	force, _ := r["force"].(bool)
 	if name == "" {
 		return nil, invalid("a restore names a backup")
 	}

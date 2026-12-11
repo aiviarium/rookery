@@ -11,12 +11,16 @@ access: service {
   /// Takes a principal's grant on a resource away, and ends its open streams there.
   revoke(request: RevokeRequest): call
   /// Who holds what on a resource. Needs manage on it.
+  @effect(read)
   grants(request: Uri): call(GrantList)
   /// The level the caller holds on a resource.
+  @effect(read)
   level(request: Uri): call(Held)
   /// Those of some resources the caller holds a level on, in one call.
+  @effect(read)
   filter(request: FilterRequest): call(List(Uri))
   /// The level another principal holds on a resource. Needs manage on it.
+  @effect(read)
   level_of(request: LevelOfRequest): call(Held)
 }
 
@@ -118,4 +122,93 @@ rookery_access_v1: sparrow.interface("rookery.access", version = "1.0.0", case =
 /// Grants on resources: who may view, use or manage each one.
 @display("Access")
 @icon("lock")
-rookery_access: sparrow.facet("rookery.access", version = "1.0.0", case = camel, implements = rookery_access_v1) {}
+rookery_access: sparrow.facet("rookery.access", version = "1.0.0", case = camel, implements = rookery_access_v1) {
+  // Grants are on a resource, named by its address: space://<id>, host://<id>. A space, a document or a
+  // host links to its resource's view; a person or a group links to give.
+  view("", {
+    title = "Access",
+    summary = "Who may view, use or manage each resource. Open a resource by its address, or start from a space, a host, a person or a group.",
+    body = [
+      {section = {title = "Open a resource", summary = "By its address, such as space://0189... or host://0189....", body = [
+        {form = {
+          call = {method = grants},
+          label = "Open",
+          icon = "lock-open",
+          fields = [{path = [], label = "Address"}],
+          then = {view = "resource", input = {type = Uri, set = [{to = [], from = {item = [resource]}}]}},
+        }},
+      ]}},
+    ],
+    rest = "More",
+  })
+
+  view("resource", {
+    title = "Access to a resource",
+    input = Uri,
+    actions = [
+      {form = {
+        call = {method = grant, set = [{to = [resource], from = {input = []}}]},
+        label = "Give access",
+        icon = "user-plus",
+        fields = [
+          {path = [principal], label = "To", help = "Pick a person or a group, or type * for everyone signed in."},
+          {path = [level]},
+        ],
+      }},
+      {form = {
+        call = {method = level_of, set = [{to = [resource], from = {input = []}}]},
+        label = "What can they do here",
+        icon = "search",
+        fields = [{path = [principal], label = "Who"}],
+      }},
+    ],
+    body = [
+      {show = {call = {method = level, set = [{to = [], from = {input = []}}]}, display = {fields = [[resource], [level]]}}},
+      {section = {title = "Who has access", summary = "A grant to a group reaches everyone in it. Giving a level again changes it.", body = [
+        {show = {call = {method = grants, set = [{to = [], from = {input = []}}]}, display = {fields = [[owner]]}}},
+        {collection = {
+          call = {method = grants, set = [{to = [], from = {input = []}}]},
+          path = [grants],
+          key = [principal],
+          item = {title = [principal], subtitle = [created_by], time = [created_at], status = [level]},
+          columns = [[principal], [level], [created_by], [created_at]],
+          layout = table,
+          actions = [
+            {form = {
+              call = {method = grant, set = [{to = [resource], from = {input = []}}, {to = [principal], from = {item = [principal]}}]},
+              label = "Change level",
+              icon = "pencil",
+              fields = [{path = [level]}],
+            }},
+            {action = {call = {method = revoke, set = [{to = [resource], from = {input = []}}, {to = [principal], from = {item = [principal]}}]}, label = "Take away", icon = "user-minus", intent = destructive, confirm = "Take this access away, and end the streams it has open here?"}},
+          ],
+          empty = "No one has been given access here yet. The owner and administrators have it.",
+        }},
+      ]}},
+      {section = {title = "Inherited", summary = "Grants it takes from the resources it sits in, such as a space. Change them there.", body = [
+        {collection = {
+          call = {method = grants, set = [{to = [], from = {input = []}}]},
+          path = [inherited],
+          item = {title = [principal], subtitle = [resource], status = [level]},
+          columns = [[principal], [level], [resource]],
+          layout = table,
+          empty = "Nothing is inherited.",
+        }},
+      ]}},
+    ],
+  })
+
+  view("give", {
+    title = "Give access",
+    summary = "Give them a level on a resource. It replaces a level they hold there.",
+    input = Principal,
+    body = [
+      {form = {
+        call = {method = grant, set = [{to = [principal], from = {input = []}}]},
+        label = "Give access",
+        icon = "lock",
+        fields = [{path = [resource], label = "Resource", help = "Its address, such as space://0189..."}, {path = [level]}],
+      }},
+    ],
+  })
+}

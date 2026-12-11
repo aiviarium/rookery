@@ -1,4 +1,4 @@
-// rookery.provisioners 1.0.0, generated from its document by heron's
+// rookery.provisioners 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -8,13 +8,19 @@ include("../lib.spar")
 provisioners: service {
   /// The provisioner facets at the hub the caller may view.
   list(): call(List(ProvisionerInfo))
+  /// One provisioner at the hub, by facet. Fails with not_found for one the caller may not view.
+  @effect(read)
+  get(request: ProvisionerId): call(ProvisionerInfo)
   /// Asks a provisioner, by facet, whether its engine can be used now.
+  @effect(read)
   check(request: String): call(Health)
 }
 
 /// A provisioner at the hub.
 ProvisionerInfo: type {
   /// Its facet, host.\<id>.prov.\<plugin>.\<type>.
+  @role(id)
+  @ref(facet = "rookery.provisioners", view = "provisioner")
   facet: String
   /// Its type, plugin/type, such as incus/vm.
   type: String
@@ -25,14 +31,19 @@ ProvisionerInfo: type {
   /// What it makes.
   description?: String
   /// How many machines Rookery holds that it made.
+  @unit("{machine}")
   machines: u64
   /// The caller's level on it.
   level: Level
 }
 
-rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.1.0", case = camel, doc_key = "doc") {
   service(provisioners, id = 0, name = "Provisioners") {
     list = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+    get = method<idempotent, unwrap>(2) {
+      annotation("rookery.errors", ["not_found"])
       annotation("sparrow.level", "use")
     }
     check = method<idempotent, unwrap>(1) {
@@ -42,6 +53,7 @@ rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.
   }
 
   HostId = alias(68)
+  ProvisionerId = alias(99)
   Level = enum(76, sigils = [64, 65, 66])
   ProvisionerInfo = struct(128)
   ProvisionerState = enum(522, sigils = [530, 531, 532])
@@ -54,4 +66,43 @@ rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.
 /// The provisioners at the hub.
 @display("Provisioners")
 @icon("blocks")
-rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.0.0", case = camel, implements = rookery_provisioners_v1) {}
+rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.1.0", case = camel, implements = rookery_provisioners_v1) {
+  view("", {
+    title = "Provisioners",
+    summary = "What can make machines: each engine on each host, with how many machines it made.",
+    rest = "More",
+    body = [
+      {collection = {
+        call = {method = list},
+        item = {title = [label], subtitle = [type], summary = [description]},
+        columns = [[label], [type], [node], [machines], [level]],
+        layout = table,
+        open = {view = "provisioner", input = {type = ProvisionerId, set = [{to = [], from = {item = [facet]}}]}},
+        actions = [
+          {action = {call = {method = check, set = [{to = [], from = {item = [facet]}}]}, label = "Check", icon = "heart-pulse"}},
+        ],
+        empty = "No provisioner is offered: a host whose profile has a machine engine, such as incus, offers one.",
+      }},
+    ],
+  })
+
+  view("provisioner", {
+    title = "Provisioner",
+    summary = "Whether this provisioner can make machines now, and the way to what it made.",
+    input = ProvisionerId,
+    actions = [
+      {link = {view = "", label = "Make a machine with its own options", icon = "plus", facet = {input = []}}},
+      {link = {view = "of-provisioner", label = "Machines it made", icon = "boxes", facet = "rookery.machines", input = {set = [{to = [], from = {input = []}}]}}},
+    ],
+    body = [
+      {record = {
+        call = {method = get, set = [{to = [], from = {input = []}}]},
+        item = {title = [label], subtitle = [type], summary = [description]},
+        groups = [
+          {title = "Provisioner", fields = [[label], [type], [description], [facet], [node], [machines], [level]]},
+        ],
+      }},
+      {show = {call = {method = check, set = [{to = [], from = {input = []}}]}}},
+    ],
+  })
+}

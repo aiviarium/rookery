@@ -6,7 +6,7 @@ The people who sign in.
 
 - Version: 1.2.0
 - Implemented by: rookery.users on node rookery
-- Hash: `017aba0cab7aebb8b7e1f0cb4dc0ec819323df32f571197f1f5182183ce88c0726`
+- Hash: `01c66cbb25b3aa5353cb5c208e4e6c976a69cfce98c0c754d606d95d9cd1bf99af`
 - Vectors: `rookery/interfaces/vectors/rookery.users@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -24,6 +24,7 @@ People.
 | 4 | `setDisabled` | [SetDisabled](#rookery_users_v1_setdisabled) | [User](#rookery_users_v1_user) | manage | not_found, failed_precondition | Lets a person sign in, or stops them and ends their sessions. (idempotent) |
 | 5 | `updateMe` | [ProfileUpdate](#rookery_users_v1_profileupdate) | [User](#rookery_users_v1_user) | use | invalid_argument, already_exists | Changes the caller's own name, handle, pronouns or picture. (idempotent) |
 | 6 | `ensure` | [EnsureUser](#rookery_users_v1_ensureuser) | [User](#rookery_users_v1_user) | manage | invalid_argument | Makes the record of a person who has not signed in yet, such as someone just invited at their identity provider, so they can be put in groups; their first sign-in finds it by principal. A record that exists is answered as it is. (idempotent) |
+| 7 | `byPrincipal` | [Principal](#rookery_users_v1_principal) | [User](#rookery_users_v1_user) | use | not_found, invalid_argument | One person by their principal, or a guest from another hub by theirs. Fails with not_found for a person who has not signed in or been recorded. (idempotent) |
 
 ## Types {#rookery_users_v1_types}
 

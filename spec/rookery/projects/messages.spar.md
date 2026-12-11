@@ -67,6 +67,10 @@ Replies attached to one top-level message of a conversation, one level deep.
 <must>allow attaching up to 10 blobs that the caller may read to a message, and let anyone who may read the message read its attached blobs</must>
 </rule>
 
+<rule id="message_pages" refs="system.server">
+<must>answer a page of messages read back from a point, the newest when none is given, with `next` the seq of the oldest message it holds, to pass as `before` for the older page, and leave `next` out where no older message is left and where the page was read forwards with `after`, so that a view that pages by `next` and `before` reaches every message</must>
+</rule>
+
 <rule id="message_watch" refs="system.server">
 <must>stream message posts, edits, deletes, reactions, retention removals, conversation updates and the caller's own read-state changes for up to 50 conversations, resuming from an optional change version so nothing posted after a page read is missed, and, for a watched conversation that is deleted or that the caller may no longer read, stop following only that conversation and report it with a `dropped` event while the others keep streaming</must>
 </rule>

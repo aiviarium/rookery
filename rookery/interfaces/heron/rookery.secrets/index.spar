@@ -1,4 +1,4 @@
-// rookery.secrets 1.0.0, generated from its document by heron's
+// rookery.secrets 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -60,6 +60,7 @@ SetSecret: type {
   /// Which.
   key: SecretKey
   /// Its value.
+  @format(password)
   value: Bytes
 }
 
@@ -71,7 +72,7 @@ RenameSecret: type {
   name: String
 }
 
-rookery_secrets_v1: sparrow.interface("rookery.secrets", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_secrets_v1: sparrow.interface("rookery.secrets", version = "1.1.0", case = camel, doc_key = "doc") {
   service(secrets, id = 0, name = "Secrets") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -108,4 +109,30 @@ rookery_secrets_v1: sparrow.interface("rookery.secrets", version = "1.0.0", case
 /// Secrets, and whose each one is.
 @display("Secrets")
 @icon("shield")
-rookery_secrets: sparrow.facet("rookery.secrets", version = "1.0.0", case = camel, implements = rookery_secrets_v1) {}
+rookery_secrets: sparrow.facet("rookery.secrets", version = "1.1.0", case = camel, implements = rookery_secrets_v1) {
+  // A secret is named by its namespace, name and scope together, so there is no one id to open it
+  // with, and each secret is acted on in its row.
+  view("", {
+    title = "Secrets",
+    summary = "Values Rookery keeps sealed: registry logins, host passwords and what plugins ask for. A global secret belongs to its namespace, a personal one to the person who set it.",
+    actions = [
+      {form = {call = {method = set}, label = "Set a secret", icon = "plus"}},
+    ],
+    body = [
+      {collection = {
+        call = {method = list},
+        item = {title = [key, name], subtitle = [key, namespace], time = [updated_at]},
+        columns = [[key, namespace], [key, name], [key, scope], [updated_at], [updated_by]],
+        layout = table,
+        actions = [
+          {action = {call = {method = get, set = [{to = [], from = {item = [key]}}]}, label = "Show the value", icon = "eye", result = {}}},
+          {form = {call = {method = set, set = [{to = [key], from = {item = [key]}}]}, label = "Change the value", icon = "pencil", fields = [{path = [value]}]}},
+          {form = {call = {method = rename, set = [{to = [key], from = {item = [key]}}]}, label = "Rename", icon = "tag", fields = [{path = [name]}]}},
+          {action = {call = {method = delete, set = [{to = [], from = {item = [key]}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this secret? Whatever uses it stops working."}},
+        ],
+        empty = "No secrets yet.",
+      }},
+    ],
+    rest = "More",
+  })
+}

@@ -37,19 +37,23 @@ func TestDefinitionStoredBeforeDecodes(t *testing.T) {
 }
 
 // TestSecretInConfigRefused: a feature config field still marked
-// rookery.ui.secret is refused, and the secret belongs under secrets.
+// the password format is refused, and the secret belongs under secrets.
 func TestSecretInConfigRefused(t *testing.T) {
 	token := plugindef.ConfigField("token", schema.Optional(schema.Named(schema.TypeString)), "Token", nil)
-	token.Annotations["rookery.ui.secret"] = cbor.AppendBool(nil, true)
+	b, err := cbor.AppendValue(nil, map[string]any{"format": "password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token.Annotations["sparrow.constraints"] = b
 	d := &plugindef.Definition{Features: []plugindef.Feature{{
 		ID: "thing", Label: "Thing", HostTypes: []string{"nest"},
 		Facet: plugindef.FeatureFacet("demo.thing", "1.0.0", token),
 	}}}
-	b, err := d.Encode()
+	enc, err := d.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = plugindef.DecodeDefinition(b)
+	_, err = plugindef.DecodeDefinition(enc)
 	if err == nil || !strings.Contains(err.Error(), "a secret is declared under secrets, not in config: token") {
 		t.Fatalf("a secret in config: %v", err)
 	}

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/aiviarium/sparrow/go/status"
+
+	"github.com/aiviarium/rookery/rookery/platform/api"
 )
 
 // An administrator records someone invited at the identity provider
@@ -32,4 +34,43 @@ func TestEnsureUser(t *testing.T) {
 	}
 	_, err = e.call(ada, "rookery.users", "Users.ensure", ut.MustStruct("EnsureUser", map[string]any{"principal": "group:ops"}))
 	wantCode(t, "a group's principal", err, status.InvalidArgument)
+}
+
+// A person is found by the principal that grants and groups name them by,
+// which is what a reference to one carries, with the fields their caller may
+// see; a guest by theirs, with the little a server knows of them.
+func TestUsersByPrincipal(t *testing.T) {
+	e := newEnv(t)
+	e.seen()
+	const users = "rookery.users"
+	for p, prof := range map[string]api.Profile{
+		ada: {Name: "Ada Lovelace", Login: "ada@secret.example", Email: "ada@secret.example"},
+		mo:  {Name: "Mo Example", Login: "mo@secret.example", Email: "mo@secret.example"},
+	} {
+		if _, err := e.p.Users().Record(e.ctx, p, prof); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := e.fields(users, "User", e.must(mo, users, "Users.byPrincipal", ada))
+	if got["principal"] != ada || got["name"] != "Ada Lovelace" || got["email"] != nil {
+		t.Fatalf("a member looking at ada: %v", got)
+	}
+	self := e.fields(users, "User", e.must(mo, users, "Users.byPrincipal", mo))
+	if self["email"] != "mo@secret.example" {
+		t.Fatalf("a person looking at themselves: %v", self)
+	}
+	byID := e.fields(users, "User", e.must(mo, users, "Users.get", got["id"]))
+	if byID["id"] != got["id"] {
+		t.Fatalf("by id %v, by principal %v", byID, got)
+	}
+	guest := e.fields(users, "User", e.must(mo, users, "Users.byPrincipal", "peer:hub.example/user:zed"))
+	if guest["hub"] != "hub.example" || guest["name"] != "zed" {
+		t.Fatalf("a guest: %v", guest)
+	}
+	_, err := e.call(mo, users, "Users.byPrincipal", "user:nobody@"+testIssuer)
+	wantCode(t, "a person who is not here", err, status.NotFound)
+	_, err = e.call(mo, users, "Users.byPrincipal", "group:ops")
+	if err == nil {
+		t.Fatal("a group's principal found a person")
+	}
 }

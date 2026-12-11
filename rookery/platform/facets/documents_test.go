@@ -173,6 +173,25 @@ func TestDocumentsFacet(t *testing.T) {
 		wantChanged(md, 1, "text/markdown")
 	})
 
+	t.Run("projects.documents.text_variants", func(t *testing.T) {
+		// create_text and edit_text are create and edit for content that is only text.
+		made := info(send(mo, "Documents.createText", "CreateText", map[string]any{"parent": home, "text": "# Egret\n\nTall and white."}))
+		if made["mediaType"] != "text/markdown" || made["title"] != "Egret" || made["revision"] != uint64(1) {
+			t.Fatalf("%v", made)
+		}
+		wantChanged(made, 1, "text/markdown")
+		if rev := edited(send(mo, "Documents.editText", "EditText", map[string]any{"id": made["id"], "revision": uint64(1), "text": "# Egret\n\nTall, white and shy."})); rev != 2 {
+			t.Fatalf("revision %d", rev)
+		}
+		got, err := readText(mo, map[string]any{"id": made["id"]})
+		if err != nil || got["text"] != "# Egret\n\nTall, white and shy." || got["revision"] != uint64(2) {
+			t.Fatalf("%v, %v", got, err)
+		}
+		_, err = send(mo, "Documents.editText", "EditText", map[string]any{"id": made["id"], "revision": uint64(1), "text": "stale"})
+		wantCode(t, "a stale revision", err, status.Aborted)
+		wantChanged(made, 2, "text/markdown")
+	})
+
 	t.Run("projects.documents.texts_given_or_derived", func(t *testing.T) {
 		given := create(map[string]any{"title": "Scan", "mediaType": "image/png", "content": stream(1), "preview": "A scanned page", "searchText": stream(2)},
 			[]byte("\x89PNG"), []byte("harrier marsh survey"))

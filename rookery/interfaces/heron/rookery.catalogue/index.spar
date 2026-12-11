@@ -33,6 +33,7 @@ EntryPage: type {
   /// The offset of the next page, as a decimal string. Absent on the last page.
   next?: String
   /// How many entries match, before paging.
+  @unit("{entry}")
   total: Int
 }
 
@@ -57,6 +58,7 @@ CatalogueEntry: type {
   /// The catalogue group, such as office or cli.
   group?: String
   /// Its approximate installed size in bytes.
+  @unit("By")
   size?: Int
   /// Whether it comes from the catalogue.
   curated: Bool
@@ -98,4 +100,34 @@ rookery_catalogue_v1: sparrow.interface("rookery.catalogue", version = "1.0.0", 
 /// The curated package catalogue, and a search across it and a host.
 @display("Catalogue")
 @icon("library")
-rookery_catalogue: sparrow.facet("rookery.catalogue", version = "1.0.0", case = camel, implements = rookery_catalogue_v1) {}
+rookery_catalogue: sparrow.facet("rookery.catalogue", version = "1.0.0", case = camel, implements = rookery_catalogue_v1) {
+  view("", {
+    title = "Catalogue",
+    summary = "The packages Rookery offers to put on a host, and a search of a package source on a host.",
+    rest = "More",
+    actions = [
+      {form = {
+        call = {method = search},
+        label = "Search a package source",
+        icon = "search",
+      }},
+    ],
+    body = [
+      {collection = {
+        call = {method = list},
+        path = [items],
+        key = [id],
+        query = [text],
+        filters = [
+          {path = [group], label = "Group", help = "Only this group, such as office or cli."},
+          {path = [sources], label = "Sources", help = "Only these sources, such as apt or npm. Empty: every source."},
+        ],
+        page = {token = [cursor], next = [next]},
+        item = {title = [label], subtitle = [id], summary = [description], badges = [[group]]},
+        columns = [[label], [id], [group], [description], [size], [curated]],
+        layout = table,
+        empty = "The catalogue has no entry that matches.",
+      }},
+    ],
+  })
+}

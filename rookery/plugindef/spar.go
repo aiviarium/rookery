@@ -446,7 +446,7 @@ func configFields(ctx context.Context, t *lang.Tree, feature string, n *lang.Nod
 func memberField(ctx context.Context, t *lang.Tree, mem lang.Member) (fieldDesc, error) {
 	ann := map[string]any{}
 	if prose(mem.Doc) != "" {
-		ann["rookery.ui.help"] = prose(mem.Doc)
+		ann["sparrow.doc"] = prose(mem.Doc)
 	}
 	var packages map[string]any
 	for _, a := range mem.Annotations {
@@ -455,7 +455,7 @@ func memberField(ctx context.Context, t *lang.Tree, mem lang.Member) (fieldDesc,
 		}
 		switch a.Name {
 		case "label":
-			ann["rookery.ui.label"] = a.Args["text"]
+			ann["sparrow.title"] = a.Args["text"]
 		case "group":
 			ann["rookery.ui.group"] = a.Args["name"]
 		case "choices":
@@ -598,7 +598,7 @@ func actionOf(ctx context.Context, t *lang.Tree, feature string, n *lang.Node, r
 			return methodDesc{}, fmt.Errorf("action %s: the %s role needs the status result", name, role)
 		}
 	}
-	ann := map[string]any{"rookery.ui.label": stringArg(n, "label"), "rookery.account": account}
+	ann := map[string]any{"sparrow.title": stringArg(n, "label"), "rookery.account": account}
 	if c := stringArg(n, "confirm"); c != "" {
 		ann["rookery.confirm"] = c
 	}

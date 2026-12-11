@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/viewsiface"
 
+	"github.com/aiviarium/rookery/rookery/hostassets"
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 )
@@ -22,70 +24,18 @@ import (
 // A call is written "method(path, ...)": the parts of its input the view
 // sets, from where, and for a stream the parts of an item its display keeps
 // an entry by and removes one by.
-var authored = []struct {
+type authoredView struct {
+	input string   // the TypeId's name, "" for none
+	calls []string // in the order the view writes its elements
+}
+
+type authoredFacet struct {
 	def   *interfaces.Def
-	views map[string]struct {
-		input string   // the TypeId's name, "" for none
-		calls []string // in the order the view writes its elements
-	}
-}{
-	{interfaces.Hosts, map[string]struct {
-		input string
-		calls []string
-	}{
-		"": {"", []string{
-			"watch() removing removed",
-			"apply(host<-item[id], check<-false)",
-			"add()",
-			"invite()",
-		}},
-		"host": {"HostId", []string{
-			"get(<-input[])",
-			"apply(host<-input[], check<-false)",
-			"apply(host<-input[], check<-true)",
-			"runAction(host<-input[])",
-			"get(<-input[])",
-			"update(id<-input[]) starting item[name], item[labels]",
-			"remove(id<-input[], destroyMachine<-false)",
-		}},
-	}},
-	{interfaces.Machines, map[string]struct {
-		input string
-		calls []string
-	}{
-		"": {"", []string{
-			"list()",
-			"destroy(<-item[id])",
-		}},
-		"machine": {"MachineId", []string{
-			"get(<-input[])",
-			"logs(id<-input[], tail<-literal, follow<-true)",
-			"refresh(<-input[])",
-			"retry(<-input[])",
-			"setPower(id<-input[])",
-			"exec(id<-input[])",
-			"destroy(<-input[])",
-		}},
-	}},
-	{interfaces.Jobs, map[string]struct {
-		input string
-		calls []string
-	}{
-		"": {"", []string{
-			"list()",
-		}},
-		"job": {"JobId", []string{
-			"get(<-input[])",
-			"get(<-input[])",
-			"watch(id<-input[], log<-true)",
-			"retry(<-input[])",
-			"cancel(<-input[])",
-		}},
-	}},
+	views map[string]authoredView
 }
 
 func TestAuthoredViews(t *testing.T) {
-	for _, a := range authored {
+	for _, a := range authoredFacets() {
 		t.Run(a.def.Name, func(t *testing.T) {
 			f := conform.Facet(a.def, "")
 			raws := viewsiface.Authored(f.Annotations)
@@ -101,6 +51,9 @@ func TestAuthoredViews(t *testing.T) {
 			sort.Strings(want)
 			if !slices.Equal(names, want) {
 				t.Fatalf("%s authors the views %q, want %q", a.def.Name, names, want)
+			}
+			if n := len(f.Annotations[viewsiface.Annotation]); n > 64<<10 {
+				t.Errorf("the views of %s are %d bytes, over the 64 KiB a facet's annotation may hold", a.def.Name, n)
 			}
 			for name, w := range a.views {
 				v, err := viewsiface.Decode(raws[name])
@@ -136,18 +89,24 @@ func TestAuthoredViews(t *testing.T) {
 						t.Errorf("view %q links to the view %q with %q, which takes %q", name, target, in, tv.input)
 					}
 				}
+				for _, l := range c.cross {
+					checkCrossLink(t, a.def.Name+" view "+strconv.Quote(name), l)
+				}
 			}
 		})
 	}
 }
 
-// Only the three facets author views; every other facet leaves its view to
-// the hub (rookery.clients.views.derived_by_default).
-func TestOnlyThreeFacetsAuthorViews(t *testing.T) {
-	want := map[string]bool{"rookery.hosts": true, "rookery.machines": true, "rookery.jobs": true}
+// The facets that author views are the ones that name them here and no other: every other facet leaves its
+// view to the hub (rookery.clients.views.derived_by_default).
+func TestOnlyTheseFacetsAuthorViews(t *testing.T) {
+	want := map[string]bool{}
+	for _, a := range authoredFacets() {
+		want[a.def.Name] = true
+	}
 	for _, d := range interfaces.All() {
 		f := conform.Facet(d, "")
-		if got := len(viewsiface.Authored(f.Annotations)) > 0; got != want[d.Name] {
+		if got := len(viewsiface.Authored(f.Annotations)) > 0; got != (want[d.Name] || platformViews[d.Name] != nil) {
 			t.Errorf("%s authors views: %v", d.Name, got)
 		}
 	}
@@ -189,6 +148,19 @@ type checker struct {
 	calls []string
 	// links maps the view each link opens to the type name of its input.
 	links map[string]string
+	// cross are the links to another facet's view.
+	cross []crossLink
+	// platformCrossed are the links that open a view of another facet (views_people_test.go).
+	platformCrossed []platformCross
+}
+
+// crossLink is a link to a view of another facet: the facet's name where the view writes it, the view, and the
+// type the one key it sets the view's input from has, after aliases.
+type crossLink struct {
+	facet string
+	view  string
+	key   uint64
+	has   bool // whether the link sets an input
 }
 
 func (c *checker) typeNamed(name string) uint64 {
@@ -312,6 +284,12 @@ func (c *checker) elements(body []viewsiface.Element, input, item *schema.TypeRe
 			for _, s := range e.Tabs {
 				c.elements(s.Body, input, item)
 			}
+		case viewsiface.ElementEmbed:
+			// What a client that runs no code draws, and the asset it runs where it does.
+			if e.Embed.Web != hostassets.DesktopAsset && e.Embed.Web != hostassets.TerminalAsset {
+				c.t.Errorf("view %q embeds the asset %q, which the host facet does not bring", c.view, e.Embed.Web)
+			}
+			c.elements(e.Embed.Fallback, input, item)
 		case viewsiface.ElementCollection:
 			c.collection(e.Collection, input, item)
 		case viewsiface.ElementRecord:
@@ -357,9 +335,28 @@ func (c *checker) thing(call *viewsiface.Call, path []uint64, input, item *schem
 // at hand.
 func (c *checker) action(a viewsiface.Action, input, item *schema.TypeRef) {
 	m := c.call(a.Call, input, item)
+	if a.Result != nil {
+		c.display(*a.Result, m.Output, input)
+	}
 	if a.Then != nil {
 		c.link(*a.Then, input, &m.Output)
 	}
+}
+
+// display checks what a result shows: the parts of the value it reaches and the elements it draws for each.
+func (c *checker) display(d viewsiface.Display, of schema.TypeRef, input *schema.TypeRef) {
+	c.t.Helper()
+	if of.Kind == schema.RefStream {
+		of = *of.Elem
+	}
+	shown := c.follow(of, d.Path, "a result")
+	if c.settle(shown).Kind == schema.RefList {
+		shown = *c.settle(shown).Elem
+	}
+	for _, p := range d.Fields {
+		c.follow(shown, p, "a result's field")
+	}
+	c.elements(d.Each, input, &shown)
 }
 
 // form checks a form: its load, made first, whose result its initial values
@@ -371,8 +368,19 @@ func (c *checker) form(f viewsiface.Form, input, item *schema.TypeRef) {
 		start = &out
 	}
 	var initial []string
+	m, _ := c.f.Method(f.Call.Method)
+	if m == nil {
+		c.t.Fatalf("view %q calls the method %d, which the facet does not have", c.view, f.Call.Method)
+	}
 	for _, a := range f.Initial {
+		c.follow(m.Input, a.To, m.Name+"'s input")
 		initial = append(initial, c.source(a.From, input, start))
+	}
+	for _, x := range f.Fields {
+		c.follow(m.Input, x.Path, m.Name+"'s input")
+		if x.Options != nil {
+			c.collection(*x.Options, input, nil)
+		}
 	}
 	c.action(f.Action, input, item)
 	if len(initial) > 0 {
@@ -412,6 +420,16 @@ func (c *checker) collection(x viewsiface.Collection, input, item *schema.TypeRe
 	}
 	if stream {
 		c.keys(x, *cur)
+	}
+	if x.Call != nil {
+		m, _ := c.f.Method(x.Call.Method)
+		if x.Query != nil {
+			c.follow(m.Input, x.Query, "a collection's query")
+		}
+		if x.Page != nil {
+			c.follow(m.Input, x.Page.Token, "a collection's page token")
+			c.follow(m.Output, x.Page.Next, "a collection's next page")
+		}
 	}
 	if x.Open != nil {
 		c.link(*x.Open, input, &thing)
@@ -471,6 +489,33 @@ func (c *checker) keys(x viewsiface.Collection, item schema.TypeRef) {
 // link checks a link's input: the type its view takes, set from values at
 // hand.
 func (c *checker) link(l viewsiface.ViewLink, input, item *schema.TypeRef) {
+	if l.Facet != nil {
+		x := crossLink{view: l.View}
+		if l.Facet.Tag == viewsiface.SourceValue {
+			x.facet = l.Facet.Value.Text
+		} else {
+			c.source(*l.Facet, input, item)
+		}
+		if l.Input != nil {
+			if l.Input.Type != 0 || len(l.Input.Set) != 1 || len(l.Input.Set[0].To) != 0 {
+				c.t.Fatalf("view %q links to another facet's view with more than one key", c.view)
+			}
+			from := l.Input.Set[0].From
+			c.source(from, input, item)
+			x.has = true
+			switch from.Tag {
+			case viewsiface.SourceItem:
+				x.key = c.settle(c.follow(*item, from.Path, "a link's key")).ID
+			case viewsiface.SourceInput:
+				x.key = c.settle(c.follow(*input, from.Path, "a link's key")).ID
+			default:
+				c.t.Fatalf("view %q links to another facet's view with a literal key", c.view)
+			}
+		}
+		c.cross = append(c.cross, x)
+		c.platformCrossed = append(c.platformCrossed, c.platformCrossOf(l, input, item))
+		return
+	}
 	in := ""
 	if l.Input != nil {
 		in = c.typeName(l.Input.Type)

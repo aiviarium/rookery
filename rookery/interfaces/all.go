@@ -5,7 +5,7 @@ import "github.com/aiviarium/sparrow/go/schema"
 // The interfaces, in the order of the reference.
 var (
 	// Host is the host controller.
-	Host = define("rookery.host", "1.24.0", "host.<id>, published by rookeryd on every managed host",
+	Host = define("rookery.host", "1.25.0", "host.<id>, published by rookeryd on every managed host",
 		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
 		retire(schema.SpaceType, 430, 445).retire(schema.SpaceMethod, 420, 427).
 		retire(schema.SpaceType, 192, 197).retire(schema.SpaceMethod, 80, 83).retire(schema.SpaceService, 10, 10).
@@ -17,19 +17,19 @@ var (
 	Feature = define("rookery.feature", "1.1.0", "host.<id>.f2.<plugin>.<feature>, published by rookeryd for each feature its last apply applied",
 		"An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply, its actions' availability and the last account result). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal.")
 	// Hosts is the hosts Rookery keeps.
-	Hosts = define("rookery.hosts", "1.8.0", "rookery.hosts on node rookery",
+	Hosts = define("rookery.hosts", "1.9.0", "rookery.hosts on node rookery",
 		"The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.")
 	// Profiles is hosts' profiles.
-	Profiles = define("rookery.profiles", "1.4.0", "rookery.profiles on node rookery",
+	Profiles = define("rookery.profiles", "1.5.0", "rookery.profiles on node rookery",
 		"Hosts' profiles, with revisions: what an apply makes of a host. And the catalogue of host types, role settings and plugin features a profile can hold.")
 	// Provisioners is the provisioner facets at the hub.
-	Provisioners = define("rookery.provisioners", "1.0.0", "rookery.provisioners on node rookery",
+	Provisioners = define("rookery.provisioners", "1.1.0", "rookery.provisioners on node rookery",
 		"The provisioner facets at the hub, with the caller's level on each and a check of its engine. Rookery stores no provisioners.")
 	// Machines is what provisioners made.
-	Machines = define("rookery.machines", "1.1.0", "rookery.machines on node rookery",
+	Machines = define("rookery.machines", "1.3.0", "rookery.machines on node rookery",
 		"The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.")
 	// Services is Docker services on hosts.
-	Services = define("rookery.services", "1.3.0", "rookery.services on node rookery",
+	Services = define("rookery.services", "1.4.0", "rookery.services on node rookery",
 		"Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.").
 		retire(schema.SpaceSigil, 400, 400)
 	// Plugins is plugin sources and installed plugins.
@@ -47,10 +47,10 @@ var (
 	Packages = define("rookery.packages", "1.0.0", "host.<id>.packages, published by rookeryd for the packages its package managers can search",
 		"Packages from a host's sources: apt through apt-cache, npm through its registry, and pipx through PyPI, with descriptions, approximate installed sizes and what is installed.")
 	// Secrets is sealed secrets.
-	Secrets = define("rookery.secrets", "1.0.0", "rookery.secrets on node rookery",
+	Secrets = define("rookery.secrets", "1.1.0", "rookery.secrets on node rookery",
 		"Secrets sealed at rest, globally for a namespace or for one person.")
 	// Accounts is the embedded issuer's accounts.
-	Accounts = define("rookery.accounts", "1.2.0", "rookery.accounts on node rookery",
+	Accounts = define("rookery.accounts", "1.3.0", "rookery.accounts on node rookery",
 		"The accounts at the issuer the server serves: list, invite, deactivate, reactivate, remove, reset a sign-in, change a role and end a pause, for administrators, and each signed-in person's own credentials. A server that trusts another issuer answers every method with unavailable.")
 	// Jobs is jobs and leases.
 	Jobs = define("rookery.jobs", "1.2.0", "rookery.jobs on node rookery",
@@ -62,9 +62,9 @@ var (
 	Release = define("rookery.release", "1.0.0", "rookery.release on node rookery",
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.13.0", "rookery.server on node rookery",
-		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.").
-		retire(schema.SpaceType, 139, 140).retire(schema.SpaceType, 142, 143).retire(schema.SpaceType, 145, 145).retire(schema.SpaceType, 593, 593).retire(schema.SpaceMethod, 13, 14)
+	Server = define("rookery.server", "1.14.0", "rookery.server on node rookery",
+		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, what is wrong with the installation, and moving its hosts to a new address.").
+		retire(schema.SpaceType, 139, 140).retire(schema.SpaceType, 142, 143).retire(schema.SpaceType, 145, 145).retire(schema.SpaceType, 593, 593).retire(schema.SpaceMethod, 7, 7).retire(schema.SpaceMethod, 11, 11).retire(schema.SpaceMethod, 13, 14)
 	// Local is the local socket's own facet.
 	Local = define("rookery.local", "1.1.0", "rookery.local on rookery serve's local socket",
 		"This rookery serve's own state, on the local socket only, for the CLI on the same machine.")

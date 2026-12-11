@@ -7,8 +7,10 @@ include("../lib.spar")
 /// The server's rookery program.
 release: service {
   /// The version and the programs the server offers.
+  @effect(read)
   current(): call(Release)
   /// The program for one system as a byte stream. Check it against its sha256 before running it.
+  @effect(read)
   download(request: DownloadRequest): call(Download)
   /// Turns updating hosts as they link on or off.
   set_auto_update(request: Bool): call(Release)
@@ -23,6 +25,7 @@ Build: type {
   /// The SHA-256 of the program.
   sha256: Bytes
   /// Its size in bytes.
+  @unit("By")
   size: u64
 }
 
@@ -77,4 +80,36 @@ rookery_release_v1: sparrow.interface("rookery.release", version = "1.0.0", case
 /// The server's rookery program, for each system.
 @display("Release")
 @icon("milestone")
-rookery_release: sparrow.facet("rookery.release", version = "1.0.0", case = camel, implements = rookery_release_v1) {}
+rookery_release: sparrow.facet("rookery.release", version = "1.0.0", case = camel, implements = rookery_release_v1) {
+  view("", {
+    title = "Release",
+    summary = "The version of Rookery this server offers its hosts, and the programs it holds for each system.",
+    rest = "More",
+    body = [
+      {record = {
+        call = {method = current},
+        item = {title = [version]},
+        groups = [
+          {title = "Offered", fields = [[version], [auto_update]]},
+        ],
+        actions = [
+          {action = {call = {method = set_auto_update, set = [{to = [], from = {value = {bool = true}}}]}, label = "Update hosts as they link", icon = "toggle-right"}},
+          {action = {call = {method = set_auto_update, set = [{to = [], from = {value = {bool = false}}}]}, label = "Stop updating hosts as they link", icon = "toggle-left"}},
+        ],
+      }},
+      {section = {title = "Programs", summary = "One for each system the server holds. Check a download against its SHA-256 before running it.", body = [
+        {collection = {
+          call = {method = current},
+          path = [builds],
+          item = {title = [os], subtitle = [arch]},
+          columns = [[os], [arch], [size], [sha256]],
+          layout = table,
+          actions = [
+            {action = {call = {method = download, set = [{to = [os], from = {item = [os]}}, {to = [arch], from = {item = [arch]}}]}, label = "Download", icon = "download"}},
+          ],
+          empty = "The server holds no program.",
+        }},
+      ]}},
+    ],
+  })
+}

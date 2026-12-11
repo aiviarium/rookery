@@ -4,9 +4,9 @@
 
 Documents of any media type, with metadata, a preview and a search text: records, content as a byte stream or as text with its revision, edits at the revision they read, texts that workers give later, and saved versions.
 
-- Version: 2.0.0
+- Version: 2.1.0
 - Implemented by: rookery.documents on node rookery
-- Hash: `015bc296899e97765e8de6b7ef9203a66befc5f646200e450bd720103eb3e4cf5b`
+- Hash: `01e284fd1e8be6697795a66431a50b6bd91e1c247288156b248b52bfc9daff57b2`
 - Vectors: [vectors/rookery.documents@2.json](../vectors/rookery.documents@2.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -29,6 +29,8 @@ Documents: content of any media type with an id, a title, metadata, a preview an
 | 9 | `versions` | [DocumentId](#documentid) | list<[Version](#version)> | use | not_found | A document's saved versions, newest first. (idempotent) |
 | 10 | `saveVersion` | [SaveVersion](#saveversion) | [Version](#version) | use | not_found, permission_denied | Saves the document's content now as a named version. |
 | 11 | `restore` | [RestoreVersion](#restoreversion) | [Version](#version) | use | not_found, permission_denied | Makes a saved version the document's content again, saving the content before it as a version. |
+| 12 | `createText` | [CreateText](#createtext) | [DocumentInfo](#documentinfo) | use | invalid_argument, not_found, permission_denied, resource_exhausted | Makes a document from text, as create does, for a person who types it and a client that sends no byte streams. |
+| 13 | `editText` | [EditText](#edittext) | [Edited](#edited) | use | aborted, invalid_argument, not_found, permission_denied, resource_exhausted | Replaces a document's content with text, as edit does, at the revision it was read at. |
 
 ## Types
 
@@ -279,4 +281,28 @@ struct 144. Going back to a version.
 |---|---|---|---|
 | 0 | `id` | [DocumentId](#documentid) | The document. |
 | 1 | `version` | uuid | The version. |
+
+### CreateText
+
+struct 145. A document to make from text.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `parent` | [Uri](#uri) | The entity to attach it to. |
+| 1 | `space` | [SpaceId](#spaceid), optional | Its space. The parent's by default. |
+| 2 | `title` | string, optional | Its title. With none, the first line of its text, else Untitled. |
+| 3 | `mediaType` | string, optional | The media type of its content. text/markdown by default. |
+| 4 | `text` | string | Its content, at most 1 MiB. |
+| 5 | `metadata` | [ValueMap](#valuemap), optional | Values to attach to it, of at most 64 KiB encoded. |
+
+### EditText
+
+struct 146. A document's new content, as text.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | [DocumentId](#documentid) | The document. |
+| 1 | `revision` | uint | The revision the content was read at. |
+| 2 | `mediaType` | string, optional | The media type of the new content. The current one by default. |
+| 3 | `text` | string | The new content, at most 1 MiB. |
 

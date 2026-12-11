@@ -63,6 +63,8 @@ The feature's id is its node's name, `engine`, and its description is the node's
 | A doc comment | What the field is for |
 | `= value` | The value a profile gets when it gives none. A field without one, and not optional, is required |
 
+Rookery writes the label as `sparrow.title`, the doc comment as `sparrow.doc` and a multi-line field as the `multiline` format of `sparrow.constraints`. The default, the choices and the group have no word in Sparrow's descriptions, so they stay `rookery.ui.default`, `rookery.ui.choices` and `rookery.ui.group`.
+
 A profile sets them as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`. Every field has a value: the profile's or its default.
 
 ### Secrets {#secret_fields}

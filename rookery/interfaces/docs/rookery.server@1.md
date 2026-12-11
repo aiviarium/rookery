@@ -2,11 +2,11 @@
 
 # rookery.server@1
 
-The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.
+The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, what is wrong with the installation, and moving its hosts to a new address.
 
-- Version: 1.13.0
+- Version: 1.14.0
 - Implemented by: rookery.server on node rookery
-- Hash: `0177bd255cdb83c9dc0a02acb1dc6bc4273c97a7cb9c0db6c363ab74e6a3580720`
+- Hash: `01cbffa27f1c782d632b266e2f3752d83cd8c776b979be470f1e52dfb2970f6106`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -24,13 +24,12 @@ The server itself.
 | 4 | `backup` | unit | [ServerBackup](#serverbackup) | manage | unavailable | A backup of the server as a byte stream: a consistent copy of Rookery's state, which holds the built-in issuer's accounts and the files its sealed values need. It holds secrets: keep it safe. Admins only. Check it against its sha256. |
 | 5 | `problems` | unit | list<[ServerProblem](#serverproblem)> | manage |  | The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only. (idempotent) |
 | 6 | `backups` | unit | list<[Backup](#backup)> | manage |  | The backups in the server's backups folder, newest first. Admins only. (idempotent) |
-| 7 | `restore` | string | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, not_found, unavailable | Restores a backup from the server's backups folder: the state and the keys go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. |
 | 8 | `downloadBackup` | [DownloadBackupInput](#downloadbackupinput) | [BackupData](#backupdata) | manage | invalid_argument, not_found, unavailable | A backup's bytes from the server's backups folder, as a byte stream, after its record. Admins only. Check it against its manifest. |
 | 9 | `uploadBackup` | [BackupPut](#backupput) | [Backup](#backup) | manage | already_exists, invalid_argument, unavailable | Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't rookery-backup-<UTC time>.tar.gz. Answers the backup it kept. Admins only. |
 | 10 | `move` | [Move](#move) | [MoveResult](#moveresult) | manage | invalid_argument, unavailable | Tells every connected host the new hub address, with this server's current one as its fallback, and answers each host's result and the hosts it could not reach, by name. Hosts that are not connected keep the old address until `rookery host rehome`. Admins only. |
-| 11 | `restoreHere` | string | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, not_found, unavailable | Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. |
 | 12 | `setEdgeAddress` | string | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only. |
-| 15 | `restoreBackup` | [RestoreBackup](#restorebackup) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, not_found, unavailable | Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields when keep_address is set, and over an install that holds hosts or users when force is set: restore and restore_here refuse such an install. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. |
+| 15 | `restoreBackup` | [RestoreBackup](#restorebackup) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, not_found, unavailable | Restores a backup from the server's backups folder: the state and the keys go back, with the server stopped and started again. It keeps this machine's own address fields from server.json when keep_address is set, for a server moved here from another address, and restores over an install that holds hosts or users only when force is set. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. |
+| 16 | `health` | unit | [ServerHealth](#serverhealth) | manage |  | What is wrong with the installation, errors before warnings: a failed release check or upgrade, a relay link that is down, hosts that are not linked or quarantine a facet, a plugin that failed, the last failed jobs and what the server logged as an error. An empty list is a healthy one. Admins only. The first thing to read when something misbehaves. (idempotent) |
 
 ## Types
 
@@ -214,8 +213,36 @@ struct 146. A backup to restore, and how.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `name` | string | Its file name in the server's backups folder, rookery-backup-<UTC time>.tar.gz. |
-| 1 | `keepAddress` | bool, optional | Keep this machine's own address fields from server.json, as restore_here does. |
+| 1 | `keepAddress` | bool, optional | Keep this machine's own address fields from server.json, for a server moved here from another address. |
 | 2 | `force` | bool, optional | Restore even over an install that holds hosts or users, replacing them. |
+
+### HealthLevel
+
+enum 147. How bad a finding is.
+
+| Sigil | Value | |
+|---|---|---|
+| 133 | `error` | Something is broken, or lost. |
+| 134 | `warning` | Something needs a look, and nothing is lost yet. |
+
+### HealthFinding
+
+struct 148. One thing wrong, and what it is about.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `level` | [HealthLevel](#healthlevel) | How bad it is. |
+| 1 | `subject` | string | What it is about, such as server, host studio, plugin docker, job apply or server log. |
+| 2 | `message` | string | What is wrong, in a sentence for people. |
+
+### ServerHealth
+
+struct 149. What is wrong with the installation, as of one moment.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `at` | timestamp | When it was read. |
+| 1 | `findings` | list<[HealthFinding](#healthfinding)> | The findings, errors first. Empty when nothing is wrong. |
 
 ### Backup
 

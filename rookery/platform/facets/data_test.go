@@ -161,6 +161,12 @@ func TestDataFacet(t *testing.T) {
 	if len(l) != 1 || e.fields("rookery.spaces", "SpaceInfo", l[0])["personal"] != true {
 		t.Fatalf("mo's spaces %v", l)
 	}
+	// Users.me names that space, which a client opens from the person's page.
+	me := e.fields("rookery.users", "Me", e.must(mo, "rookery.users", "Users.me", nil))
+	own := e.fields("rookery.spaces", "SpaceInfo", e.must(mo, "rookery.spaces", "Spaces.get", sp.MustUnion("SpaceRef", "id", me["personalSpace"])))
+	if own["personal"] != true || own["id"] != me["personalSpace"] {
+		t.Fatalf("Users.me names the personal space %v, which Spaces.get answers as %v", me["personalSpace"], own)
+	}
 	kinds := e.must(mo, "rookery.spaces", "Spaces.kinds", nil).([]any)
 	// The board app's board, then the platform's own project.
 	if len(kinds) != 2 || e.fields("rookery.spaces", "SpaceKind", kinds[0])["kind"] != "board" ||

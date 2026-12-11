@@ -107,6 +107,7 @@ const tasksManifest = `{
        "transitions": {"todo": ["doing", "done"], "doing": ["done", "todo"]}},
       {"name": "points", "type": "integer", "min": 0},
       {"name": "weight", "type": "number"},
+      {"name": "pinned", "type": "boolean"},
       {"name": "key", "type": "text", "unique": true},
       {"name": "labels", "type": "refs", "to": "label"},
       {"name": "parent", "type": "ref", "to": "task"},
@@ -275,7 +276,7 @@ func mustDecl(s string) data.Declarations {
 func writes(t *testing.T, open func() Backend) {
 	e := setup(t, open)
 	ctx := e.ctx
-	r := e.insert(t, e.ann, api.Values{"title": "first", "points": int64(3), "labels": []any{"bug", "label://ui", "bug"},
+	r := e.insert(t, e.ann, api.Values{"title": "first", "points": int64(3), "labels": []any{"bug", "label://ui", "bug"}, "pinned": true,
 		"due": "2026-12-01", "at": "2026-11-29T10:00:00Z", "meta": map[string]any{"a": int64(1)}, "raw": []byte{0, 1},
 		"body": map[string]any{"type": "doc", "content": []any{map[string]any{"type": "text", "text": "hello world"}}}})
 	if r.Rev != 1 || r.Values["n"] != int64(1) || r.Values["status"] != "todo" || r.CreatedBy != "user:ann" || *r.Space != e.space {
@@ -289,6 +290,9 @@ func writes(t *testing.T, open func() Backend) {
 	}
 	if m := r.Values["meta"].(map[string]any); m["a"] != int64(1) {
 		t.Fatalf("meta %v", m)
+	}
+	if r.Values["pinned"] != true {
+		t.Fatalf("a boolean %#v", r.Values["pinned"])
 	}
 	r2 := e.insert(t, e.ann, api.Values{"title": "second"})
 	if r2.Values["n"] != int64(2) {
@@ -541,9 +545,9 @@ func access(t *testing.T, open func() Backend) {
 func queries(t *testing.T, open func() Backend) {
 	e := setup(t, open)
 	ctx := e.ctx
-	parent := e.insert(t, e.ann, api.Values{"title": "the parent"})
+	parent := e.insert(t, e.ann, api.Values{"title": "the parent", "pinned": false})
 	for i, title := range []string{"alpha apples", "beta bananas", "gamma grapes", "delta dates", "epsilon eggs"} {
-		vals := api.Values{"title": title, "points": int64(i), "weight": float64(i) / 2, "parent": "task://" + filter.FormatUUID(parent.ID)}
+		vals := api.Values{"title": title, "points": int64(i), "weight": float64(i) / 2, "pinned": i%2 == 0, "parent": "task://" + filter.FormatUUID(parent.ID)}
 		if i%2 == 0 {
 			vals["status"] = "doing"
 		}
@@ -564,6 +568,18 @@ func queries(t *testing.T, open func() Backend) {
 		map[string]any{"status": "doing"}, map[string]any{"title": map[string]any{"in": []any{"beta bananas"}}}}}}))
 	if len(p.Rows) != 4 {
 		t.Fatalf("or %d", len(p.Rows))
+	}
+	// A boolean comes back as one, not as the 0 or 1 a store may keep, and is found by equality.
+	for _, pinned := range []bool{true, false} {
+		p = must[data.Page](t)(e.d.Find(ctx, e.ann, data.Query{Collection: e.tasksRef, Where: map[string]any{"pinned": pinned}}))
+		if len(p.Rows) != 3 {
+			t.Fatalf("pinned %v found %d rows", pinned, len(p.Rows))
+		}
+		for _, r := range p.Rows {
+			if r.Values["pinned"] != pinned {
+				t.Fatalf("pinned %v read back as %#v", pinned, r.Values["pinned"])
+			}
+		}
 	}
 	p = must[data.Page](t)(e.d.Find(ctx, e.ann, data.Query{Collection: e.tasksRef, Search: "grapes"}))
 	if len(p.Rows) != 1 || p.Rows[0].Values["title"] != "gamma grapes" {

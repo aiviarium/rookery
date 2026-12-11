@@ -4,9 +4,9 @@
 
 Notifications in a person's inbox, answers, preferences, and a stream of new ones.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.notify on node rookery
-- Hash: `0137a579292f7c5a4472804eab31cc1914a934089242cb07864d129fded556f3a6`
+- Hash: `01c7959750b8dfe4c56e44371abadcf3c38f907089fdec346c4f3b909ee0c3934e`
 - Vectors: `rookery/interfaces/vectors/rookery.notify@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

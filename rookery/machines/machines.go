@@ -54,16 +54,17 @@ type machinesFacet struct {
 func Build(d facet.Deps) (*node.Facet, error) {
 	f := &machinesFacet{d: d, t: sval.New(conform.Facet(interfaces.Machines, Name)), s: store.Store{P: d.State}}
 	return conform.Bind(interfaces.Machines, Name, map[string]session.Handler{
-		"Machines.list":     session.HandlerFunc(f.list),
-		"Machines.get":      session.HandlerFunc(f.get),
-		"Machines.create":   session.HandlerFunc(f.create),
-		"Machines.destroy":  session.HandlerFunc(f.destroy),
-		"Machines.setPower": session.HandlerFunc(f.setPower),
-		"Machines.refresh":  session.HandlerFunc(f.refresh),
-		"Machines.exec":     session.HandlerFunc(f.exec),
-		"Machines.logs":     session.HandlerFunc(f.logs),
-		"Machines.connect":  session.HandlerFunc(f.connect),
-		"Machines.retry":    session.HandlerFunc(f.retry),
+		"Machines.list":          session.HandlerFunc(f.list),
+		"Machines.ofProvisioner": session.HandlerFunc(f.ofProvisioner),
+		"Machines.get":           session.HandlerFunc(f.get),
+		"Machines.create":        session.HandlerFunc(f.create),
+		"Machines.destroy":       session.HandlerFunc(f.destroy),
+		"Machines.setPower":      session.HandlerFunc(f.setPower),
+		"Machines.refresh":       session.HandlerFunc(f.refresh),
+		"Machines.exec":          session.HandlerFunc(f.exec),
+		"Machines.logs":          session.HandlerFunc(f.logs),
+		"Machines.connect":       session.HandlerFunc(f.connect),
+		"Machines.retry":         session.HandlerFunc(f.retry),
 	})
 }
 
@@ -154,6 +155,21 @@ func (f *machinesFacet) list(ctx context.Context, call *session.ServerCall) (any
 	if err != nil {
 		return nil, err
 	}
+	return f.page(ctx, call, q)
+}
+
+// ofProvisioner is the first page of list for one provisioner's machines.
+func (f *machinesFacet) ofProvisioner(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	name, _ := in.(string)
+	return f.page(ctx, call, map[string]any{"provisioner": name})
+}
+
+// page is the machines a query selects that the caller may view.
+func (f *machinesFacet) page(ctx context.Context, call *session.ServerCall, q map[string]any) (any, error) {
 	all, err := f.s.List(ctx)
 	if err != nil {
 		return nil, err
@@ -640,7 +656,8 @@ func (f *machinesFacet) exec(ctx context.Context, call *session.ServerCall) (any
 	if stderr == nil {
 		stderr = []byte{}
 	}
-	return f.t.Struct("ExecResult", map[string]any{"exit": int64(code), "stdout": stdout, "stderr": stderr})
+	return f.t.Struct("ExecResult", map[string]any{"exit": int64(code), "stdout": stdout, "stderr": stderr,
+		"stdoutText": sval.Text(stdout), "stderrText": sval.Text(stderr)})
 }
 
 func (f *machinesFacet) logs(ctx context.Context, call *session.ServerCall) (any, error) {

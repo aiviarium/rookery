@@ -216,12 +216,12 @@ func TextOf(v rk.Values, name string) string {
 func BoolOf(v rk.Values, name string) bool { b, _ := v[name].(bool); return b }
 
 // Arg is an optional field of a provisioner's arguments struct, with
-// rookery.ui.label and rookery.ui.help, and rookery.ui.default unless def
+// sparrow.title and sparrow.doc, and rookery.ui.default unless def
 // is nil. Its Tag is set by the facet.
 func Arg(name string, t schema.TypeRef, label, help string, def any) schema.Field {
-	a := schema.Annotations{"rookery.ui.label": cbor.AppendText(nil, label)}
+	a := schema.Annotations{"sparrow.title": cbor.AppendText(nil, label)}
 	if help != "" {
-		a["rookery.ui.help"] = cbor.AppendText(nil, help)
+		a["sparrow.doc"] = cbor.AppendText(nil, help)
 	}
 	if def != nil {
 		b, err := cbor.AppendValue(nil, def)

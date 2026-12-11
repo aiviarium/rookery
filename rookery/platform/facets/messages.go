@@ -581,7 +581,11 @@ func (f *messagesFacet) messages(ctx context.Context, call *session.ServerCall, 
 	for n, x := range list {
 		out[n] = f.messageOut(x, c.by())
 	}
-	return f.mustStruct("MessagePage", map[string]any{"messages": out, "more": more, "version": uint64(version)}), nil
+	page := map[string]any{"messages": out, "more": more, "version": uint64(version)}
+	if more && q.After == 0 {
+		page["next"] = uint64(list[0].Seq)
+	}
+	return f.mustStruct("MessagePage", page), nil
 }
 
 func (f *messagesFacet) message(ctx context.Context, call *session.ServerCall, c caller) (any, error) {

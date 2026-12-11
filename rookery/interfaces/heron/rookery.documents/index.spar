@@ -1,4 +1,4 @@
-// rookery.documents 2.0.0: documents of any media type, with metadata, a
+// rookery.documents 2.1.0: documents of any media type, with metadata, a
 // preview and a search text, their content kept as blobs.
 
 import("std/sparrow@3", "std/site@2")
@@ -22,6 +22,10 @@ documents: service {
   read_text(request: ReadText): call(DocumentText)
   /// Replaces a document's content, with its media type and texts, when it is still at the revision the call names. Otherwise it changes nothing and fails with aborted and the current revision.
   edit(request: EditDocument): call(Edited)
+  /// Makes a document from text, as create does, for a person who types it and a client that sends no byte streams.
+  create_text(request: CreateText): call(DocumentInfo)
+  /// Replaces a document's content with text, as edit does, at the revision it was read at.
+  edit_text(request: EditText): call(Edited)
   /// Sets the preview or search text of the content at the revision the call names, as a worker that reads the content gives them. Otherwise it changes nothing and fails with aborted and the current revision.
   describe(request: Describe): call(Edited)
   /// A document's saved versions, newest first.
@@ -52,6 +56,7 @@ DocumentInfo: type {
   /// The media type of its content, such as text/markdown, text/html or application/pdf.
   media_type: String
   /// The size of its content in bytes.
+  @unit("By")
   size: u64
   /// The SHA-256 of its content.
   sha256: Bytes
@@ -60,6 +65,7 @@ DocumentInfo: type {
   /// A short plain text that shows what it holds, of at most 4 KiB. Absent until it is given or derived.
   preview?: String
   /// The size of its search text in bytes. Absent when it has none.
+  @unit("By")
   search_size?: u64
   /// The values apps and people attach to it.
   metadata: ValueMap
@@ -136,8 +142,10 @@ ReadDocument: type {
   /// At this saved version. Absent: as it is now.
   version?: Uuid
   /// From this byte.
+  @unit("By")
   offset?: u64
   /// At most this many bytes.
+  @unit("By")
   length?: u64
 }
 
@@ -148,6 +156,7 @@ DocumentData: type {
   /// The media type of the bytes: the content's, or text/plain for the search text.
   media_type: String
   /// The size of the whole part in bytes.
+  @unit("By")
   size: u64
   /// The revision of the content: at a saved version, the revision the document is at now.
   revision: u64
@@ -172,8 +181,10 @@ DocumentText: type {
   /// Its title.
   title: String
   /// The media type of the text: the content's, or text/plain for the search text.
+  @role(media_type)
   media_type: String
   /// The text.
+  @role(body)
   text: String
   /// The revision of the content: at a saved version, the revision the document is at now.
   revision: u64
@@ -193,6 +204,36 @@ EditDocument: type {
   preview?: String
   /// Its search text. Derived from text content when absent, else none.
   search_text?: Body
+}
+
+/// A document to make from text.
+CreateText: type {
+  /// The entity to attach it to.
+  parent: Uri
+  /// Its space. The parent's by default.
+  space?: SpaceId
+  /// Its title. With none, the first line of its text, else Untitled.
+  title?: String
+  /// The media type of its content. text/markdown by default.
+  media_type?: String
+  /// Its content, at most 1 MiB.
+  @format(multiline)
+  text: String
+  /// Values to attach to it, of at most 64 KiB encoded.
+  metadata?: ValueMap
+}
+
+/// A document's new content, as text.
+EditText: type {
+  /// The document.
+  id: DocumentId
+  /// The revision the content was read at.
+  revision: u64
+  /// The media type of the new content. The current one by default.
+  media_type?: String
+  /// The new content, at most 1 MiB.
+  @format(multiline)
+  text: String
 }
 
 /// Texts for a document's content.
@@ -238,6 +279,7 @@ Version: type {
   /// The media type of its content.
   media_type: String
   /// The size of its content in bytes.
+  @unit("By")
   size: u64
   /// Its preview.
   preview?: String
@@ -259,7 +301,7 @@ RestoreVersion: type {
   version: Uuid
 }
 
-rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.0.0", case = camel, doc_key = "doc") {
+rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.1.0", case = camel, doc_key = "doc") {
   service(documents, id = 0, name = "Documents") {
     create = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
@@ -289,6 +331,14 @@ rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.0.0", 
       annotation("sparrow.level", "use")
     }
     edit = method<unwrap>(7) {
+      annotation("rookery.errors", ["aborted", "invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
+      annotation("sparrow.level", "use")
+    }
+    create_text = method<unwrap>(12) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
+      annotation("sparrow.level", "use")
+    }
+    edit_text = method<unwrap>(13) {
       annotation("rookery.errors", ["aborted", "invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
       annotation("sparrow.level", "use")
     }
@@ -333,6 +383,8 @@ rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.0.0", 
   Version = struct(142)
   SaveVersion = struct(143)
   RestoreVersion = struct(144)
+  CreateText = struct(145)
+  EditText = struct(146)
 }
 
 // The facet of the interface, described for those who list facets
@@ -340,4 +392,116 @@ rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.0.0", 
 /// Documents: content of any media type with metadata, a preview and a search text, and their versions.
 @display("Documents")
 @icon("file-text")
-rookery_documents: sparrow.facet("rookery.documents", version = "2.0.0", case = camel, implements = rookery_documents_v2) {}
+rookery_documents: sparrow.facet("rookery.documents", version = "2.1.0", case = camel, implements = rookery_documents_v2) {
+  // Documents hang off a place, a space or another document, so they are listed by that place's
+  // address: from its page, or typed here.
+  view("", {
+    title = "Documents",
+    summary = "Content of any type kept in a place, with its versions. Open the documents of a space from the space, or of any place by its address.",
+    actions = [
+      {form = {
+        call = {method = create_text},
+        label = "New text document",
+        icon = "file-plus",
+        fields = [{path = [parent], label = "In", help = "A place's address, such as space://0189...", control = text}, {path = [title]}, {path = [media_type], help = "text/markdown unless you say otherwise."}, {path = [text]}],
+        then = {view = "document", input = {type = DocumentId, set = [{to = [], from = {item = [id]}}]}},
+      }},
+    ],
+    body = [
+      {section = {title = "Documents of a place", summary = "By its address, such as space://0189....", body = [
+        {form = {
+          call = {method = list},
+          label = "Show",
+          icon = "folder-open",
+          fields = [{path = [], label = "Place"}],
+          result = {fields = [[title], [media_type], [size], [updated_at]], each = [{link = {view = "document", label = "Open", input = {type = DocumentId, set = [{to = [], from = {item = [id]}}]}}}]},
+        }},
+      ]}},
+    ],
+    rest = "More",
+  })
+
+  view("of", {
+    title = "Documents of a place",
+    input = Uri,
+    body = [
+      {collection = {
+        call = {method = list, set = [{to = [], from = {input = []}}]},
+        key = [id],
+        item = {title = [title], subtitle = [media_type], time = [updated_at]},
+        columns = [[title], [media_type], [size], [level], [updated_at]],
+        layout = table,
+        open = {view = "document", input = {type = DocumentId, set = [{to = [], from = {item = [id]}}]}},
+        actions = [
+          {action = {call = {method = delete, set = [{to = [], from = {item = [id]}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this document and its versions?"}},
+        ],
+        add = {call = {method = create_text, set = [{to = [parent], from = {input = []}}]}, label = "New text document", icon = "file-plus", fields = [{path = [title]}, {path = [media_type]}, {path = [text]}]},
+        empty = "No documents here yet.",
+      }},
+    ],
+  })
+
+  view("document", {
+    title = "Document",
+    input = DocumentId,
+    actions = [
+      {action = {call = {method = read, set = [{to = [id], from = {input = []}}]}, label = "Download", icon = "download"}},
+      {form = {
+        call = {method = edit_text, set = [{to = [id], from = {input = []}}]},
+        load = {method = read_text, set = [{to = [id], from = {input = []}}]},
+        initial = [{to = [text], from = {item = [text]}}, {to = [revision], from = {item = [revision]}}],
+        fields = [{path = [text]}],
+        label = "Edit the text",
+        icon = "pencil",
+      }},
+      {form = {
+        call = {method = update, set = [{to = [id], from = {input = []}}]},
+        load = {method = get, set = [{to = [], from = {input = []}}]},
+        initial = [{to = [title], from = {item = [title]}}],
+        fields = [{path = [title]}],
+        label = "Rename",
+        icon = "tag",
+      }},
+      {form = {
+        call = {method = update, set = [{to = [id], from = {input = []}}]},
+        label = "Move",
+        icon = "folder-input",
+        fields = [{path = [parent], help = "The address of the space or document to move it to."}, {path = [after]}, {path = [before]}],
+      }},
+      {form = {call = {method = save_version, set = [{to = [id], from = {input = []}}]}, label = "Save a version", icon = "save"}},
+      {action = {call = {method = delete, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this document and its versions?", then = {view = ""}}},
+    ],
+    body = [
+      {record = {
+        call = {method = get, set = [{to = [], from = {input = []}}]},
+        item = {title = [title], subtitle = [media_type], time = [updated_at]},
+        groups = [
+          {title = "Document", fields = [[title], [media_type], [size], [revision], [level], [space], [parent], [uri]]},
+          {title = "History", fields = [[created_at], [created_by], [updated_at]]},
+          {title = "Details", fields = [[preview], [metadata], [sha256]]},
+        ],
+        actions = [
+          {link = {facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", input = {set = [{to = [], from = {item = [uri]}}]}}},
+          {link = {view = "of", label = "Documents inside it", icon = "files", input = {type = Uri, set = [{to = [], from = {item = [uri]}}]}}},
+        ],
+      }},
+      {section = {title = "Text", summary = "Shown for text of at most 1 MiB.", body = [
+        {record = {call = {method = read_text, set = [{to = [id], from = {input = []}}]}}},
+      ]}},
+      {section = {title = "Versions", summary = "Newest first. Going back saves the content it replaces.", body = [
+        {collection = {
+          call = {method = versions, set = [{to = [], from = {input = []}}]},
+          key = [id],
+          item = {title = [name], subtitle = [kind], time = [created_at]},
+          columns = [[name], [kind], [created_at], [created_by], [size]],
+          layout = table,
+          actions = [
+            {action = {call = {method = read, set = [{to = [id], from = {input = []}}, {to = [version], from = {item = [id]}}]}, label = "Download", icon = "download"}},
+            {action = {call = {method = restore, set = [{to = [id], from = {input = []}}, {to = [version], from = {item = [id]}}]}, label = "Go back to it", icon = "history", confirm = "Make this version the document's content? The content it has now is saved first."}},
+          ],
+          empty = "No version has been saved.",
+        }},
+      ]}},
+    ],
+  })
+}

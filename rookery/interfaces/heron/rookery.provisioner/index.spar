@@ -7,14 +7,17 @@ include("../lib.spar")
 /// Makes and looks after machines on the node's engine.
 provisioner: service {
   /// What the provisioner is.
+  @effect(read)
   describe(): call(About)
   /// Whether the engine answers and can make machines.
+  @effect(read)
   check(): call(Health)
   /// Destroys a machine. One that is gone already is a success.
   destroy(request: Target): call(Stream(ProvisionEvent))
   /// Starts or stops a machine.
   set_power(request: PowerRequest): call(Stream(ProvisionEvent))
   /// What a machine is doing now, with its address and endpoints.
+  @effect(read)
   status(request: Target): call(MachineStatus)
   /// Every machine the engine holds with these labels.
   list(request: ListRequest): call(List(Listed))
@@ -117,6 +120,7 @@ LogsRequest: type {
   /// The machine.
   target: Target
   /// Start with this many of the last lines.
+  @unit("{line}")
   tail: u64
   /// Go on with what comes after them, until the caller ends the call.
   follow: Bool

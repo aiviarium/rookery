@@ -56,6 +56,10 @@ func LocalHubDir() string {
 // directory.
 const RunningFile = "running.json"
 
+// LocalHubFile is the configuration of the local hub in its state directory,
+// the static file Sparrow made at its first start.
+const LocalHubFile = "hub.json"
+
 // ErrNoLocalHub says no local hub runs.
 var ErrNoLocalHub = errors.New(`no hub: start one with "sparrow hub"`)
 

@@ -130,7 +130,11 @@ type Options struct {
 	// to read their rookeryd and update it when it is behind (default
 	// hosts.AgentsEvery).
 	AgentsEvery time.Duration
-	Log         *slog.Logger
+	// ProfilesEvery is how often the server looks at the plugins to keep
+	// rookery.featureconfig typed to their features (tests;
+	// profiles.WatchEvery).
+	ProfilesEvery time.Duration
+	Log           *slog.Logger
 	// Problems keeps the last warnings and errors Log wrote
 	// (rookery.server's problems); nil keeps none.
 	Problems *logring.Ring
@@ -294,7 +298,7 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	s.ctrl = ctrl
 	s.mu.Unlock()
 	var work sync.WaitGroup
-	work.Add(5)
+	work.Add(6)
 	go func() {
 		defer work.Done()
 		s.rehomeHosts(ctx)
@@ -313,6 +317,10 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	go func() {
 		defer work.Done()
 		hosts.Agents(ctx, s.Deps(), s.o.AgentsEvery)
+	}()
+	go func() {
+		defer work.Done()
+		profiles.Watch(ctx, s.Deps(), s.o.ProfilesEvery)
 	}()
 	go func() {
 		defer work.Done()

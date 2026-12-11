@@ -19,8 +19,9 @@ const (
 func hostdUnit() string {
 	return `[Unit]
 Description=Rookery host daemon (rookeryd)
-After=network-online.target
-Wants=network-online.target
+# Not the online target: rookeryd dials the hub again by itself, and waiting for a network manager's online check
+# leaves the host offline after every restart where that check times out.
+After=network.target
 
 [Service]
 ExecStart=` + BinaryPath + ` hostd

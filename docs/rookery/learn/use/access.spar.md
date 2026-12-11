@@ -40,10 +40,11 @@ rookery user invite bob@example.com --name "Bob Example" [--group ops]
 rookery user deactivate bob@example.com
 rookery user reactivate bob@example.com
 rookery user reset bob@example.com
+rookery user role bob@example.com admin
 rookery user remove bob@example.com
 ```
 
-An account is named by its email address, its login or its subject. An invited person gets an account whose login is their email address and the role `member`, or the one `--group` gives. The command prints a one-time link that sets the account up, to pass on: Rookery sends no mail. A reset works the same way. Removing someone deletes their account; Rookery keeps their record, disabled, so history keeps their name. Nobody can deactivate or remove their own account, and the last administrator stays.
+An account is named by its email address, its login or its subject. An invited person gets an account whose login is their email address and the role `member`, or the one `--group` gives. The command prints a one-time link that sets the account up, to pass on: Rookery sends no mail. A reset works the same way, for an account that has been set up: one that was invited and never set up has no sign-in to reset, so remove it and invite the person again. `rookery user role` makes a person an administrator (`admin`) or returns them to `member`; you cannot change your own role, and the last administrator stays. Removing someone deletes their account; Rookery keeps their record, disabled, so history keeps their name. Nobody can deactivate or remove their own account, and the last administrator stays.
 
 Each person adds and removes their own passkeys and password through `rookery.accounts`, and signs in with `rookery login`.
 

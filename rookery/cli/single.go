@@ -1,16 +1,21 @@
 package cli
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/keyauth"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hostassets"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -78,6 +83,48 @@ func (l *localHub) endpoints() (*config.Endpoints, error) {
 		return nil, err
 	}
 	return &d.Endpoints, nil
+}
+
+// serveHostAssets has the local hub serve the code assets of hosts
+// (rookery.hosts.host_clients.assets_served_single): it writes them into the
+// hub's assetsDir, and adds the assets folder of the hub's directory to
+// hub.json where that names none, which the hub reads when it next starts. The
+// file is Sparrow's, so nothing else in it changes.
+func (l *localHub) serveHostAssets(log *slog.Logger) error {
+	path := filepath.Join(l.dir, config.LocalHubFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var c map[string]json.RawMessage
+	if err := json.Unmarshal(b, &c); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	var named string
+	if raw, ok := c["assetsDir"]; ok {
+		if err := json.Unmarshal(raw, &named); err != nil {
+			return fmt.Errorf("%s: assetsDir: %w", path, err)
+		}
+	}
+	if named != "" && !filepath.IsAbs(named) {
+		log.Warn("the local hub's assetsDir is a relative path, so the host code assets are not written for it", "assetsDir", named)
+		return nil
+	}
+	dir := cmp.Or(named, filepath.Join(l.dir, config.AssetsDirName))
+	if err := hostassets.WriteDir(dir); err != nil {
+		return err
+	}
+	if named != "" {
+		return nil
+	}
+	if c["assetsDir"], err = json.Marshal(dir); err != nil {
+		return err
+	}
+	if err := config.Write(path, c, 0o600); err != nil {
+		return err
+	}
+	log.Warn("the local hub serves the host code assets from its next start: its hub.json named no assetsDir", "assetsDir", dir)
+	return nil
 }
 
 // wire has the server take the hub over with the administrator's key, and

@@ -24,6 +24,28 @@ rookery forward ws-1 5901
 
 The desktop is shared: everyone viewing it, and the agent, see the same screen. It starts at the feature's `geometry` (1600x900 by default). The VNC password is in the agent's `~/.config/tigervnc/password` on the host, which `rookery file` reads; the apply makes it, and it guards the server against other programs on the host that reach `127.0.0.1:5901`.
 
+## In a Sparrow client {#in_a_client}
+
+A host's facet brings a desktop and a terminal that a Sparrow client can draw in a frame. Open the host's **Desktop** or **Terminal** view in a client that runs the code a facet brings, and approve the code when it asks. A client that doesn't run it shows the host's ports or its terminals as a list instead.
+
+The desktop view is noVNC. It scales to the frame and takes the client's colours. The clipboard goes both ways. It reads the VNC password from the agent's home, so you don't type it. If the connection drops, **Connect again** reconnects. A host without `workstation/desktop` says so.
+
+The terminal view is xterm.js. It joins the terminal that runs on the host, or opens one as the agent. It follows the size of its frame and the client's colours. When the program ends, it offers a new terminal.
+
+## In VS Code {#in_vscode}
+
+The hub's facet `rookery.hosts` brings a module for VS Code. Connect VS Code to the hub with the Sparrow extension and approve the module. A **Rookery hosts** item then shows in the status bar, with the number of ports it forwards. It opens a menu with these commands:
+
+- **Terminal** opens a terminal of a host in the terminal panel, a new one or one that runs. Closing the panel leaves the terminal running on the host.
+- **Forward a port** lists the host's declared ports and opens one on `127.0.0.1`. For a web port, the module offers to open it in the browser.
+- **Forwarded ports** lists them and stops one.
+- **Desktop** opens the host's desktop view.
+- **Add the host's home to the workspace** shows the agent's files in the explorer as `rookery-host://HOST/PATH`, and you edit them in place.
+
+The command ids are `rookery.host.terminal`, `rookery.host.forward`, `rookery.host.forwards`, `rookery.host.desktop` and `rookery.host.addFolder`, and `rookery.host.menu` for the status bar item.
+
+The files of a host follow the rules of its `Files` service: they stay inside the host's roots.
+
 ## RDP from the command line {#rdp_from_the_command_line}
 
 Add `workstation/remote-desktop` to the profile and apply it:

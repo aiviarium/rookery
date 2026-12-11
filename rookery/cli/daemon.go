@@ -14,6 +14,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/hostassets"
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/install"
@@ -93,7 +94,17 @@ func runHubConfig(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.Hub.WriteSparrowConfig(config.HubDir(c.DataDir))
+	return writeHubConfig(c)
+}
+
+// writeHubConfig writes what the sparrow hub starts from: its config, and the code assets it serves for the
+// facets that bring them (rookery.hosts.host_clients.assets_served).
+func writeHubConfig(c *config.Server) error {
+	dir := config.HubDir(c.DataDir)
+	if err := c.Hub.WriteSparrowConfig(dir); err != nil {
+		return err
+	}
+	return hostassets.WriteDir(filepath.Join(dir, config.AssetsDirName))
 }
 
 func runServe(ctx context.Context, e *Env, args []string) error {
@@ -147,6 +158,9 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Problems: problems, Release: release.New(e.Version, "", "")}
 	if local != nil {
 		local.wire(&o)
+		if err := local.serveHostAssets(log); err != nil {
+			log.Warn("the local hub serves no host code assets", "err", err)
+		}
 	}
 	if oc := c.Hub.OIDC; oc != nil {
 		if o.Hub.IssuerID, err = oc.IssuerID(); err != nil {

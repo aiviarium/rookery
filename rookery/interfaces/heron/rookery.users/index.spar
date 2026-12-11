@@ -7,11 +7,15 @@ include("../lib/platform.spar")
 /// People.
 users: service {
   /// The caller, with whether they are an administrator.
+  @effect(read)
   me(): call(Me)
   /// The people of the installation.
   list(request: UserQuery): call(UserPage)
   /// One person.
   get(request: UserId): call(User)
+  /// One person by their principal, or a guest from another hub by theirs. Fails with not_found for a person who has not signed in or been recorded.
+  @effect(read)
+  by_principal(request: Principal): call(User)
   /// People whose handle, name or email address match some words: handles first, then names that start with them. Guests from other hubs who were let into a space the caller can view come after. A guest caller finds only the people of the spaces they can view.
   search(request: UserSearch): call(List(User))
   /// Lets a person sign in, or stops them and ends their sessions.
@@ -150,6 +154,10 @@ rookery_users_v1: sparrow.interface("rookery.users", version = "1.2.0", case = c
       annotation("rookery.errors", ["invalid_argument"])
       annotation("sparrow.level", "manage")
     }
+    by_principal = method<idempotent, unwrap>(7) {
+      annotation("rookery.errors", ["not_found", "invalid_argument"])
+      annotation("sparrow.level", "use")
+    }
   }
   Principal = alias(64)
   Cursor = alias(66)
@@ -172,4 +180,83 @@ rookery_users_v1: sparrow.interface("rookery.users", version = "1.2.0", case = c
 /// The people who sign in.
 @display("People")
 @icon("user")
-rookery_users: sparrow.facet("rookery.users", version = "1.2.0", case = camel, implements = rookery_users_v1) {}
+rookery_users: sparrow.facet("rookery.users", version = "1.2.0", case = camel, implements = rookery_users_v1) {
+  // The people, each by the principal that grants and groups name them by (key), so a form that asks
+  // for a person offers them; the view of one is by that principal too.
+  view("", {
+    title = "People",
+    summary = "Everyone who signs in to Rookery. Open a person for their groups and what they may do.",
+    actions = [
+      {form = {
+        call = {method = update_me},
+        load = {method = me},
+        initial = [{to = [name], from = {item = [user, name]}}, {to = [handle], from = {item = [user, handle]}}, {to = [pronouns], from = {item = [user, pronouns]}}],
+        fields = [{path = [name]}, {path = [handle]}, {path = [pronouns]}],
+        label = "Edit my profile",
+        icon = "user-pen",
+      }},
+      {form = {call = {method = ensure}, label = "Record a person", icon = "user-plus"}},
+      {link = {facet = "rookery.accounts", view = "", label = "Invite someone, or change a role", icon = "key-round"}},
+    ],
+    body = [
+      {collection = {
+        call = {method = list, set = [{to = [include_disabled], from = {value = {bool = true}}}]},
+        path = [users],
+        key = [principal],
+        item = {title = [name], subtitle = [email], time = [last_seen_at]},
+        columns = [[name], [handle], [email], [disabled], [last_seen_at]],
+        layout = table,
+        open = {view = "user", input = {type = Principal, set = [{to = [], from = {item = [principal]}}]}},
+        empty = "No one has signed in yet. Invite someone from Accounts, and they appear here when they first sign in.",
+      }},
+      {section = {title = "Find a person", summary = "By name, handle or email address.", body = [
+        {form = {
+          call = {method = search},
+          label = "Find",
+          icon = "search",
+          result = {each = [{link = {view = "user", label = "Open", input = {type = Principal, set = [{to = [], from = {item = [principal]}}]}}}]},
+        }},
+      ]}},
+      {section = {title = "You", body = [
+        {record = {
+          call = {method = me},
+          path = [user],
+          groups = [{title = "You", fields = [[name], [handle], [pronouns], [email], [principal]]}],
+        }},
+        {show = {call = {method = me}, display = {fields = [[admin], [personal_space]]}}},
+      ]}},
+    ],
+    rest = "More",
+  })
+
+  view("user", {
+    title = "Person",
+    input = Principal,
+    body = [
+      {record = {
+        call = {method = by_principal, set = [{to = [], from = {input = []}}]},
+        item = {subtitle = [email], time = [last_seen_at]},
+        groups = [
+          {title = "Person", fields = [[handle], [pronouns], [email], [login], [hub]]},
+          {title = "Sign-in", fields = [[disabled], [created_at], [last_seen_at], [principal], [id]]},
+        ],
+        actions = [
+          {action = {
+            call = {method = set_disabled, set = [{to = [id], from = {item = [id]}}, {to = [disabled], from = {value = {bool = true}}}]},
+            label = "Stop sign-in",
+            icon = "user-x",
+            intent = destructive,
+            confirm = "Stop this person from signing in, and end their sessions?",
+          }},
+          {action = {
+            call = {method = set_disabled, set = [{to = [id], from = {item = [id]}}, {to = [disabled], from = {value = {bool = false}}}]},
+            label = "Allow sign-in",
+            icon = "user-check",
+          }},
+          {link = {facet = "rookery.groups", view = "principal", label = "Groups", icon = "users", input = {set = [{to = [], from = {item = [principal]}}]}}},
+          {link = {facet = "rookery.access", view = "give", label = "Give access", icon = "lock", input = {set = [{to = [], from = {item = [principal]}}]}}},
+        ],
+      }},
+    ],
+  })
+}

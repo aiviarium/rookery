@@ -307,7 +307,7 @@ func (d *Daemon) terminalOutput(ctx context.Context, f map[string]any, l *lterm)
 	if err != nil {
 		return nil, err
 	}
-	return d.t.MustStruct("Output", map[string]any{"data": nonNil(r.Data), "from": r.From, "next": r.Next,
+	return d.t.MustStruct("Output", map[string]any{"data": nonNil(r.Data), "text": sval.Text(r.Data), "from": r.From, "next": r.Next,
 		"ended": !l.live() && r.Next >= l.info.Output}), nil
 }
 

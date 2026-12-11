@@ -73,7 +73,7 @@ rookery machine delete web-1
 
 ## Provisioners of your own {#provisioners_of_your_own}
 
-A provisioner is any facet of the interface `rookery.provisioner@1` that a host's node publishes as `host.<id>.prov.<plugin>.<type>`. It adds a method `createMachine` whose input holds the machine's token, name and labels and an `arguments` struct of its own; the struct's fields, with their `rookery.ui.*` labels, help and defaults, are what `machine create` asks for. A provisioner can do what its facet has methods for. Its engine's connection is the nest's business: Rookery keeps no settings or secrets for it. The nest's grants decide who may use it.
+A provisioner is any facet of the interface `rookery.provisioner@1` that a host's node publishes as `host.<id>.prov.<plugin>.<type>`. It adds a method `createMachine` whose input holds the machine's token, name and labels and an `arguments` struct of its own; the struct's fields, with their `sparrow.title` and `sparrow.doc` descriptions and `rookery.ui.default` defaults, are what `machine create` asks for. A provisioner can do what its facet has methods for. Its engine's connection is the nest's business: Rookery keeps no settings or secrets for it. The nest's grants decide who may use it.
 
 ## Machines Rookery can't make {#machines_rookery_cant_make}
 

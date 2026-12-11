@@ -2,6 +2,8 @@
 // their documents by heron's scripts/sparrow-import; edit it as source.
 
 /// Who acts or is granted: user:\<sub>, group:\<id> or node:\<id>, and * for everyone in a grant (core 10.4).
+@ref(facet = "rookery.users", view = "user", prefix = "user:")
+@ref(facet = "rookery.groups", view = "group", prefix = "group:")
 Principal = String
 
 /// A resource or an entity, as scheme://id, such as space://\<id> or notes.note://\<id>.
@@ -11,12 +13,14 @@ Uri = String
 Cursor = Bytes
 
 /// A job's id, a UUIDv7.
+@ref(facet = "rookery.jobs", view = "job")
 JobId = Uuid
 
 /// A person's or a service account's id in Rookery, a UUIDv7.
 UserId = Uuid
 
 /// A space's id, a UUIDv7.
+@ref(facet = "rookery.spaces", view = "space")
 SpaceId = Uuid
 
 /// A row's id in a collection, a UUIDv7.

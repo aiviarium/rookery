@@ -334,3 +334,7 @@ func AnyMap(v any) map[string]any {
 	}
 	return out
 }
+
+// Text is bytes as text for a person: UTF-8, with each run of bytes that
+// are not replaced by U+FFFD. The bytes themselves stay the exact record.
+func Text(b []byte) string { return strings.ToValidUTF8(string(b), "�") }

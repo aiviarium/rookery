@@ -10,6 +10,7 @@ package provisioners
 import (
 	"context"
 	"encoding/hex"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -45,6 +46,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	f := &provisionersFacet{d: d, t: sval.New(conform.Facet(interfaces.Provisioners, Name))}
 	return conform.Bind(interfaces.Provisioners, Name, map[string]session.Handler{
 		"Provisioners.list":  session.HandlerFunc(f.list),
+		"Provisioners.get":   session.HandlerFunc(f.get),
 		"Provisioners.check": session.HandlerFunc(f.check),
 	})
 }
@@ -135,30 +137,69 @@ func (f *provisionersFacet) list(ctx context.Context, call *session.ServerCall) 
 	c := f.d.Caller(ctx, call)
 	out := []any{}
 	for _, name := range Facets(n) {
-		l := Level(ctx, f.d, c, name)
-		if l < rk.LevelView {
-			continue
-		}
-		m := map[string]any{"facet": name, "type": TypeOf(name), "label": name, "machines": uint64(held[name]),
-			"level": f.t.Enum("Level." + l.String())}
-		if id := NodeOf(name); id != nil {
-			m["node"] = value.UUID(*id)
-		}
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		if a, err := machine.NewClient(n, name).Describe(cctx); err == nil {
-			m["label"] = a.Label
-			if a.Description != "" {
-				m["description"] = a.Description
-			}
-		}
-		cancel()
-		info, err := f.t.Struct("ProvisionerInfo", m)
+		info, ok, err := f.info(ctx, n, c, name, held)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, info)
+		if ok {
+			out = append(out, info)
+		}
 	}
 	return out, nil
+}
+
+// get is one provisioner, by its facet, as list gives it: not found for one the caller may not view.
+func (f *provisionersFacet) get(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	name, _ := in.(string)
+	n, err := f.d.HubNode()
+	if err != nil {
+		return nil, err
+	}
+	held, err := store.Store{P: f.d.State}.Held(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(Facets(n), name) {
+		return nil, f.t.NotFound("provisioner", name)
+	}
+	info, ok, err := f.info(ctx, n, f.d.Caller(ctx, call), name, held)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, f.t.NotFound("provisioner", name)
+	}
+	return info, nil
+}
+
+// info is a provisioner facet as the caller sees it, and false where they may not view it.
+func (f *provisionersFacet) info(ctx context.Context, n *node.Node, c rk.Actor, name string, held map[string]int) (any, bool, error) {
+	l := Level(ctx, f.d, c, name)
+	if l < rk.LevelView {
+		return nil, false, nil
+	}
+	m := map[string]any{"facet": name, "type": TypeOf(name), "label": name, "machines": uint64(held[name]),
+		"level": f.t.Enum("Level." + l.String())}
+	if id := NodeOf(name); id != nil {
+		m["node"] = value.UUID(*id)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if a, err := machine.NewClient(n, name).Describe(cctx); err == nil {
+		m["label"] = a.Label
+		if a.Description != "" {
+			m["description"] = a.Description
+		}
+	}
+	info, err := f.t.Struct("ProvisionerInfo", m)
+	if err != nil {
+		return nil, false, err
+	}
+	return info, true, nil
 }
 
 func (f *provisionersFacet) check(ctx context.Context, call *session.ServerCall) (any, error) {

@@ -15,6 +15,7 @@ settings: service {
   /// Takes a value at a layer away.
   reset(request: ResetSetting): call
   /// The namespaces that declare settings, Rookery's first.
+  @effect(read)
   namespaces(): call(List(SettingNamespace))
 }
 
@@ -145,6 +146,7 @@ SettingNamespace: type {
   /// The app, or rookery.
   namespace: String
   /// How many settings it declares.
+  @unit("{setting}")
   count: Int
 }
 
@@ -190,4 +192,79 @@ rookery_settings_v1: sparrow.interface("rookery.settings", version = "1.0.0", ca
 /// Settings, and where each value is set.
 @display("Settings")
 @icon("settings")
-rookery_settings: sparrow.facet("rookery.settings", version = "1.0.0", case = camel, implements = rookery_settings_v1) {}
+rookery_settings: sparrow.facet("rookery.settings", version = "1.0.0", case = camel, implements = rookery_settings_v1) {
+  // A namespace is Rookery or an app; a setting is opened by its namespace and key together.
+  view("", {
+    title = "Settings",
+    summary = "What can be set, by namespace: Rookery's own and each app's. A value is set at a layer, such as the installation, a space or one person, and the narrowest layer wins.",
+    body = [
+      {collection = {
+        call = {method = namespaces},
+        key = [namespace],
+        item = {title = [namespace]},
+        columns = [[namespace], [count]],
+        layout = table,
+        open = {view = "namespace", input = {type = SettingsQuery, set = [{to = [namespace], from = {item = [namespace]}}]}},
+        empty = "No namespace declares settings.",
+      }},
+    ],
+    rest = "More",
+  })
+
+  view("namespace", {
+    title = "Settings of a namespace",
+    input = SettingsQuery,
+    body = [
+      {collection = {
+        call = {method = list, set = [{to = [], from = {input = []}}]},
+        group = [declaration, category],
+        item = {title = [declaration, title], subtitle = [key], status = [from]},
+        columns = [[declaration, title], [key], [value], [from], [locked]],
+        layout = table,
+        open = {view = "setting", input = {type = SettingKey, set = [{to = [namespace], from = {item = [namespace]}}, {to = [key], from = {item = [key]}}]}},
+        empty = "This namespace declares no settings.",
+      }},
+    ],
+  })
+
+  view("setting", {
+    title = "Setting",
+    input = SettingKey,
+    actions = [
+      {form = {
+        call = {method = set, set = [{to = [namespace], from = {input = [namespace]}}, {to = [key], from = {input = [key]}}]},
+        label = "Set a value",
+        icon = "pencil",
+        fields = [{path = [scope], help = "Where it applies. Default and global ones apply to everyone."}, {path = [space], help = "For the space and member scopes."}, {path = [value]}, {path = [locked], help = "Stop narrower layers from changing it."}],
+      }},
+      {form = {
+        call = {method = reset, set = [{to = [namespace], from = {input = [namespace]}}, {to = [key], from = {input = [key]}}]},
+        label = "Take a value away",
+        icon = "undo-2",
+        intent = destructive,
+        confirm = "Take this value away, so the next layer shows through?",
+        fields = [{path = [scope]}, {path = [space]}],
+      }},
+    ],
+    body = [
+      {record = {
+        call = {method = get, set = [{to = [], from = {input = []}}]},
+        item = {title = [declaration, title], subtitle = [declaration, description]},
+        groups = [
+          {title = "Setting", fields = [[declaration, title], [declaration, description], [declaration, type], [declaration, category], [declaration, unit], [declaration, choices], [declaration, minimum], [declaration, maximum], [namespace], [key]]},
+          {title = "Value for you", fields = [[value], [from], [locked], [declaration, default]]},
+        ],
+      }},
+      {section = {title = "Layers", summary = "From the weakest to the narrowest. A layer that is set shows its value.", body = [
+        {collection = {
+          call = {method = get, set = [{to = [], from = {input = []}}]},
+          path = [layers],
+          item = {title = [scope], subtitle = [space], status = [scope]},
+          columns = [[scope], [space], [set], [value], [locked]],
+          layout = table,
+          empty = "No layer holds it.",
+        }},
+      ]}},
+    ],
+  })
+}

@@ -6,7 +6,7 @@ An applied plugin feature: its state (the config it was applied with, its units,
 
 - Version: 1.1.0
 - Implemented by: host.&lt;id>.f2.&lt;plugin>.&lt;feature>, published by rookeryd for each feature its last apply applied
-- Hash: `01a55412614afc587dc48185764f36782bc5c9c6f163ab54e8acd57440e0e5548d`
+- Hash: `01b65ec38bd29978ba8bca7c70a5442d34130a8acd2cab6d54dba5e04a910d8569`
 - Vectors: `rookery/interfaces/vectors/rookery.feature@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -62,7 +62,7 @@ struct 129. What the host's last apply that succeeded made of the feature.
 | 0 | `plugin` | string | The plugin's id. |
 | 1 | `feature` | string | The feature's id within the plugin. |
 | 2 | `version` | string | The plugin's version. |
-| 3 | `config` | [ValueMap](#rookery_feature_v1_valuemap) | The config it was applied with, by field, with every default filled in. Fields marked rookery.ui.secret are left out. |
+| 3 | `config` | [ValueMap](#rookery_feature_v1_valuemap) | The config it was applied with, by field, with every default filled in. Fields with the password format are left out. |
 | 4 | `units` | list&lt;string> | The systemd units it runs. |
 | 5 | `applied` | [FeatureApply](#rookery_feature_v1_featureapply) | The apply. |
 | 6 | `actions` | list&lt;[ActionState](#rookery_feature_v1_actionstate)>, optional | Its actions, with whether each is available. |

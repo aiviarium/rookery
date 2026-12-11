@@ -23,6 +23,7 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/dockerhost"
+	"github.com/aiviarium/rookery/rookery/hostassets"
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
@@ -143,6 +144,9 @@ type Daemon struct {
 	mu          sync.Mutex
 	hub         *node.Node
 	quarantined map[string]string
+	// shownDocker says whether the host's facet at the hub shows the Docker
+	// tab, which docker/engine applied calls for.
+	shownDocker bool
 	started     time.Time
 	sessions    *sessions
 	terms       *terminals
@@ -217,6 +221,16 @@ func (d *Daemon) systemd() bool { return !d.layout.Single }
 // Node is the host's node at the hub.
 func (d *Daemon) Node() string { return d.id.Node() }
 
+// hostName is what people call this host: the name it was enrolled by, else
+// the start of its id. Its facets are titled by it, so that those of
+// different hosts are told apart (rookery.clients.views.instances_titled).
+func (d *Daemon) hostName() string {
+	if d.id.Name != "" {
+		return d.id.Name
+	}
+	return "host " + d.id.ID[:min(8, len(d.id.ID))]
+}
+
 // Quarantined returns the facets the hub currently quarantines for this
 // host and why, keyed by facet name.
 func (d *Daemon) Quarantined() map[string]string {
@@ -269,10 +283,14 @@ func (d *Daemon) setQuarantined(q map[string]string) {
 func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	d.mu.Lock()
+	d.shownDocker = d.dockerApplied()
+	d.mu.Unlock()
 	hostFacet, err := d.facet(d.hubCaller)
 	if err != nil {
 		return err
 	}
+	conform.Titled(&hostFacet.Def, d.hostName(), "")
 	auth, err := d.auth()
 	if err != nil {
 		return err
@@ -296,6 +314,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	conform.Titled(&packagesFacet.Def, d.hostName()+": packages", "")
 	if _, err := hub.Add(ctx, packagesFacet); err != nil {
 		return err
 	}
@@ -555,7 +574,14 @@ func (d *Daemon) facet(who func(*session.ServerCall) (*caller, error)) (*node.Fa
 	for name, h := range d.handlers() {
 		hs[name] = d.wrap(h, who)
 	}
-	return conform.Bind(interfaces.Host, d.Node(), hs)
+	f, err := conform.Bind(interfaces.Host, d.Node(), hs)
+	if err != nil {
+		return nil, err
+	}
+	// The host brings the desktop and terminal assets of its views (rookery.hosts.host_clients.host_views).
+	hostassets.AnnotateHost(&f.Def)
+	d.showViews(&f.Def)
+	return f, nil
 }
 
 func (d *Daemon) wrap(h handler, who func(*session.ServerCall) (*caller, error)) session.Handler {

@@ -10,6 +10,7 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/value"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
@@ -267,7 +268,7 @@ func FeatureIn(t *sval.Types, v any) (Feature, error) {
 		if fd.Removed() {
 			continue
 		}
-		if b, _ := Annotation(fd.Annotations, "rookery.ui.secret"); b == true {
+		if c := viewsiface.ConstraintsOf(fd.Annotations); c != nil && c.Format != nil && *c.Format == "password" {
 			return Feature{}, fmt.Errorf("feature %s: a secret is declared under secrets, not in config: %s", f.ID, fd.Name)
 		}
 	}
@@ -514,10 +515,10 @@ func anys(ss []string) []any {
 	return out
 }
 
-// ConfigField is a field of a feature's Config with rookery.ui.label and,
+// ConfigField is a field of a feature's Config with sparrow.title and,
 // unless def is nil, rookery.ui.default, for definitions written in Go.
 func ConfigField(name string, t schema.TypeRef, label string, def any) schema.Field {
-	a := schema.Annotations{"rookery.ui.label": cbor.AppendText(nil, label)}
+	a := schema.Annotations{"sparrow.title": cbor.AppendText(nil, label)}
 	if def != nil {
 		b, err := cbor.AppendValue(nil, def)
 		if err != nil {

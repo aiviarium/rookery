@@ -23,6 +23,11 @@ const (
 	// AddrsFile is where the sparrow hub writes its endpoints once it
 	// listens (-addr-file).
 	AddrsFile = "addrs.json"
+	// AssetsDirName is the folder of the hub's directory with the code
+	// assets the hub serves for the facets that bring them
+	// (rookery.hosts.host_clients.assets_served); `rookery hub-config`
+	// fills it.
+	AssetsDirName = "assets"
 )
 
 // SparrowHub is the part of the sparrow hub's config Rookery writes.
@@ -44,6 +49,9 @@ type SparrowHub struct {
 	ClassicalKeys string `json:"classicalKeys,omitempty"`
 	Enroll        bool   `json:"enroll,omitempty"`
 	Anonymous     bool   `json:"anonymous,omitempty"`
+	// AssetsDir holds asset files, which the hub finds by the hash of their
+	// contents.
+	AssetsDir string `json:"assetsDir,omitempty"`
 }
 
 type SparrowListen struct {
@@ -95,6 +103,7 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 		ClassicalKeys: c.ClassicalKeys,
 		Enroll:        c.Enroll,
 		Anonymous:     c.Anonymous,
+		AssetsDir:     filepath.Join(dir, AssetsDirName),
 	}
 	for _, k := range c.Bootstrap.Keys {
 		p := k
