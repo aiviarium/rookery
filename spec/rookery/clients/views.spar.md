@@ -143,7 +143,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="workspaces" refs="system.server">
-<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
+<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
 <then>an editor opening a space as a window starts in that project's documents. A host window starts in the agent's home or at the root where the agent has no home</then>
 </rule>
 

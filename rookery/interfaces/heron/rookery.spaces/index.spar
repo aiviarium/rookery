@@ -298,7 +298,7 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
           empty = "You are in no space yet: make one.",
         }}]},
         {id = "recent", title = "Recent activity", width = medium, body = [
-          {link = {id = "audit", facet = "rookery.audit", view = "recent", present = inline}},
+          {link = {id = "audit", facet = "rookery.audit", label = "Activity is unavailable for this account.", view = "recent", present = inline}},
         ]},
       ]}},
     ],
@@ -407,7 +407,7 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
     input = SpaceId,
     width = wide,
     body = [{show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
-      {link = {id = "audit", facet = "rookery.audit", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
+      {link = {id = "audit", facet = "rookery.audit", label = "Activity is unavailable for this account.", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
     ]}}}],
   })
 
