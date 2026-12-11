@@ -30,6 +30,9 @@ func buildSpaces(d Deps) (*node.Facet, error) {
 		"Spaces.create": f.create,
 		"Spaces.update": f.update,
 		"Spaces.kinds":  f.kinds,
+		"Spaces.link":   f.link,
+		"Spaces.unlink": f.unlink,
+		"Spaces.links":  f.links,
 	})
 }
 
@@ -144,4 +147,58 @@ func (f *spacesFacet) kinds(ctx context.Context, _ *session.ServerCall, _ caller
 		out[i] = f.mustStruct("SpaceKind", map[string]any{"kind": k.Kind, "app": k.App, "label": k.Label, "description": opt(k.Description)})
 	}
 	return out, nil
+}
+
+func (f *spacesFacet) linkOut(l data.Link) value.Struct {
+	return f.mustStruct("SpaceLink", map[string]any{"space": value.UUID(l.Space), "uri": l.URI, "label": opt(l.Label),
+		"createdBy": l.CreatedBy, "createdAt": l.CreatedAt})
+}
+
+func (f *spacesFacet) link(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	in, err := f.input(call, "LinkSpace")
+	if err != nil {
+		return nil, err
+	}
+	space, ok := uuidIn(in["space"])
+	if !ok {
+		return nil, invalid("a space id is a UUID")
+	}
+	l, err := f.d.Data.LinkSpace(ctx, c.Actor, data.NewLink{Space: space, URI: sval.String(in, "uri"), Label: sval.String(in, "label")})
+	if err != nil {
+		return nil, err
+	}
+	return f.linkOut(l), nil
+}
+
+func (f *spacesFacet) unlink(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	in, err := f.input(call, "UnlinkSpace")
+	if err != nil {
+		return nil, err
+	}
+	space, ok := uuidIn(in["space"])
+	if !ok {
+		return nil, invalid("a space id is a UUID")
+	}
+	return nil, f.d.Data.UnlinkSpace(ctx, c.Actor, space, sval.String(in, "uri"))
+}
+
+func (f *spacesFacet) links(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	in, err := f.input(call, "SpaceLinkQuery")
+	if err != nil {
+		return nil, err
+	}
+	q := data.LinkQuery{URI: sval.String(in, "uri"), Scheme: sval.String(in, "scheme"),
+		Limit: int(min(sval.Uint(in, "limit"), data.MaxLinks)), After: cursorIn(in["after"])}
+	if id, ok := uuidIn(in["space"]); ok {
+		q.Space = &id
+	}
+	p, err := f.d.Data.SpaceLinks(ctx, c.Actor, q)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]any, len(p.Links))
+	for i, l := range p.Links {
+		out[i] = f.linkOut(l)
+	}
+	return f.mustStruct("SpaceLinkPage", map[string]any{"links": out, "next": cursorOut(p.Next)}), nil
 }

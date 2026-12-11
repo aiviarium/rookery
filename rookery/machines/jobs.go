@@ -357,6 +357,10 @@ func (w *worker) destroy(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 		}
 		logf(ctx, run, rk.LogInfo, "the host of %s is removed", name)
 	}
+	// Before the record goes, so a retry still finds the machine.
+	if err := w.d.ForgetLinks(ctx, store.URI(r.ID)); err != nil {
+		return nil, w.settle(ctx, r, store.Destroy, err)
+	}
 	if err := w.s.Delete(ctx, r.ID); err != nil {
 		return nil, err
 	}

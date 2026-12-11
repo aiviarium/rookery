@@ -5,6 +5,10 @@ A facet of the nest that offers it, implementing `rookery.provisioner@1`: contai
 virtual machines on an engine the nest runs.
 </term>
 
+<term id="machine_resource" aliases={["machine resource"]}>
+The [resource](#storage.access.resource) a machine's grants, jobs and space links name it by: `machine://` and its id as 32 lower-case hexadecimal digits.
+</term>
+
 <rule id="typed_create" refs="system.host_daemon">
 <must>take a machine kind's create arguments as the input struct of a create method the provisioner facet adds, so a capability is a method that exists</must>
 </rule>
@@ -75,6 +79,10 @@ Rookery decides, or a state its provisioner reports, such as `stopped`.
 
 <rule id="machine_retry" refs="system.server">
 <must>repeat the failed work of a failed machine as a job when `rookery.machines` is asked for `retry`, which needs `manage` on it, and refuse a machine that has not failed or has a job running</must>
+</rule>
+
+<rule id="machines_in_spaces" refs="system.server">
+<must>answer, when `rookery.machines` is asked for `list` with a `space`, only the machines the caller may view whose [resource](#machines.machines.machine_resource) is [linked](#projects.spaces.link) to that space, and refuse with `not_found` a space the caller may not view; show on every machine the spaces it is linked to that the caller may view; and drop a machine's links when it is destroyed</must>
 </rule>
 
 <rule id="retry_skips_done_steps" refs="system.server">

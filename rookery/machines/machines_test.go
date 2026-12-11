@@ -39,6 +39,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
@@ -69,9 +70,16 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldIn(t, func(*testenv.Env, *serve.Options) {})
+}
+
+// newWorldIn is newWorld with the serve options changed first.
+func newWorldIn(t *testing.T, change func(*testenv.Env, *serve.Options)) *world {
+	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
+	change(e, &o)
 	o.EdgeURL, o.EdgeAddress, o.EdgeName = "https://hub.example.test:7443", "192.0.2.10", "hub.example.test"
 	o.HubPin = func() (string, error) { return strings.Repeat("ab", 32), nil }
 	e.Serve(o, true)

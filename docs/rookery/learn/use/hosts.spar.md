@@ -77,6 +77,8 @@ rookery host status dev-1         # who it is and how it is doing
 
 A host is named by its name or by its node name, `host.<id>`. See [Names and ids](#learn.reference.ids).
 
+A space holds hosts by link, so a project carries its infrastructure. `Spaces.link` of `rookery.spaces` takes the space and the host's address, `host://<id>`, with a label if you like, and needs manage on the space. A link gives nobody a level on the host. `Hosts.list` with a `space` lists the hosts linked to it, and each host's record has the `spaces` it is in that you may view. Removing a host drops its links.
+
 ## Running commands {#running_commands}
 
 ```bash

@@ -92,11 +92,21 @@ func (h *hostsFacet) list(ctx context.Context, call *session.ServerCall) (any, e
 	for _, s := range sval.List(q, "states") {
 		states = append(states, h.t.EnumName(s))
 	}
+	caller := h.d.Caller(ctx, call)
+	if space, ok := q["space"].(value.UUID); ok {
+		only, err := h.d.LinkedIDs(ctx, caller, space, "host")
+		if errors.Is(err, rk.ErrNotFound) {
+			return nil, h.t.NotFound("space", hex.EncodeToString(space[:]))
+		}
+		if err != nil {
+			return nil, err
+		}
+		aq.Only = only
+	}
 	page, err := h.d.State.Hosts().List(ctx, aq)
 	if err != nil {
 		return nil, err
 	}
-	caller := h.d.Caller(ctx, call)
 	hosts := []any{}
 	for _, x := range page.Hosts {
 		info := h.info(ctx, x, caller)
@@ -217,6 +227,14 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 	}
 	h.agentFields(x, f)
 	h.capabilityFields(ctx, x, h.state(x), f)
+	// A space the caller may not view is left out, and a failure to read them leaves the record whole.
+	if spaces, err := h.d.SpacesOf(ctx, c, Resource(x.ID)); err == nil && len(spaces) > 0 {
+		ids := make([]any, len(spaces))
+		for i, id := range spaces {
+			ids[i] = value.UUID(id)
+		}
+		f["spaces"] = ids
+	}
 	if a, err := ps.Applied(ctx, x.ID); err == nil && a != nil {
 		f["applied"] = h.t.MustStruct("AppliedInfo", map[string]any{"revision": a.Revision, "at": a.At, "ok": a.OK, "job": value.UUID(a.Job)})
 	}
@@ -464,6 +482,9 @@ func Forget(ctx context.Context, d facet.Deps, id [16]byte, by string) error {
 			return err
 		}
 		_ = d.State.Access().Forget(ctx, Resource(id))
+		if err := d.ForgetLinks(ctx, Resource(id)); err != nil {
+			return err
+		}
 		if err := d.State.Hosts().Remove(ctx, id); err != nil && !errors.Is(err, rk.ErrNotFound) {
 			return err
 		}

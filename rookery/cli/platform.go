@@ -49,6 +49,8 @@ func wirePlatform(ctx context.Context, c *config.Server, st *store.Store, issuer
 		return facets.Build(p.Deps(facets.Deps{Platform: st.Platform(), Caller: d.Caller, AdminGroups: admins, IssuerID: issuerID,
 			Log: log.With("part", "platform")}))
 	}
+	// Hosts and machines are linked into its spaces.
+	o.Spaces = p.Data
 	o.Background = append(o.Background, p.Background()...)
 	return nil
 }

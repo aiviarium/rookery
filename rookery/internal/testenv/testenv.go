@@ -32,9 +32,12 @@ import (
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostassets"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
+	"github.com/aiviarium/rookery/rookery/platform/facets"
+	"github.com/aiviarium/rookery/rookery/platform/parts"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/store"
 	"github.com/aiviarium/rookery/rookery/store/storetest"
@@ -172,6 +175,21 @@ func (e *Env) ServeOptions() serve.Options {
 		Version: "test",
 		Log:     e.Log,
 	}
+}
+
+// WithPlatform adds the platform's facets, spaces among them, to the options of
+// a serve, as `rookery serve` publishes them beside its own.
+func (e *Env) WithPlatform(o *serve.Options) {
+	e.T.Helper()
+	p, err := e.State.Parts(e.Ctx, parts.Options{DataDir: e.T.TempDir()})
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	o.Platform = func(d facet.Deps) ([]*node.Facet, error) {
+		return facets.Build(p.Deps(facets.Deps{Platform: e.State.Platform(), Caller: d.Caller, AdminGroups: []string{AdminGroup}, IssuerID: Issuer, Log: e.Log}))
+	}
+	o.Spaces = p.Data
+	o.Background = append(o.Background, p.Background()...)
 }
 
 // Serve starts a `rookery serve` and waits until it has linked and

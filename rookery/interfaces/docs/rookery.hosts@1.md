@@ -4,9 +4,9 @@
 
 The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.
 
-- Version: 1.9.0
+- Version: 1.10.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `0114cbcbd9cb95ba515098a2f0f9af12cdef7ae1871f83f161895a63f0779ea839`
+- Hash: `01194f4012f019fc203408a542b8e0ec77ef7f793d43c3d42fde1cd791acfc1283`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -17,7 +17,7 @@ The hosts and their records.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 0 | `list` | [HostQuery](#hostquery) | [HostPage](#hostpage) | use |  | The hosts the caller may view, by name. (idempotent) |
+| 0 | `list` | [HostQuery](#hostquery) | [HostPage](#hostpage) | use | not_found | The hosts the caller may view, by name. (idempotent) |
 | 1 | `get` | [HostId](#hostid) | [HostInfo](#hostinfo) | use | not_found | One host. (idempotent) |
 | 2 | `getByName` | string | [HostInfo](#hostinfo) | use | not_found | One host by its name. (idempotent) |
 | 3 | `update` | [HostUpdate](#hostupdate) | [HostInfo](#hostinfo) | use | invalid_argument, not_found, already_exists, permission_denied | Renames a host or changes its labels. Needs manage on it. |
@@ -68,6 +68,12 @@ Encoded as uuid.
 ### JobId
 
 alias 69. A job's id, a UUIDv7.
+
+Encoded as uuid.
+
+### SpaceId
+
+alias 71. A space's id, a UUIDv7.
 
 Encoded as uuid.
 
@@ -179,6 +185,7 @@ struct 130. A host as Rookery knows it.
 | 18 | `arch` | string, optional | Its architecture, such as amd64, once Rookery has read it. |
 | 19 | `quarantined` | list<[QuarantinedFacet](#quarantinedfacet)>, optional | Facets of the host the hub quarantined rather than admitting, each with why. |
 | 20 | `capabilities` | list<[HostCapability](#hostcapability)>, optional | What a client can offer on it, each with whether the hub serves it now. Read from the hub's live schema, never from Rookery's records alone. |
+| 21 | `spaces` | list<[SpaceId](#spaceid)>, optional | The spaces it is linked to that the caller may view (rookery.spaces link), by id. A project carries its hosts this way. |
 
 ### HostQuery
 
@@ -192,6 +199,7 @@ struct 131. Which hosts.
 | 3 | `labels` | [Labels](#labels) | Only those with all these labels. |
 | 4 | `limit` | uint, optional | At most this many items. The callee may give fewer, and caps it. |
 | 5 | `after` | [Cursor](#cursor), optional | Go on after this position, from next of the previous page. |
+| 6 | `space` | [SpaceId](#spaceid), optional | Only those linked to this space (rookery.spaces link). Needs view on it. |
 
 ### HostPage
 

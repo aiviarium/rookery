@@ -4,9 +4,9 @@
 
 Spaces, the shared places rows, documents and entities live in, and the kinds apps contribute.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.spaces on node rookery
-- Hash: `012ecf6f9f09534616713b79c14a3059a6f65c761cb4051994258211e4718b4a2a`
+- Hash: `01e6fca21d24979876abb2b2a35a815d8514e6c9d3b94ab2f6907382b97ae3beb6`
 - Vectors: [vectors/rookery.spaces@1.json](../vectors/rookery.spaces@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -22,6 +22,9 @@ Spaces.
 | 2 | `create` | [CreateSpace](#createspace) | [SpaceInfo](#spaceinfo) | use | invalid_argument, already_exists | Makes a space owned by the caller. |
 | 3 | `update` | [UpdateSpace](#updatespace) | [SpaceInfo](#spaceinfo) | use | not_found, already_exists, permission_denied | Changes a space, or moves it. Needs manage on it. |
 | 4 | `kinds` | unit | list<[SpaceKind](#spacekind)> | use |  | The kinds of space apps contribute. (idempotent) |
+| 5 | `link` | [LinkSpace](#linkspace) | [SpaceLink](#spacelink) | use | invalid_argument, not_found, permission_denied | Links a thing to a space, by its address, with a label for what it is there for. Linking what is linked changes the label. Needs manage on the space. (idempotent) |
+| 6 | `unlink` | [UnlinkSpace](#unlinkspace) | unit | use | invalid_argument, not_found, permission_denied | Takes a link away. One that is not there is done. Needs manage on the space. (idempotent) |
+| 7 | `links` | [SpaceLinkQuery](#spacelinkquery) | [SpaceLinkPage](#spacelinkpage) | use | invalid_argument, not_found | The links of a space, or of a thing in the spaces the caller may view, by address, a page at a time. (idempotent) |
 
 ## Types
 
@@ -36,6 +39,12 @@ Encoded as string.
 alias 65. A resource or an entity, as scheme://id, such as space://<id> or notes.note://<id>.
 
 Encoded as string.
+
+### Cursor
+
+alias 66. An opaque position in a list or a stream. Pass it back as it is.
+
+Encoded as bytes.
 
 ### SpaceId
 
@@ -126,4 +135,56 @@ struct 132. A kind of space an app contributes.
 | 1 | `app` | [AppId](#appid) | The app. |
 | 2 | `label` | string | Its name for people. |
 | 3 | `description` | string, optional | What it is for. |
+
+### SpaceLink
+
+struct 133. A thing linked to a space: a host, a machine, or anything else with an address. A link gives nobody access to the thing.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `space` | [SpaceId](#spaceid) | The space. |
+| 1 | `uri` | [Uri](#uri) | What is linked, by its address, such as host://<32 hex digits> or machine://<32 hex digits>. |
+| 2 | `label` | string, optional | What it is there for, such as a role in the space. At most 100 characters. |
+| 3 | `createdBy` | [Principal](#principal) | Who linked it. |
+| 4 | `createdAt` | timestamp | When it was linked. |
+
+### LinkSpace
+
+struct 134. A thing to link to a space.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `space` | [SpaceId](#spaceid) | The space. |
+| 1 | `uri` | [Uri](#uri) | The thing's address. |
+| 2 | `label` | string, optional | What it is there for. Absent: none. |
+
+### UnlinkSpace
+
+struct 135. A link to take away.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `space` | [SpaceId](#spaceid) | The space. |
+| 1 | `uri` | [Uri](#uri) | The thing's address. |
+
+### SpaceLinkQuery
+
+struct 136. Which links. Name a space, a thing, or both.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `space` | [SpaceId](#spaceid), optional | Only this space's links. Needs view on it. |
+| 1 | `uri` | [Uri](#uri), optional | Only links to this thing, in the spaces the caller may view. |
+| 2 | `scheme` | string, optional | Only things of this scheme, such as host. |
+| 3 | `limit` | uint, optional | At most this many items. The callee may give fewer, and caps it. |
+| 4 | `after` | [Cursor](#cursor), optional | Go on after this position, from next of the previous page. |
+
+### SpaceLinkPage
+
+struct 137. A page of links, by space and then address.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `links` | list<[SpaceLink](#spacelink)> | The links. |
+| 1 | `next` | [Cursor](#cursor), optional | Where the next page starts. Absent on the last page. |
 

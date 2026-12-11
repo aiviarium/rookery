@@ -71,6 +71,8 @@ rookery machine delete web-1
 
 `machine exec` and `machine logs` go through the engine, so they work before rookeryd is up. `machine delete` destroys the machine and removes its host.
 
+A space holds machines by link, so a project carries them. `Spaces.link` of `rookery.spaces` takes the space and the machine's address, `machine://<id>`, and needs manage on the space. `Machines.list` with a `space` lists the machines linked to it, and each record has the `spaces` it is in. Destroying a machine drops its links.
+
 ## Provisioners of your own {#provisioners_of_your_own}
 
 A provisioner is any facet of the interface `rookery.provisioner@1` that a host's node publishes as `host.<id>.prov.<plugin>.<type>`. It adds a method `createMachine` whose input holds the machine's token, name and labels and an `arguments` struct of its own; the struct's fields, with their `sparrow.title` and `sparrow.doc` descriptions and `rookery.ui.default` defaults, are what `machine create` asks for. A provisioner can do what its facet has methods for. Its engine's connection is the nest's business: Rookery keeps no settings or secrets for it. The nest's grants decide who may use it.

@@ -59,6 +59,8 @@ Machine: type {
   problem?: Failure
   /// The caller's level on it.
   level: Level
+  /// The spaces it is linked to that the caller may view (rookery.spaces link), by id.
+  spaces?: List(SpaceId)
 }
 
 /// Which machines.
@@ -72,6 +74,8 @@ MachineQuery: type {
   limit?: u64
   /// Go on after this position, from next of the previous page.
   after?: Cursor
+  /// Only those linked to this space (rookery.spaces link). Needs view on it.
+  space?: SpaceId
 }
 
 /// A page of machines, by name.
@@ -188,9 +192,10 @@ FeatureUse: type {
   config: ValueMap
 }
 
-rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.3.0", case = camel, doc_key = "doc") {
+rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.4.0", case = camel, doc_key = "doc") {
   service(machines, id = 0, name = "Machines") {
     list = method<idempotent, unwrap>(0) {
+      annotation("rookery.errors", ["not_found"])
       annotation("sparrow.level", "use")
     }
     get = method<idempotent, unwrap>(1) {
@@ -242,6 +247,7 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.3.0", ca
   Labels = alias(67)
   HostId = alias(68)
   JobId = alias(69)
+  SpaceId = alias(71)
   MachineId = alias(72)
   ProvisionerId = alias(99)
   Level = enum(76, sigils = [64, 65, 66])
@@ -282,7 +288,7 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.3.0", ca
 /// The machines provisioners made, and what to do with them.
 @display("Machines")
 @icon("box")
-rookery_machines: sparrow.facet("rookery.machines", version = "1.3.0", case = camel, implements = rookery_machines_v1) {
+rookery_machines: sparrow.facet("rookery.machines", version = "1.4.0", case = camel, implements = rookery_machines_v1) {
   view("", {
     title = "Machines",
     summary = "The machines provisioners made. Make one here, or open one to work on it.",

@@ -87,6 +87,10 @@ type Deps struct {
 	// (rookery.accounts); nil without one, and the facet answers
 	// unavailable.
 	Identity rk.IdentityProvider
+	// Spaces is the platform's spaces, which hosts and machines are linked
+	// into (rookery.spaces link); nil: the server has none, and no host or
+	// machine is in one.
+	Spaces SpaceLinks
 	// PluginSources is the folder uploaded plugin sources live in; "" keeps
 	// none.
 	PluginSources string

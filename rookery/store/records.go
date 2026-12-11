@@ -171,7 +171,7 @@ func (x hosts) List(ctx context.Context, q rk.HostQuery) (rk.HostPage, error) {
 	text := strings.ToLower(q.Text)
 hosts:
 	for _, h := range all {
-		if q.After != "" && h.Name <= q.After || text != "" && !strings.Contains(strings.ToLower(h.Name), text) {
+		if q.After != "" && h.Name <= q.After || text != "" && !strings.Contains(strings.ToLower(h.Name), text) || q.Only != nil && !q.Only[h.ID] {
 			continue
 		}
 		if len(q.Types) > 0 && !containsType(q.Types, h.Type) {

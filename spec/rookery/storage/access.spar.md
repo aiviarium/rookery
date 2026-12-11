@@ -103,3 +103,20 @@ work.
 <must>keep every [space](#storage.access.space) once it is made, archived or not</must>
 <then>rows in a space never lose the space they belong to</then>
 </rule>
+
+<term id="link">
+A [space](#storage.access.space)'s reference to a [resource](#storage.access.resource) that belongs with it, such as `host://<id>`, with an optional label for what it is there for, and who made it and when.
+</term>
+
+<rule id="space_links" refs="system.backend">
+<must>keep at most one [link](#storage.access.link) for each space and resource, so that linking again changes the label only, and taking away a link that is not there is done</must>
+</rule>
+
+<rule id="links_paged" refs="system.backend">
+<must>answer the links of a space by resource, or those of a resource by space, only of one scheme when asked, a page at a time in code point order, each page after the position the one before ended at</must>
+<then>a client that follows the pages sees every link that did not change meanwhile once</then>
+</rule>
+
+<rule id="links_forgotten" refs="system.backend">
+<must>drop every link to a resource, in every space, when told the resource is gone</must>
+</rule>

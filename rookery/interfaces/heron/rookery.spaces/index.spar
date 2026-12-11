@@ -1,4 +1,4 @@
-// rookery.spaces 1.2.0, generated from its document by heron's
+// rookery.spaces 1.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -17,6 +17,13 @@ spaces: service {
   /// The kinds of space apps contribute.
   @effect(read)
   kinds(): call(List(SpaceKind))
+  /// Links a thing to a space, by its address, with a label for what it is there for. Linking what is linked changes the label. Needs manage on the space.
+  link(request: LinkSpace): call(SpaceLink)
+  /// Takes a link away. One that is not there is done. Needs manage on the space.
+  unlink(request: UnlinkSpace): call
+  /// The links of a space, or of a thing in the spaces the caller may view, by address, a page at a time.
+  @effect(read)
+  links(request: SpaceLinkQuery): call(SpaceLinkPage)
 }
 
 /// A space, by id, by slug, or the caller's personal one.
@@ -106,7 +113,61 @@ SpaceKind: type {
   description?: String
 }
 
-rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.2.0", case = camel, doc_key = "doc") {
+/// A thing linked to a space: a host, a machine, or anything else with an address. A link gives nobody access to the thing.
+SpaceLink: type {
+  /// The space.
+  space: SpaceId
+  /// What is linked, by its address, such as host://\<32 hex digits> or machine://\<32 hex digits>.
+  uri: Uri
+  /// What it is there for, such as a role in the space. At most 100 characters.
+  label?: String
+  /// Who linked it.
+  created_by: Principal
+  /// When it was linked.
+  created_at: Timestamp
+}
+
+/// A thing to link to a space.
+LinkSpace: type {
+  /// The space.
+  space: SpaceId
+  /// The thing's address.
+  uri: Uri
+  /// What it is there for. Absent: none.
+  label?: String
+}
+
+/// A link to take away.
+UnlinkSpace: type {
+  /// The space.
+  space: SpaceId
+  /// The thing's address.
+  uri: Uri
+}
+
+/// Which links. Name a space, a thing, or both.
+SpaceLinkQuery: type {
+  /// Only this space's links. Needs view on it.
+  space?: SpaceId
+  /// Only links to this thing, in the spaces the caller may view.
+  uri?: Uri
+  /// Only things of this scheme, such as host.
+  scheme?: String
+  /// At most this many items. The callee may give fewer, and caps it.
+  limit?: u64
+  /// Go on after this position, from next of the previous page.
+  after?: Cursor
+}
+
+/// A page of links, by space and then address.
+SpaceLinkPage: type {
+  /// The links.
+  links: List(SpaceLink)
+  /// Where the next page starts. Absent on the last page.
+  next?: Cursor
+}
+
+rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.3.0", case = camel, doc_key = "doc") {
   service(spaces, id = 0, name = "Spaces") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -126,10 +187,23 @@ rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.2.0", case =
     kinds = method<idempotent>(4) {
       annotation("sparrow.level", "use")
     }
+    link = method<idempotent, unwrap>(5) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    unlink = method<idempotent, unwrap>(6) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    links = method<idempotent, unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
   }
 
   Principal = alias(64)
   Uri = alias(65)
+  Cursor = alias(66)
   SpaceId = alias(71)
   Level = enum(76, sigils = [64, 65, 66])
   AppId = alias(98)
@@ -138,6 +212,11 @@ rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.2.0", case =
   CreateSpace = struct(130)
   UpdateSpace = struct(131)
   SpaceKind = struct(132)
+  SpaceLink = struct(133)
+  LinkSpace = struct(134)
+  UnlinkSpace = struct(135)
+  SpaceLinkQuery = struct(136)
+  SpaceLinkPage = struct(137)
 }
 
 // The facet of the interface, described for those who list facets
@@ -145,7 +224,7 @@ rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.2.0", case =
 /// Spaces, where people keep what they work on.
 @display("Spaces")
 @icon("house")
-rookery_spaces: sparrow.facet("rookery.spaces", version = "1.2.0", case = camel, implements = rookery_spaces_v1) {
+rookery_spaces: sparrow.facet("rookery.spaces", version = "1.3.0", case = camel, implements = rookery_spaces_v1) {
   // The spaces the caller may view, as a tree through their parents, each by its id (key) so a form
   // that asks for a space offers them.
   view("", {

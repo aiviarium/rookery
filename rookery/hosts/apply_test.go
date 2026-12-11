@@ -47,12 +47,20 @@ func newWorld(t *testing.T) *world {
 // newWorldWith is newWorld with the serve options changed first.
 func newWorldWith(t *testing.T, change func(*serve.Options)) *world {
 	t.Helper()
+	return newWorldIn(t, func(_ *testenv.Env, o *serve.Options) {
+		if change != nil {
+			change(o)
+		}
+	})
+}
+
+// newWorldIn is newWorldWith, with the environment at hand.
+func newWorldIn(t *testing.T, change func(*testenv.Env, *serve.Options)) *world {
+	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
-	if change != nil {
-		change(&o)
-	}
+	change(e, &o)
 	e.Serve(o, true)
 	return &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}
 }

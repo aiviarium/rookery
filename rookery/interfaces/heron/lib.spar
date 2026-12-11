@@ -23,6 +23,10 @@ HostId = Uuid
 @ref(facet = "rookery.jobs", view = "job")
 JobId = Uuid
 
+/// A space's id, a UUIDv7.
+@ref(facet = "rookery.spaces", view = "space")
+SpaceId = Uuid
+
 /// The id of a machine a provisioner made, a UUIDv7.
 @ref(facet = "rookery.machines", view = "machine")
 MachineId = Uuid

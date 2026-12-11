@@ -114,6 +114,10 @@ type Options struct {
 	// Identity manages the identity provider's accounts (rookery.accounts);
 	// nil: Rookery installed none.
 	Identity rk.IdentityProvider
+	// Spaces is the platform's spaces, which hosts and machines are linked
+	// into (facet.Deps.Spaces); nil: the server has none, and no host or
+	// machine is in one.
+	Spaces facet.SpaceLinks
 	// Single says the server is a single-machine install
 	// (rookery.topology.shape.single_machine): its hub is the local one, so
 	// no host but the machine itself joins, and it publishes no
@@ -238,7 +242,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Plugins: plugins,
 		Runtime: s.o.PluginManager, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, RelayStatusFile: s.o.RelayStatusFile,
-		PluginSources: s.o.PluginSources, Identity: s.o.Identity, Single: s.o.Single, Docker: s.o.Docker,
+		PluginSources: s.o.PluginSources, Identity: s.o.Identity, Single: s.o.Single, Docker: s.o.Docker, Spaces: s.o.Spaces,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()

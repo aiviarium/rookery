@@ -10,6 +10,10 @@ The host's account that agents and members work as: `agent` unless the host was 
 another, or a workstation's apply names one.
 </term>
 
+<term id="host_resource" aliases={["host resource"]}>
+The [resource](#storage.access.resource) a host's grants, jobs and space links name it by: `host://` and its [id](#topology.host_id).
+</term>
+
 <rule id="typed_operations" refs="system.host_daemon">
 <must>offer a host's built-in operations as typed methods of `rookery.host@1`: status, power, package upgrades, sessions, files, units, logs, processes, network and apply</must>
 </rule>
@@ -111,6 +115,10 @@ another, or a workstation's apply names one.
 
 <rule id="remove_host" refs="system.server">
 <must>remove a host as a job, destroying its machine too only when asked, and leaving the machine without a host otherwise</must>
+</rule>
+
+<rule id="hosts_in_spaces" refs="system.server">
+<must>answer, when `rookery.hosts` is asked for `list` with a `space`, only the hosts whose [resource](#hosts.hosts.host_resource) is [linked](#projects.spaces.link) to that space, and refuse with `not_found` a space the caller may not view; show on every host's record the spaces it is linked to that the caller may view; and drop a host's links when it is removed</must>
 </rule>
 
 <rule id="older_hosts_link" refs="system.server">

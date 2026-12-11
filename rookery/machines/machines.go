@@ -108,7 +108,7 @@ func DisplayName(ctx context.Context, p rk.State, r store.Machine) string {
 	return r.Name
 }
 
-func (f *machinesFacet) info(ctx context.Context, r store.Machine, level rk.Level) value.Struct {
+func (f *machinesFacet) info(ctx context.Context, c rk.Actor, r store.Machine, level rk.Level) value.Struct {
 	r = f.shown(ctx, r)
 	args := sval.ValuesOut(f.t, r.Arguments)
 	if args == nil {
@@ -133,6 +133,14 @@ func (f *machinesFacet) info(ctx context.Context, r store.Machine, level rk.Leve
 	}
 	if problem != nil {
 		m["problem"] = facet.FailureValue(f.t, problem.Failure())
+	}
+	// A space the caller may not view is left out, and a failure to read them leaves the record whole.
+	if spaces, err := f.d.SpacesOf(ctx, c, store.URI(r.ID)); err == nil && len(spaces) > 0 {
+		ids := make([]any, len(spaces))
+		for i, id := range spaces {
+			ids[i] = value.UUID(id)
+		}
+		m["spaces"] = ids
 	}
 	return f.t.MustStruct("Machine", m)
 }
@@ -186,6 +194,15 @@ func (f *machinesFacet) page(ctx context.Context, call *session.ServerCall, q ma
 	sort.Slice(all, func(i, j int) bool { return pageKey(all[i]) < pageKey(all[j]) })
 	last := ""
 	c := f.d.Caller(ctx, call)
+	var only map[[16]byte]bool
+	if space, ok := q["space"].(value.UUID); ok {
+		var err error
+		if only, err = f.d.LinkedIDs(ctx, c, space, "machine"); errors.Is(err, rk.ErrNotFound) {
+			return nil, f.t.NotFound("space", hex.EncodeToString(space[:]))
+		} else if err != nil {
+			return nil, err
+		}
+	}
 	out := []any{}
 	page := map[string]any{}
 	for _, r := range all {
@@ -199,6 +216,9 @@ func (f *machinesFacet) page(ctx context.Context, call *session.ServerCall, q ma
 		if h, ok := q["host"].(value.UUID); ok && (r.Host == nil || [16]byte(h) != *r.Host) {
 			continue
 		}
+		if only != nil && !only[r.ID] {
+			continue
+		}
 		l := f.level(ctx, c, r)
 		if l < rk.LevelView {
 			continue
@@ -207,7 +227,7 @@ func (f *machinesFacet) page(ctx context.Context, call *session.ServerCall, q ma
 			page["next"] = []byte(last)
 			break
 		}
-		out = append(out, f.info(ctx, r, l))
+		out = append(out, f.info(ctx, c, r, l))
 		last = k
 	}
 	page["machines"] = out
@@ -257,7 +277,7 @@ func (f *machinesFacet) get(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	return f.info(ctx, r, l), nil
+	return f.info(ctx, f.d.Caller(ctx, call), r, l), nil
 }
 
 // request is a CreateMachine read and checked against its provisioner.
@@ -587,7 +607,7 @@ func (f *machinesFacet) refresh(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, f.wire(err)
 	}
-	return f.info(ctx, r, l), nil
+	return f.info(ctx, f.d.Caller(ctx, call), r, l), nil
 }
 
 // wire keeps a session error and turns a platform failure into one.

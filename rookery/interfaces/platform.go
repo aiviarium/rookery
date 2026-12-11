@@ -17,7 +17,7 @@ var (
 		retire(schema.SpaceType, 174, 181).retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 30, 35).
 		retire(schema.SpaceType, 150, 150)
 	// Spaces is spaces.
-	Spaces = define("rookery.spaces", "1.2.0", "rookery.spaces on node rookery",
+	Spaces = define("rookery.spaces", "1.3.0", "rookery.spaces on node rookery",
 		"Spaces, the shared places rows, documents and entities live in, and the kinds apps contribute.")
 	// Entities is entities by URI.
 	Entities = define("rookery.entities", "1.0.0", "rookery.entities on node rookery",

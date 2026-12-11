@@ -44,6 +44,16 @@ type Storage interface {
 	CreateSpace(ctx context.Context, a api.Actor, n NewSpace) (Space, error)
 	UpdateSpace(ctx context.Context, a api.Actor, id [16]byte, ch SpaceChange) (Space, error)
 	SpaceKinds(ctx context.Context) ([]SpaceKind, error)
+	// LinkSpace links a resource to a space, or changes the label of its
+	// link, and UnlinkSpace takes a link away; one that is not there is
+	// done. Both need manage on the space. SpaceLinks answers the links of
+	// a space the actor may view, or of a resource in the spaces they may
+	// view. ForgetLinks drops the links to a resource that is gone, in
+	// every space, for the platform's own callers.
+	LinkSpace(ctx context.Context, a api.Actor, n NewLink) (Link, error)
+	UnlinkSpace(ctx context.Context, a api.Actor, space [16]byte, uri string) error
+	SpaceLinks(ctx context.Context, a api.Actor, q LinkQuery) (LinkPage, error)
+	ForgetLinks(ctx context.Context, uri string) error
 
 	Find(ctx context.Context, a api.Actor, q Query) (Page, error)
 	Get(ctx context.Context, a api.Actor, ref Ref, ids [][16]byte, trashed bool) ([]Row, error)

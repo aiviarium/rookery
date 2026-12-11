@@ -79,6 +79,9 @@ type HostQuery struct {
 	Labels map[string]string
 	Limit  int    // at most this many; 0 is the implementation's default
 	After  string // the name to start after, from HostPage.Next
+	// Only, when not nil, limits the hosts to these ids: an empty set
+	// selects none.
+	Only map[[16]byte]bool
 }
 
 // HostPage is a page of hosts by name.

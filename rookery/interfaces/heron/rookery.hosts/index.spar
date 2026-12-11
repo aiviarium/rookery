@@ -110,6 +110,8 @@ HostInfo: type {
   quarantined?: List(QuarantinedFacet)
   /// What a client can offer on it, each with whether the hub serves it now. Read from the hub's live schema, never from Rookery's records alone.
   capabilities?: List(HostCapability)
+  /// The spaces it is linked to that the caller may view (rookery.spaces link), by id. A project carries its hosts this way.
+  spaces?: List(SpaceId)
 }
 
 /// Which hosts.
@@ -126,6 +128,8 @@ HostQuery: type {
   limit?: u64
   /// Go on after this position, from next of the previous page.
   after?: Cursor
+  /// Only those linked to this space (rookery.spaces link). Needs view on it.
+  space?: SpaceId
 }
 
 /// A page of hosts, by name.
@@ -351,9 +355,10 @@ QuarantinedFacet: type {
   reason: String
 }
 
-rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.9.0", case = camel, doc_key = "doc") {
+rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.10.0", case = camel, doc_key = "doc") {
   service(hosts, id = 0, name = "Hosts") {
     list = method<idempotent, unwrap>(0) {
+      annotation("rookery.errors", ["not_found"])
       annotation("sparrow.level", "use")
     }
     get = method<idempotent, unwrap>(1) {
@@ -416,6 +421,7 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.9.0", case = c
   Labels = alias(67)
   HostId = alias(68)
   JobId = alias(69)
+  SpaceId = alias(71)
   MachineId = alias(72)
   Level = enum(76, sigils = [64, 65, 66])
   JobRef = struct(78)
@@ -460,7 +466,7 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.9.0", case = c
 /// The hosts Rookery manages: their records, invites and applies.
 @display("Hosts")
 @icon("server")
-rookery_hosts: sparrow.facet("rookery.hosts", version = "1.9.0", case = camel, implements = rookery_hosts_v1) {
+rookery_hosts: sparrow.facet("rookery.hosts", version = "1.10.0", case = camel, implements = rookery_hosts_v1) {
   view("", {
     title = "Hosts",
     summary = "The machines Rookery manages, as they are now. Open one to work on it.",

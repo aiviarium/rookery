@@ -4,9 +4,9 @@
 
 The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.
 
-- Version: 1.3.0
+- Version: 1.4.0
 - Implemented by: rookery.machines on node rookery
-- Hash: `012065aa881393f45516d7a432542e650c42a700c61cbae628724293ade1402443`
+- Hash: `01e34084dcc8ba4801a2683a89a68d8d4646bb21d4964dee78af0ebe1898051fd8`
 - Vectors: `rookery/interfaces/vectors/rookery.machines@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -17,7 +17,7 @@ What provisioners made.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 0 | `list` | [MachineQuery](#rookery_machines_v1_machinequery) | [MachinePage](#rookery_machines_v1_machinepage) | use |  | The machines the caller may view. (idempotent) |
+| 0 | `list` | [MachineQuery](#rookery_machines_v1_machinequery) | [MachinePage](#rookery_machines_v1_machinepage) | use | not_found | The machines the caller may view. (idempotent) |
 | 1 | `get` | [MachineId](#rookery_machines_v1_machineid) | [Machine](#rookery_machines_v1_machine) | use | not_found | One machine. (idempotent) |
 | 2 | `create` | [CreateMachine](#rookery_machines_v1_createmachine) | [Created](#rookery_machines_v1_created) | use | invalid_argument, not_found, already_exists, permission_denied, unavailable | Makes a machine with a provisioner, as a job. Needs use on the provisioner's facet. |
 | 3 | `destroy` | [MachineId](#rookery_machines_v1_machineid) | [JobRef](#rookery_machines_v1_jobref) | use | not_found, permission_denied | Destroys a machine and forgets it, with its host, as a job. Needs manage on it. |
@@ -64,6 +64,12 @@ Encoded as uuid.
 ### JobId {#rookery_machines_v1_jobid}
 
 alias 69. A job's id, a UUIDv7.
+
+Encoded as uuid.
+
+### SpaceId {#rookery_machines_v1_spaceid}
+
+alias 71. A space's id, a UUIDv7.
 
 Encoded as uuid.
 
@@ -266,6 +272,7 @@ struct 128. A machine a provisioner made.
 | 10 | `checkedAt` | timestamp, optional | When its state was last asked. |
 | 11 | `problem` | [Failure](#rookery_machines_v1_failure), optional | What went wrong last, until it is fixed, with Rookery's error detail. A failed machine keeps its engine machine (external_id) and its host for its log and a retry, until it is destroyed. |
 | 12 | `level` | [Level](#rookery_machines_v1_level) | The caller's level on it. |
+| 13 | `spaces` | list&lt;[SpaceId](#rookery_machines_v1_spaceid)>, optional | The spaces it is linked to that the caller may view (rookery.spaces link), by id. |
 
 ### MachineQuery {#rookery_machines_v1_machinequery}
 
@@ -277,6 +284,7 @@ struct 129. Which machines.
 | 1 | `host` | [HostId](#rookery_machines_v1_hostid), optional | Only this host's machine. |
 | 2 | `limit` | uint, optional | At most this many items. The callee may give fewer, and caps it. |
 | 3 | `after` | [Cursor](#rookery_machines_v1_cursor), optional | Go on after this position, from next of the previous page. |
+| 4 | `space` | [SpaceId](#rookery_machines_v1_spaceid), optional | Only those linked to this space (rookery.spaces link). Needs view on it. |
 
 ### MachinePage {#rookery_machines_v1_machinepage}
 

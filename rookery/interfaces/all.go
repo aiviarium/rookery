@@ -17,7 +17,7 @@ var (
 	Feature = define("rookery.feature", "1.1.0", "host.<id>.f2.<plugin>.<feature>, published by rookeryd for each feature its last apply applied",
 		"An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply, its actions' availability and the last account result). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal.")
 	// Hosts is the hosts Rookery keeps.
-	Hosts = define("rookery.hosts", "1.9.0", "rookery.hosts on node rookery",
+	Hosts = define("rookery.hosts", "1.10.0", "rookery.hosts on node rookery",
 		"The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.")
 	// Profiles is hosts' profiles.
 	Profiles = define("rookery.profiles", "1.5.0", "rookery.profiles on node rookery",
@@ -26,7 +26,7 @@ var (
 	Provisioners = define("rookery.provisioners", "1.1.0", "rookery.provisioners on node rookery",
 		"The provisioner facets at the hub, with the caller's level on each and a check of its engine. Rookery stores no provisioners.")
 	// Machines is what provisioners made.
-	Machines = define("rookery.machines", "1.3.0", "rookery.machines on node rookery",
+	Machines = define("rookery.machines", "1.4.0", "rookery.machines on node rookery",
 		"The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.")
 	// Services is Docker services on hosts.
 	Services = define("rookery.services", "1.4.0", "rookery.services on node rookery",
