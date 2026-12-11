@@ -1176,32 +1176,44 @@ ComposeAction: type {
 /// What a container is doing. Readers treat values they don't know as unknown.
 ContainerState: enum {
   /// Made, never started.
+  @tone(info)
   created: Self
   /// Running.
+  @tone(positive)
   running: Self
   /// Paused.
+  @tone(caution)
   paused: Self
   /// Restarting.
+  @tone(caution)
   restarting: Self
   /// Its process ended.
+  @tone(neutral)
   exited: Self
   /// Broken; the engine could not remove it.
+  @tone(critical)
   dead: Self
   /// Being removed.
+  @tone(info)
   removing: Self
   /// The engine said something else.
+  @tone(caution)
   unknown: Self
 }
 
 /// A container's health check.
 ContainerHealth: enum {
   /// It has none.
+  @tone(neutral)
   none: Self
   /// In its start period.
+  @tone(info)
   starting: Self
   /// Passing.
+  @tone(positive)
   healthy: Self
   /// Failing.
+  @tone(critical)
   unhealthy: Self
 }
 

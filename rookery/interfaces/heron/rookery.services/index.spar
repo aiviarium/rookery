@@ -203,18 +203,25 @@ ServiceSpec: type {
 /// How a service is doing. Readers treat values they don't know as unknown.
 ServiceState: enum {
   /// Never deployed.
+  @tone(neutral)
   draft: Self
   /// A job is changing it.
+  @tone(info)
   deploying: Self
   /// Every container runs, and is healthy when it has a check.
+  @tone(positive)
   running: Self
   /// Its containers are stopped.
+  @tone(neutral)
   stopped: Self
   /// Some containers run, or one is unhealthy or restarting.
+  @tone(caution)
   degraded: Self
   /// Its last deploy failed, or its containers exited with an error.
+  @tone(critical)
   failed: Self
   /// Its host does not answer.
+  @tone(caution)
   unknown: Self
 }
 
@@ -369,32 +376,44 @@ RemoveService: type {
 /// What a container is doing. Readers treat values they don't know as unknown.
 ContainerState: enum {
   /// Made, never started.
+  @tone(info)
   created: Self
   /// Running.
+  @tone(positive)
   running: Self
   /// Paused.
+  @tone(caution)
   paused: Self
   /// Restarting.
+  @tone(caution)
   restarting: Self
   /// Its process ended.
+  @tone(neutral)
   exited: Self
   /// Broken.
+  @tone(critical)
   dead: Self
   /// Being removed.
+  @tone(info)
   removing: Self
   /// The engine said something else.
+  @tone(caution)
   unknown: Self
 }
 
 /// A container's health check.
 ContainerHealth: enum {
   /// It has none.
+  @tone(neutral)
   none: Self
   /// In its start period.
+  @tone(info)
   starting: Self
   /// Passing.
+  @tone(positive)
   healthy: Self
   /// Failing.
+  @tone(critical)
   unhealthy: Self
 }
 

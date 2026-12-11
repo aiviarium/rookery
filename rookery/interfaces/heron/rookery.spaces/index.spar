@@ -29,6 +29,7 @@ SpaceRef: union {
 }
 
 /// A space.
+@display("Space")
 SpaceInfo: type {
   /// Its id.
   id: SpaceId

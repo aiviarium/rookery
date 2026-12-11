@@ -37,6 +37,7 @@ SecretKey: type {
 }
 
 /// A secret, without its value.
+@display("Secret")
 SecretInfo: type {
   /// Which.
   key: SecretKey

@@ -166,12 +166,16 @@ Failure: type {
 /// How much a log item matters.
 LogLevel: enum {
   /// Detail for debugging.
+  @tone(neutral)
   debug: Self
   /// Normal progress.
+  @tone(info)
   info: Self
   /// Something to look at.
+  @tone(caution)
   warn: Self
   /// Something failed.
+  @tone(critical)
   error: Self
 }
 
@@ -226,14 +230,19 @@ Progress: type {
 /// How a step of a job stands.
 StepState: enum {
   /// Reported, not started.
+  @tone(neutral)
   pending: Self
   /// Under way.
+  @tone(info)
   running: Self
   /// It ended well.
+  @tone(positive)
   succeeded: Self
   /// It ended badly.
+  @tone(critical)
   failed: Self
   /// Nothing to do.
+  @tone(neutral)
   skipped: Self
 }
 
@@ -261,20 +270,28 @@ PluginId = String
 /// What a machine is doing. Readers treat values they don't know as unknown.
 MachineState: enum {
   /// Being made, or changing.
+  @tone(info)
   pending: Self
   /// Made and running.
+  @tone(positive)
   running: Self
   /// Made and stopped.
+  @tone(neutral)
   stopped: Self
   /// It exists but is broken, or Rookery's work on it failed; its problem says why.
+  @tone(critical)
   failed: Self
   /// It no longer exists.
+  @tone(critical)
   gone: Self
   /// The engine could not say.
+  @tone(caution)
   unknown: Self
   /// Rookery is making it: its create job is queued or runs. Rookery's own; a provisioner never answers it.
+  @tone(info)
   creating: Self
   /// Rookery is destroying it: its destroy job is queued or runs. Rookery's own; a provisioner never answers it.
+  @tone(info)
   removing: Self
 }
 

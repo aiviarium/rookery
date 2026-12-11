@@ -34,15 +34,19 @@ var authored = []struct {
 		calls []string
 	}{
 		"": {"", []string{
-			"watch() by changed.id, removing removed",
+			"watch() removing removed",
 			"apply(host<-item[id], check<-false)",
+			"add()",
+			"invite()",
 		}},
 		"host": {"HostId", []string{
 			"get(<-input[])",
 			"apply(host<-input[], check<-false)",
-			"remove(id<-input[], destroyMachine<-false)",
-			"update(id<-input[])",
+			"apply(host<-input[], check<-true)",
 			"runAction(host<-input[])",
+			"get(<-input[])",
+			"update(id<-input[]) starting item[name], item[labels]",
+			"remove(id<-input[], destroyMachine<-false)",
 		}},
 	}},
 	{interfaces.Machines, map[string]struct {
@@ -56,10 +60,11 @@ var authored = []struct {
 		"machine": {"MachineId", []string{
 			"get(<-input[])",
 			"logs(id<-input[], tail<-literal, follow<-true)",
-			"retry(<-input[])",
 			"refresh(<-input[])",
+			"retry(<-input[])",
 			"setPower(id<-input[])",
 			"exec(id<-input[])",
+			"destroy(<-input[])",
 		}},
 	}},
 	{interfaces.Jobs, map[string]struct {
@@ -70,9 +75,11 @@ var authored = []struct {
 			"list()",
 		}},
 		"job": {"JobId", []string{
+			"get(<-input[])",
+			"get(<-input[])",
 			"watch(id<-input[], log<-true)",
-			"cancel(<-input[])",
 			"retry(<-input[])",
+			"cancel(<-input[])",
 		}},
 	}},
 }
@@ -115,6 +122,7 @@ func TestAuthoredViews(t *testing.T) {
 					input = &r
 				}
 				c.elements(v.Body, input, nil)
+				c.elements(v.Actions, input, nil)
 				if !slices.Equal(c.calls, w.calls) {
 					t.Errorf("view %q leads to the calls\n  %q\nwant\n  %q", name, c.calls, w.calls)
 				}
@@ -165,6 +173,10 @@ func TestFacetsDescribeThemselves(t *testing.T) {
 	}
 	if viewsiface.Doc(f.Type(130).Annotations) == "" { // HostInfo
 		t.Errorf("HostInfo has no description")
+	}
+	// A state is drawn in its tone (rookery.clients.views.states_toned).
+	if s := f.Sigil(129); s == nil || viewsiface.ToneName(s.Annotations) != "positive" { // HostState.online
+		t.Errorf("HostState.online has no tone: %v", s)
 	}
 }
 
@@ -285,21 +297,128 @@ func (c *checker) source(s viewsiface.Source, input, item *schema.TypeRef) strin
 func (c *checker) elements(body []viewsiface.Element, input, item *schema.TypeRef) {
 	for _, e := range body {
 		switch e.Tag {
-		case viewsiface.ElementText:
+		case viewsiface.ElementText, viewsiface.ElementNotice:
 		case viewsiface.ElementShow:
 			c.show(e.Show, input, item)
-		case viewsiface.ElementForm, viewsiface.ElementAction:
-			c.call(e.Form.Call, input, item)
-			if e.Form.Then != nil {
-				c.link(*e.Form.Then, input, item)
-			}
+		case viewsiface.ElementForm:
+			c.form(e.Form, input, item)
+		case viewsiface.ElementAction:
+			c.action(e.Action, input, item)
 		case viewsiface.ElementLink:
 			c.link(e.Link, input, item)
-		case viewsiface.ElementGroup:
-			c.elements(e.Group.Body, input, item)
+		case viewsiface.ElementSection:
+			c.elements(e.Section.Body, input, item)
+		case viewsiface.ElementTabs:
+			for _, s := range e.Tabs {
+				c.elements(s.Body, input, item)
+			}
+		case viewsiface.ElementCollection:
+			c.collection(e.Collection, input, item)
+		case viewsiface.ElementRecord:
+			r := e.Record
+			thing := c.thing(r.Call, r.Path, input, item, "a record")
+			for _, g := range r.Groups {
+				for _, p := range g.Fields {
+					c.follow(thing, p, "a record's field")
+				}
+			}
+			c.elements(r.Actions, input, &thing)
+		case viewsiface.ElementContent:
+			x := e.Content
+			body := c.thing(x.Call, x.Path, input, item, "a content")
+			c.elements(x.Actions, input, &body)
+		case viewsiface.ElementMetric:
+			c.thing(e.Metric.Call, e.Metric.Path, input, item, "a metric")
 		default:
 			c.t.Fatalf("view %q has an element of the unknown variant %d", c.view, e.Tag)
 		}
+	}
+}
+
+// thing is the value an element draws: the part its path reaches of its
+// call's result, or of the item at hand, through a stream's items.
+func (c *checker) thing(call *viewsiface.Call, path []uint64, input, item *schema.TypeRef, what string) schema.TypeRef {
+	c.t.Helper()
+	cur := item
+	if call != nil {
+		out := c.call(*call, input, item).Output
+		if out.Kind == schema.RefStream {
+			out = *out.Elem
+		}
+		cur = &out
+	}
+	if cur == nil {
+		c.t.Fatalf("view %q has %s with neither a call nor an item at hand", c.view, what)
+	}
+	return c.follow(*cur, path, what)
+}
+
+// action checks a call a button makes, and the view it opens with the result
+// at hand.
+func (c *checker) action(a viewsiface.Action, input, item *schema.TypeRef) {
+	m := c.call(a.Call, input, item)
+	if a.Then != nil {
+		c.link(*a.Then, input, &m.Output)
+	}
+}
+
+// form checks a form: its load, made first, whose result its initial values
+// are set from, then its call.
+func (c *checker) form(f viewsiface.Form, input, item *schema.TypeRef) {
+	start := item
+	if f.Load != nil {
+		out := c.call(*f.Load, input, item).Output
+		start = &out
+	}
+	var initial []string
+	for _, a := range f.Initial {
+		initial = append(initial, c.source(a.From, input, start))
+	}
+	c.action(f.Action, input, item)
+	if len(initial) > 0 {
+		c.calls[len(c.calls)-1] += " starting " + strings.Join(initial, ", ")
+	}
+}
+
+// collection checks a collection's things and what it draws and offers for
+// each, and writes the key and the remove of a stream after its call.
+func (c *checker) collection(x viewsiface.Collection, input, item *schema.TypeRef) {
+	c.t.Helper()
+	cur := item
+	stream := false
+	if x.Call != nil {
+		out := c.call(*x.Call, input, item).Output
+		if stream = out.Kind == schema.RefStream; stream {
+			out = *out.Elem
+		}
+		cur = &out
+	}
+	if cur == nil {
+		c.t.Fatalf("view %q has a collection with neither a call nor an item at hand", c.view)
+	}
+	thing := c.settle(c.follow(*cur, x.Path, "a collection"))
+	if thing.Kind == schema.RefList {
+		thing = *thing.Elem
+	}
+	paths := append([][]uint64{x.Key, x.Parent, x.Group}, x.Columns...)
+	if x.Item != nil {
+		i := x.Item
+		paths = append(append(paths, i.Title, i.Subtitle, i.Summary, i.Status, i.Time, i.Person, i.Image), i.Badges...)
+	}
+	for _, p := range paths {
+		if p != nil {
+			c.follow(thing, p, "a collection's part")
+		}
+	}
+	if stream {
+		c.keys(x, *cur)
+	}
+	if x.Open != nil {
+		c.link(*x.Open, input, &thing)
+	}
+	c.elements(x.Actions, input, &thing)
+	if x.Add != nil {
+		c.form(*x.Add, input, item)
 	}
 }
 
@@ -308,21 +427,16 @@ func (c *checker) elements(body []viewsiface.Element, input, item *schema.TypeRe
 func (c *checker) show(s viewsiface.Show, input, item *schema.TypeRef) {
 	cur := item
 	if s.Call != nil {
-		m := c.call(*s.Call, input, item)
-		out := m.Output
+		out := c.call(*s.Call, input, item).Output
 		if out.Kind == schema.RefStream {
 			out = *out.Elem
-			c.keys(s.Display, out)
 		}
 		cur = &out
 	}
 	if cur == nil || s.Display == nil {
 		return
 	}
-	shown := *cur
-	if s.Display.Path != nil {
-		shown = c.follow(shown, s.Display.Path, "a display")
-	}
+	shown := c.follow(*cur, s.Display.Path, "a display")
 	if shown.Kind == schema.RefList {
 		shown = *shown.Elem
 	}
@@ -332,23 +446,15 @@ func (c *checker) show(s viewsiface.Show, input, item *schema.TypeRef) {
 	c.elements(s.Display.Each, input, &shown)
 }
 
-// keys writes the key and the remove of a display of a stream after its
-// call, and holds a watch of things, whose items end the things there are
-// with a synced marker, to one entry for each thing
-// (sparrow.views.rendering.watched).
-func (c *checker) keys(d *viewsiface.Display, item schema.TypeRef) {
+// keys writes the remove of a collection of a stream after its call, and
+// holds a watch of things, whose items end the things there are with a
+// synced marker, to dropping removed things
+// (sparrow.views.rendering.collections.collection_keys).
+func (c *checker) keys(x viewsiface.Collection, item schema.TypeRef) {
 	c.t.Helper()
-	var by []string
-	if d != nil && d.Key != nil {
-		c.follow(item, d.Key, "a display's key")
-		by = append(by, "by "+c.names(item, d.Key))
-	}
-	if d != nil && d.Remove != nil {
-		c.follow(item, d.Remove, "a display's remove")
-		by = append(by, "removing "+c.names(item, d.Remove))
-	}
-	if len(by) > 0 {
-		c.calls[len(c.calls)-1] += " " + strings.Join(by, ", ")
+	if x.Remove != nil {
+		c.follow(item, x.Remove, "a collection's remove")
+		c.calls[len(c.calls)-1] += " removing " + c.names(item, x.Remove)
 		return
 	}
 	td := c.f.Type(c.settle(item).ID)
@@ -356,8 +462,8 @@ func (c *checker) keys(d *viewsiface.Display, item schema.TypeRef) {
 		return
 	}
 	for _, v := range td.Fields {
-		if v.Name == "synced" {
-			c.t.Errorf("view %q shows the watch %s item by item: its display needs a key and a remove", c.view, td.Name)
+		if v.Name == "removed" {
+			c.t.Errorf("view %q keeps the watch %s without dropping removed things: its collection needs a remove", c.view, td.Name)
 		}
 	}
 }

@@ -6,6 +6,7 @@ package conform
 
 import (
 	"fmt"
+	"maps"
 	"runtime"
 	"sort"
 	"strings"
@@ -38,14 +39,15 @@ func Facet(d *interfaces.Def, name string) *schema.Facet {
 		Types: iface.Types, Services: iface.Services, Sigils: iface.Sigils,
 		Implements: d.Hash(), Retired: d.Retired(), Annotations: schema.Annotations{},
 	}
-	if name == d.Name {
-		authored, err := d.Authored()
-		if err != nil {
-			panic(err)
+	described, err := d.Described()
+	if err != nil {
+		panic(err)
+	}
+	if described != nil {
+		if name == d.Name {
+			maps.Copy(f.Annotations, described.Annotations)
 		}
-		for k, v := range authored {
-			f.Annotations[k] = v
-		}
+		describeFrom(f, described)
 	}
 	ts, ss := interfaces.ErrorDetailTypes()
 	for _, t := range ts {
@@ -60,6 +62,53 @@ func Facet(d *interfaces.Def, name string) *schema.Facet {
 	}
 	describe(f)
 	return f.Canonical()
+}
+
+// describeFrom gives each type, field, variant, service, method and sigil
+// of f the descriptions its tree writes on the same definition, by id: its
+// title, icon, constraints, role, tone, unit, media type and effect
+// (rookery.clients.views.forms_from_types).
+func describeFrom(f, tree *schema.Facet) {
+	put := func(to *schema.Annotations, from schema.Annotations) {
+		if len(from) == 0 {
+			return
+		}
+		if *to == nil {
+			*to = schema.Annotations{}
+		}
+		maps.Copy(*to, from)
+	}
+	for _, t := range tree.Types {
+		ft := f.Type(t.ID)
+		if ft == nil {
+			continue
+		}
+		put(&ft.Annotations, t.Annotations)
+		for _, x := range t.Fields {
+			if fx := ft.Field(x.Tag); fx != nil {
+				put(&fx.Annotations, x.Annotations)
+			}
+		}
+	}
+	for _, svc := range tree.Services {
+		for i := range f.Services {
+			if f.Services[i].ID != svc.ID {
+				continue
+			}
+			for _, m := range svc.Methods {
+				for j := range f.Services[i].Methods {
+					if f.Services[i].Methods[j].ID == m.ID {
+						put(&f.Services[i].Methods[j].Annotations, m.Annotations)
+					}
+				}
+			}
+		}
+	}
+	for _, s := range tree.Sigils {
+		if fs := f.Sigil(s.ID); fs != nil {
+			put(&fs.Annotations, s.Annotations)
+		}
+	}
 }
 
 // describe turns the doc comments the interfaces carry as `doc` into the

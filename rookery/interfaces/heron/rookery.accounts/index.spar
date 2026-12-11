@@ -35,12 +35,16 @@ accounts: service {
 /// Where an account at the issuer is. Readers treat values they don't know as inactive.
 AccountState: enum {
   /// May sign in.
+  @tone(positive)
   active: Self
   /// Deactivated: may not sign in.
+  @tone(neutral)
   inactive: Self
   /// Invited, and has not set up a password yet.
+  @tone(info)
   initial: Self
   /// Locked by too many wrong passwords.
+  @tone(critical)
   locked: Self
 }
 

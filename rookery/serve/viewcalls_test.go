@@ -30,6 +30,8 @@ import (
 // What a person enters in each form of the authored views, by facet and
 // method: the fields its view leaves to them.
 var entered = map[string]map[string]any{
+	"rookery.hosts.add":         {"name": "bench-2", "type": "managed", "target": map[string]any{"address": "127.0.0.1:1"}, "hostKey": "SHA256:bWFkZS11cC1ob3N0LWtleQ"},
+	"rookery.hosts.invite":      {"name": "bench-3", "type": "managed"},
 	"rookery.hosts.update":      {"name": "studio-2"},
 	"rookery.hosts.runAction":   {"plugin": "rookery", "feature": "toolchains", "action": "refresh"},
 	"rookery.machines.setPower": {"state": "stopped"},
@@ -150,6 +152,7 @@ func (r *renderer) open(facet, view string, input *typed) {
 	if (v.Input == 0) != (input == nil) || (input != nil && input.ref.ID != v.Input) {
 		r.t.Fatalf("%s %q takes the input type %d, and a link opened it with %v", facet, view, v.Input, input)
 	}
+	r.elements(f, v.Actions, at{input: input})
 	r.elements(f, v.Body, at{input: input})
 }
 
@@ -168,14 +171,82 @@ func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 						r.t.Errorf("the test enters nothing in the form of %s.%s", f.Name, m.Name)
 					}
 				}
-				r.call(f, el.Form.Call, a, more)
+				if el.Tag == viewsiface.ElementForm && el.Form.Load != nil {
+					r.call(f, *el.Form.Load, a, nil)
+				}
+				call := el.Action.Call
+				if el.Tag == viewsiface.ElementForm {
+					call = el.Form.Call
+				}
+				r.call(f, call, a, more)
 			})
 		case viewsiface.ElementLink:
 			r.link(f, el.Link, a)
-		case viewsiface.ElementGroup:
-			r.elements(f, el.Group.Body, a)
+		case viewsiface.ElementSection:
+			r.elements(f, el.Section.Body, a)
+		case viewsiface.ElementTabs:
+			for _, t := range el.Tabs {
+				r.elements(f, t.Body, a)
+			}
+		case viewsiface.ElementCollection:
+			c := el.Collection
+			for _, thing := range r.values(f, c.Call, c.Path, a) {
+				in := at{input: a.input, item: &thing}
+				if c.Open != nil {
+					r.link(f, *c.Open, in)
+				}
+				r.elements(f, c.Actions, in)
+			}
+			if c.Add != nil {
+				r.elements(f, []viewsiface.Element{{Tag: viewsiface.ElementForm, Form: *c.Add}}, a)
+			}
+		case viewsiface.ElementRecord:
+			for _, v := range r.values(f, el.Record.Call, el.Record.Path, a) {
+				r.elements(f, el.Record.Actions, at{input: a.input, item: &v})
+			}
+		case viewsiface.ElementContent:
+			r.values(f, el.Content.Call, el.Content.Path, a)
+		case viewsiface.ElementMetric:
+			r.values(f, el.Metric.Call, el.Metric.Path, a)
 		}
 	}
+}
+
+// values are the things an element's call gives, or the item at hand, at its
+// path: each item of a list, each item of a stream that reaches the path, or
+// the one value.
+func (r *renderer) values(f *schema.Facet, c *viewsiface.Call, path []uint64, a at) []typed {
+	var results []typed
+	if c == nil {
+		if a.item != nil {
+			results = append(results, *a.item)
+		}
+	} else {
+		m, _ := f.Method(c.Method)
+		out := m.Output
+		if out.Kind == schema.RefStream {
+			out = *out.Elem
+		}
+		for _, v := range r.call(f, *c, a, nil) {
+			results = append(results, typed{out, v})
+		}
+	}
+	var things []typed
+	for _, v := range results {
+		part, ok := walk(f, v, path)
+		if !ok {
+			continue
+		}
+		if l := settle(f, part.ref); l.Kind == schema.RefList {
+			items, _ := part.v.([]any)
+			for _, it := range items {
+				things = append(things, typed{*l.Elem, it})
+			}
+			continue
+		}
+		things = append(things, part)
+	}
+	return things
 }
 
 // show makes a show's call and draws each result's display, or draws the

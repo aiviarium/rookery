@@ -167,12 +167,16 @@ Failure: type {
 /// How much a log item matters.
 LogLevel: enum {
   /// Detail for debugging.
+  @tone(neutral)
   debug: Self
   /// Normal progress.
+  @tone(info)
   info: Self
   /// Something to look at.
+  @tone(caution)
   warn: Self
   /// Something failed.
+  @tone(critical)
   error: Self
 }
 

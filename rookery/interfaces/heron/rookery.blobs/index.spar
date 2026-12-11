@@ -17,6 +17,7 @@ blobs: service {
 }
 
 /// A blob.
+@display("Blob")
 BlobInfo: type {
   /// Its id.
   id: BlobId

@@ -212,6 +212,7 @@ PluginState: enum {
 }
 
 /// An installed plugin: its manifest's identity and permissions, and the definition stored when it was accepted.
+@display("Plugin")
 PluginInfo: type {
   /// Its id.
   id: PluginId

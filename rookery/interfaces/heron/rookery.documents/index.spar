@@ -25,6 +25,7 @@ documents: service {
   /// Sets the preview or search text of the content at the revision the call names, as a worker that reads the content gives them. Otherwise it changes nothing and fails with aborted and the current revision.
   describe(request: Describe): call(Edited)
   /// A document's saved versions, newest first.
+  @effect(read)
   versions(request: DocumentId): call(List(Version))
   /// Saves the document's content now as a named version.
   save_version(request: SaveVersion): call(Version)
@@ -36,6 +37,7 @@ documents: service {
 DocumentId = Uuid
 
 /// A document's record.
+@display("Document")
 DocumentInfo: type {
   /// Its id.
   id: DocumentId

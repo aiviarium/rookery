@@ -168,14 +168,19 @@ ServerInfo: type {
 /// How the last upgrade of the server is. Readers treat values they don't know as failed.
 UpgradeState: enum {
   /// It is being made ready: the release is fetched and checked.
+  @tone(info)
   running: Self
   /// The new program is in place and the server restarts on it. It rolls back if the new one does not come up.
+  @tone(info)
   restarting: Self
   /// The server runs the release.
+  @tone(positive)
   done: Self
   /// The new program did not come up healthy, and the server runs the one before again.
+  @tone(caution)
   rolled_back: Self
   /// It stopped before anything was replaced, or it could not roll back: the message says what to do.
+  @tone(critical)
   failed: Self
 }
 

@@ -89,11 +89,11 @@ func (d *Def) build() {
 	})
 }
 
-// Authored returns the annotations of the facet the interface's tree
-// writes beside it, which carry the facet's title, icon and doc and its
-// authored views, or nil when it writes none. The facet is the interface's: the same definitions with
-// their ids.
-func (d *Def) Authored() (schema.Annotations, error) {
+// Described returns the facet the interface's tree writes beside it, or nil
+// when it writes none: the interface's definitions with their ids, each
+// with the descriptions its tree gives it, and the facet's title, icon, doc
+// and authored views in its own annotations.
+func (d *Def) Described() (*schema.Facet, error) {
 	b, err := facetDocuments.ReadFile("facets/" + d.Name + ".sparrow")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -108,7 +108,7 @@ func (d *Def) Authored() (schema.Annotations, error) {
 	if f.Name != d.Name || f.Version != d.Version || !bytes.Equal(f.Implements, d.Hash()) {
 		return nil, fmt.Errorf("facets/%s.sparrow is %s %s of another interface: run heron/generate.sh", d.Name, f.Name, f.Version)
 	}
-	return f.Annotations, nil
+	return f, nil
 }
 
 // Interface returns a copy of the interface document. It panics if the
