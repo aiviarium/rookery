@@ -160,7 +160,7 @@ BootstrapRequest: type {
   join: List(String)
 }
 
-rookery_provisioner_v1: sparrow.interface("rookery.provisioner", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_provisioner_v1: sparrow.interface("rookery.provisioner", version = "1.2.0", case = camel, doc_key = "doc") {
   service(provisioner, id = 0, name = "Provisioner") {
     describe = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -228,4 +228,6 @@ rookery_provisioner_v1: sparrow.interface("rookery.provisioner", version = "1.1.
 /// Makes and looks after machines on the node's engine.
 @display("Provisioner")
 @icon("wrench")
-rookery_provisioner: sparrow.facet("rookery.provisioner", version = "1.1.0", case = camel, implements = rookery_provisioner_v1) {}
+rookery_provisioner: sparrow.facet("rookery.provisioner", version = "1.2.0", case = camel, implements = rookery_provisioner_v1) {
+  annotation("sparrow.category", "Infrastructure")
+}

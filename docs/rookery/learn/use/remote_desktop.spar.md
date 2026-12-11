@@ -40,7 +40,7 @@ The hub's facet `rookery.hosts` brings a module for VS Code. Connect VS Code to 
 - **Forward a port** lists the host's declared ports and opens one on `127.0.0.1`. For a web port, the module offers to open it in the browser.
 - **Forwarded ports** lists them and stops one.
 - **Desktop** opens the host's desktop view.
-- **Add the host's home to the workspace** shows the agent's files in the explorer as `rookery-host://HOST/PATH`, and you edit them in place.
+- **Add the host's home to the workspace** shows the agent's files in the explorer as `sparrow://HUB/host.ID.files/PATH`, and you edit them in place.
 
 The command ids are `rookery.host.terminal`, `rookery.host.forward`, `rookery.host.forwards`, `rookery.host.desktop` and `rookery.host.addFolder`, and `rookery.host.menu` for the status bar item.
 

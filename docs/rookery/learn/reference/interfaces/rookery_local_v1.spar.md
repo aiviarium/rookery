@@ -4,9 +4,9 @@
 
 This rookery serve's own state, on the local socket only, for the CLI on the same machine.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.local on rookery serve's local socket
-- Hash: `01c982e8ac78034b18f6649984d9f7c8a921a302a0b3f2cdb1d0b32b142d1c6af0`
+- Hash: `01b7eb144235a5cb9d64a5a7250172eef1f8fa43f19bdcf3bde10798b8e993d3a1`
 - Vectors: `rookery/interfaces/vectors/rookery.local@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

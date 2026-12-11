@@ -92,7 +92,7 @@ EntryPage: type {
   next?: String
 }
 
-rookery_storage_v1: sparrow.interface("rookery.storage", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_storage_v1: sparrow.interface("rookery.storage", version = "1.1.0", case = camel, doc_key = "doc") {
   service(storage, id = 0, name = "Storage") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["permission_denied"])
@@ -129,4 +129,6 @@ rookery_storage_v1: sparrow.interface("rookery.storage", version = "1.0.0", case
 /// Stored values, by key, and whose each one is.
 @display("Storage")
 @icon("hash")
-rookery_storage: sparrow.facet("rookery.storage", version = "1.0.0", case = camel, implements = rookery_storage_v1) {}
+rookery_storage: sparrow.facet("rookery.storage", version = "1.1.0", case = camel, implements = rookery_storage_v1) {
+  annotation("sparrow.category", "Operations")
+}

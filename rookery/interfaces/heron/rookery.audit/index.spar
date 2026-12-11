@@ -85,7 +85,7 @@ AuditRecord: type {
   outcome?: Failure
 }
 
-rookery_audit_v1: sparrow.interface("rookery.audit", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_audit_v1: sparrow.interface("rookery.audit", version = "1.2.0", case = camel, doc_key = "doc") {
   service(audit, id = 0, name = "Audit") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "manage")
@@ -125,17 +125,24 @@ rookery_audit_v1: sparrow.interface("rookery.audit", version = "1.1.0", case = c
 /// The audit record of what was done, and by whom.
 @display("Audit")
 @icon("history")
-rookery_audit: sparrow.facet("rookery.audit", version = "1.1.0", case = camel, implements = rookery_audit_v1) {
-  // The newest entries, narrowed by who did it, what, to what and when. What failed is its own list:
+rookery_audit: sparrow.facet("rookery.audit", version = "1.2.0", case = camel, implements = rookery_audit_v1) {
+  annotation("sparrow.category", "Operations")
+
+  // The newest entries, narrowed by who did it, what, to what and when. What failed is its own tab:
   // failed_only is a required part, which a filter would make a form to fill before anything is listed.
   view("", {
     title = "Audit",
-    summary = "What was done and by whom, newest first. Narrow it to an actor, an action, a resource or a time, or follow the record as it grows.",
-    body = [
-      {collection = {
-        call = {method = list, set = [{to = [failed_only], from = {value = {bool = false}}}]},
-        path = [entries],
-        key = [seq],
+    summary = "What was done and by whom, newest first.",
+    icon = "history",
+    width = wide,
+    actions = [{form = {
+      id = "record", call = {method = record}, label = "Record an action", icon = "plus", present = dialog, submit = "Record",
+      fields = [{path = [action]}, {path = [subject]}, {path = [details], help = "Keep secrets out of the audit record."}],
+    }}],
+    body = [{tabs = {id = "tabs", tabs = [
+      {id = "all", title = "Everything", icon = "list", body = [{collection = {
+        id = "entries", call = {method = list, set = [{to = [failed_only], from = false}]}, path = [entries], key = [seq], layout = table, density = compact,
+        page = {token = [after], next = [next]},
         filters = [
           {path = [actor], help = "Who did it."},
           {path = [actions], help = "Actions may end in *, such as rookery.hosts.*."},
@@ -143,31 +150,56 @@ rookery_audit: sparrow.facet("rookery.audit", version = "1.1.0", case = camel, i
           {path = [since]},
           {path = [until]},
         ],
-        item = {title = [action], subtitle = [actor], time = [at]},
+        item = {title = [action], subtitle = [actor], time = [at], status = [outcome]},
         columns = [[at], [actor], [action], [subject], [outcome]],
-        layout = table,
         empty = "Nothing has been recorded that matches.",
-      }},
-      {section = {title = "Failed", summary = "What was refused or went wrong.", collapsed = true, body = [
-        {collection = {
-          call = {method = list, set = [{to = [failed_only], from = {value = {bool = true}}}]},
-          path = [entries],
-          key = [seq],
-          item = {title = [action], subtitle = [actor], time = [at]},
-          columns = [[at], [actor], [action], [subject], [outcome]],
-          layout = table,
-          empty = "Nothing has failed.",
-        }},
-      ]}},
-      {section = {title = "Follow", summary = "Entries as they are recorded.", collapsed = true, body = [
-        {collection = {
-          call = {method = follow},
-          item = {title = [action], subtitle = [actor], time = [at]},
-          layout = log,
-          empty = "Waiting for the next entry.",
-        }},
-      ]}},
-    ],
-    rest = "More",
+      }}]},
+      {id = "failed", title = "Failed", icon = "triangle-alert", body = [{collection = {
+        id = "failures", call = {method = list, set = [{to = [failed_only], from = true}]}, path = [entries], key = [seq], layout = table, density = compact,
+        page = {token = [after], next = [next]},
+        item = {title = [action], subtitle = [actor], time = [at], status = [outcome]},
+        columns = [[at], [actor], [action], [subject], [outcome]],
+        empty = "Nothing has failed.",
+      }}]},
+      {id = "follow", title = "Live", icon = "radio", body = [{collection = {
+        id = "live", call = {method = follow}, layout = log,
+        item = {title = [action], subtitle = [actor], time = [at]},
+        empty = "Waiting for the next entry.",
+      }}]},
+    ]}}],
   })
+
+  // The latest entries, for a page that gathers them.
+  view("recent", {
+    title = "Recent activity",
+    icon = "history",
+    body = [{card = {
+      id = "recent", title = "Recent activity", icon = "history", summary = "What was done lately, and by whom.", open = {view = ""},
+      body = [{collection = {
+        id = "latest", call = {method = list, set = [{to = [failed_only], from = false}, {to = [limit], from = 8}]}, path = [entries], key = [seq], density = compact,
+        item = {title = [action], subtitle = [actor], time = [at], status = [outcome]},
+        empty = "Nothing has been recorded yet.",
+      }}],
+    }}],
+  })
+
+  // What was done to one thing, by its address: a space, a host or a machine.
+  view("of-subject", {
+    title = "Activity",
+    summary = "What was done to this, newest first.",
+    icon = "history",
+    input = Uri,
+    width = wide,
+    body = [{collection = {
+      id = "entries", call = {method = list, set = [{to = [subject], from = {input = []}}, {to = [failed_only], from = false}]}, path = [entries], key = [seq], layout = table, density = compact,
+      page = {token = [after], next = [next]},
+      filters = [{path = [actor], help = "Who did it."}, {path = [actions], help = "Actions may end in *, such as rookery.hosts.*."}, {path = [since]}, {path = [until]}],
+      item = {title = [action], subtitle = [actor], time = [at], status = [outcome]},
+      columns = [[at], [actor], [action], [outcome]],
+      empty = "Nothing has been recorded about this.",
+    }}],
+  })
+
+  nav("audit", {kind = page, title = "Audit", icon = "history", purpose = configure, group = "Operations", order = 750, keywords = ["log", "history", "who did"],
+    summary = "What was done, and by whom.", open = {view = ""}})
 }

@@ -1,20 +1,6 @@
 // The little of VS Code's API the module uses, as plain objects for tests.
 import type * as vscode from 'vscode'
 
-export class FileSystemError extends Error {
-  constructor(
-    readonly code: string,
-    detail?: unknown,
-  ) {
-    super(`${code}${detail ? `: ${typeof detail === 'string' ? detail : (detail as { path?: string }).path}` : ''}`)
-  }
-  static FileNotFound = (d?: unknown) => new FileSystemError('FileNotFound', d)
-  static FileExists = (d?: unknown) => new FileSystemError('FileExists', d)
-  static FileIsADirectory = (d?: unknown) => new FileSystemError('FileIsADirectory', d)
-  static NoPermissions = (d?: unknown) => new FileSystemError('NoPermissions', d)
-  static Unavailable = (d?: unknown) => new FileSystemError('Unavailable', d)
-}
-
 export class EventEmitter<T> {
   private listeners: ((e: T) => void)[] = []
   event = (h: (e: T) => void) => {
@@ -25,10 +11,6 @@ export class EventEmitter<T> {
     for (const h of this.listeners) h(e)
   }
 }
-
-export const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 }
-export const FileChangeType = { Changed: 1, Created: 2, Deleted: 3 }
-export const FilePermission = { Readonly: 1 }
 
 export class Uri {
   constructor(
@@ -67,10 +49,6 @@ export function fakeVscode() {
   const answer = () => log.answers.shift()
   const api = {
     EventEmitter,
-    FileType,
-    FileSystemError,
-    FileChangeType,
-    FilePermission,
     Uri,
     StatusBarAlignment: { Left: 1, Right: 2 },
     commands: {
@@ -86,7 +64,10 @@ export function fakeVscode() {
         return { dispose: () => log.providers.delete(scheme) }
       },
       workspaceFolders: undefined as unknown[] | undefined,
-      updateWorkspaceFolders: (...a: unknown[]) => void log.folders.push(a),
+      updateWorkspaceFolders: (...a: unknown[]) => {
+        log.folders.push(a)
+        return true
+      },
     },
     env: {
       openExternal: async (u: Uri) => void log.opened.push(u.toString()),

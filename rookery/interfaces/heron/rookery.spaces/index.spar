@@ -65,6 +65,8 @@ SpaceInfo: type {
   key?: String
   /// Its address, space://\<id>, which grants on it and the documents attached to it name it by.
   uri?: Uri
+  /// The folder of its pages in the facet rookery.documents.files, /\<slug>, where a client opens them as files.
+  files_path?: String
 }
 
 /// A space to make, owned by the caller.
@@ -133,7 +135,7 @@ LinkSpace: type {
   space: SpaceId
   /// The thing's address.
   uri: Uri
-  /// What it is there for. Absent: none.
+  /// How the resource is used in this space. Absent: none.
   label?: String
 }
 
@@ -167,7 +169,7 @@ SpaceLinkPage: type {
   next?: Cursor
 }
 
-rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.3.0", case = camel, doc_key = "doc") {
+rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.4.0", case = camel, doc_key = "doc") {
   service(spaces, id = 0, name = "Spaces") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -224,78 +226,283 @@ rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.3.0", case =
 /// Spaces, where people keep what they work on.
 @display("Spaces")
 @icon("house")
-rookery_spaces: sparrow.facet("rookery.spaces", version = "1.3.0", case = camel, implements = rookery_spaces_v1) {
-  // The spaces the caller may view, as a tree through their parents, each by its id (key) so a form
-  // that asks for a space offers them.
+rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel, implements = rookery_spaces_v1) {
+  annotation("sparrow.category", "Projects")
+
+  // Every space the caller may view, as a tree through their parents.
   view("", {
     title = "Spaces",
-    summary = "Where people keep what they work on. A space sits in one other, whose members and settings it inherits.",
+    summary = "Organize projects in spaces. Nested spaces inherit access and settings from their parents.",
+    icon = "house",
+    width = wide,
+    actions = [{form = {
+      id = "make", call = {method = create}, label = "New space", icon = "folder-plus", emphasis = primary, present = dialog, submit = "Create",
+      summary = "A space is a project, a team's place or anything that holds documents, messages and machines.",
+      fields = [
+        {path = [name], placeholder = "Garden planner"},
+        {path = [kind], help = "What it is for. A plugin can add kinds.", options = {call = {method = kinds}, key = [kind], item = {title = [label], subtitle = [description]}}},
+        {path = [parent], help = "The space to make it in. Leave empty for the top."},
+        {path = [description], control = multiline},
+        {path = [slug]},
+        {path = [key], help = "Two to ten capital letters or digits, which never change."},
+      ],
+      then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
+    }}],
+    body = [{collection = {
+      id = "spaces", call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
+      item = {title = [name], subtitle = [description], status = [level]},
+      columns = [[name], [kind], [key], [level], [archived]],
+      sort = [{path = [name], label = "Name"}, {path = [created_at], label = "Newest", descending = true}],
+      open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
+      actions = [
+        {action = {
+          id = "put-away", call = {method = update, set = [{to = [id], from = {item = [id]}}, {to = [archived], from = true}]},
+          label = "Archive", icon = "archive", menu = true, enabled = {not = {compare = {source = {item = [archived]}, value = true}}},
+          undo = {method = update, set = [{to = [id], from = {item = [id]}}, {to = [archived], from = false}]},
+        }},
+        {action = {
+          id = "bring-back", call = {method = update, set = [{to = [id], from = {item = [id]}}, {to = [archived], from = false}]},
+          label = "Restore", icon = "archive-restore", menu = true, when = {compare = {source = {item = [archived]}, value = true}},
+        }},
+      ],
+      empty = "You can see no space yet: make the first.",
+    }}],
+    rest = "More",
+  })
+
+  // The person's start page: what is running, and what they work on.
+  view("home", {
+    title = "Home",
+    summary = "What is running across your hosts and machines, and the spaces you work in.",
+    icon = "layout-dashboard",
+    width = wide,
     actions = [
+      {link = {id = "spaces", view = "", label = "All spaces", icon = "house", emphasis = quiet}},
       {form = {
-        call = {method = create},
-        label = "Make a space",
-        icon = "folder-plus",
-        fields = [
-          {path = [name]},
-          {path = [kind], help = "What it is for. A plugin can add kinds.", options = {call = {method = kinds}, key = [kind], item = {title = [label], subtitle = [description]}}},
-          {path = [parent], help = "The space to make it in. Leave empty for the top."},
-          {path = [slug]},
-          {path = [key], help = "Two to ten capital letters or digits, which never change."},
-          {path = [description]},
-        ],
+        id = "make", call = {method = create, set = [{to = [kind], from = "project"}]}, label = "New project", icon = "folder-plus", emphasis = primary, present = dialog, submit = "Create",
+        fields = [{path = [name], placeholder = "Garden planner"}, {path = [description], control = multiline}],
         then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
       }},
     ],
     body = [
-      {collection = {
-        call = {method = list},
-        key = [id],
-        parent = [parent],
-        item = {title = [name], subtitle = [description], status = [level]},
-        columns = [[name], [kind], [key], [slug], [level], [archived]],
-        layout = tree,
-        open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
-        empty = "You can see no space yet. Make one above.",
-      }},
+      {grid = {id = "glance", tile = medium, body = [
+        {link = {id = "hosts", facet = "rookery.hosts", view = "glance", present = inline}},
+        {link = {id = "machines", facet = "rookery.machines", view = "glance", present = inline}},
+        {link = {id = "jobs", facet = "rookery.jobs", view = "glance", present = inline}},
+      ]}},
+      {split = {id = "main", panes = [
+        {id = "projects", title = "Your spaces", body = [{collection = {
+          id = "mine", call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
+          item = {title = [name], subtitle = [description], status = [level]},
+          open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
+          empty = "You are in no space yet: make one.",
+        }}]},
+        {id = "recent", title = "Recent activity", width = medium, body = [
+          {link = {id = "audit", facet = "rookery.audit", view = "recent", present = inline}},
+        ]},
+      ]}},
     ],
-    rest = "More",
   })
 
+  // One space: what it is, who it is for, and a way into each of its pages.
   view("space", {
-    title = "Space",
+    title = "Overview",
+    icon = "layout-dashboard",
     input = SpaceId,
+    width = wide,
     actions = [
       {form = {
-        call = {method = update, set = [{to = [id], from = {input = []}}]},
+        id = "edit", call = {method = update, set = [{to = [id], from = {input = []}}]},
         load = {method = get, set = [{to = [id], from = {input = []}}]},
-        initial = [{to = [name], from = {item = [name]}}, {to = [slug], from = {item = [slug]}}, {to = [description], from = {item = [description]}}],
-        fields = [{path = [name]}, {path = [slug]}, {path = [description]}],
-        label = "Edit",
-        icon = "pencil",
+        initial = [{to = [name], from = {item = [name]}}, {to = [description], from = {item = [description]}}],
+        label = "Edit", icon = "pencil", present = dialog, submit = "Save",
+        fields = [{path = [name]}, {path = [description], control = multiline}],
       }},
       {form = {
-        call = {method = update, set = [{to = [id], from = {input = []}}]},
-        label = "Move",
-        icon = "folder-input",
-        fields = [{path = [parent], help = "The space to move it into."}, {path = [top_level], help = "Move it out of its parent, to the top."}],
+        id = "make-inside", call = {method = create, set = [{to = [parent], from = {input = []}}]},
+        label = "New subspace", icon = "folder-plus", present = dialog, submit = "Create",
+        fields = [{path = [name]}, {path = [kind], options = {call = {method = kinds}, key = [kind], item = {title = [label], subtitle = [description]}}}, {path = [description], control = multiline}, {path = [key]}],
+        then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
       }},
-      {action = {call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = true}}}]}, label = "Put away", icon = "archive", confirm = "Put this space away? It is kept, but out of the way."}},
-      {action = {call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = false}}}]}, label = "Bring back", icon = "archive-restore"}},
+      {link = {id = "new-channel", facet = "rookery.messages", view = "new-channel", label = "New channel", icon = "message-square-plus", present = dialog, input = {set = [{to = [], from = {input = []}}]}}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {link = {id = "settings", view = "settings", label = "Settings", icon = "settings", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}},
+        {action = {
+          id = "put-away", call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = true}]},
+          label = "Archive", icon = "archive", confirm = "Archive this space? You can restore it later.",
+          undo = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
+        }},
+      ]}},
     ],
     body = [
-      {record = {
-        call = {method = get, set = [{to = [id], from = {input = []}}]},
-        item = {title = [name], subtitle = [description], status = [level]},
-        groups = [
-          {title = "Space", fields = [[name], [kind], [description], [key], [slug], [archived], [parent]]},
-          {title = "Who and when", fields = [[owner], [personal], [level], [created_at], [uri]]},
-        ],
-        actions = [
-          {link = {facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", input = {set = [{to = [], from = {item = [uri]}}]}}},
-          {link = {facet = "rookery.documents", view = "of", label = "Documents", icon = "file-text", input = {set = [{to = [], from = {item = [uri]}}]}}},
-          {link = {facet = "rookery.messages", view = "new-channel", label = "Make a channel", icon = "message-square-plus", input = {set = [{to = [], from = {item = [id]}}]}}},
-        ],
+      {show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
+        {notice = {id = "archived", tone = caution, title = "Archived", text = "Restore this space in Settings.", when = {compare = {source = {item = [archived]}, value = true}}}},
+        {record = {id = "facts", item = {title = [name], subtitle = [description], status = [level]}, groups = [
+          {fields = [[kind], [key], [owner], [created_at]], columns = 4},
+        ]}},
+      ]}}},
+      {divider = {id = "pages", label = "Pages"}},
+      {grid = {id = "doors", tile = narrow, body = [
+        {card = {id = "documents", title = "Documents", icon = "file-text", summary = "Notes, files and pages, with their versions.", open = {view = "documents", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}, body = []}},
+        {card = {id = "messages", title = "Messages", icon = "message-square", summary = "Channels and conversations.", open = {facet = "rookery.messages", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
+        {card = {id = "hosts", title = "Hosts", icon = "server", summary = "Linked hosts and their status.", open = {facet = "rookery.hosts", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
+        {card = {id = "machines", title = "Machines", icon = "box", summary = "Linked machines and their status.", open = {facet = "rookery.machines", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
+        {card = {id = "access", title = "Members", icon = "lock", summary = "Who may view, use and manage it.", open = {view = "access", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}, body = []}},
+      ]}},
+    ],
+  })
+
+  // The documents of a space, drawn by the documents facet.
+  view("documents", {
+    title = "Documents",
+    icon = "file-text",
+    input = SpaceId,
+    width = wide,
+    body = [{show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
+      {link = {id = "documents", facet = "rookery.documents", view = "of", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
+    ]}}}],
+  })
+
+  // Who holds which level on a space, drawn by the access facet.
+  view("access", {
+    title = "Members",
+    summary = "Who may view, use and manage the space. Its parents' grants apply here too.",
+    icon = "lock",
+    input = SpaceId,
+    width = wide,
+    body = [{show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
+      {link = {id = "grants", facet = "rookery.access", view = "resource", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
+    ]}}}],
+  })
+
+  // The jobs about a space and the things linked to it.
+  view("jobs", {
+    title = "Jobs",
+    summary = "Jobs for this space and its linked resources.",
+    icon = "workflow",
+    input = SpaceId,
+    width = wide,
+    body = [
+      {show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
+        {card = {id = "space-jobs", title = "Space jobs", icon = "house", body = [
+          {link = {id = "space-jobs-list", facet = "rookery.jobs", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
+        ]}},
+      ]}}},
+      {collection = {
+        id = "linked", call = {method = links, set = [{to = [space], from = {input = []}}]}, path = [links], key = [uri], layout = list,
+        each = [{card = {id = "linked-jobs", icon = "link", title = "Linked resource", body = [
+          {show = {id = "uri", from = {item = [uri]}}},
+          {link = {id = "jobs", facet = "rookery.jobs", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
+        ]}}],
+        empty = "Nothing is linked to this space.",
       }},
     ],
   })
+
+  // What was done in a space and to the things linked to it, from the audit record.
+  view("activity", {
+    title = "Activity",
+    summary = "What people and programs did in the space.",
+    icon = "history",
+    input = SpaceId,
+    width = wide,
+    body = [{show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
+      {link = {id = "audit", facet = "rookery.audit", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
+    ]}}}],
+  })
+
+  // The settings of a space, as one form, and what can't be undone apart.
+  view("settings", {
+    title = "Settings",
+    icon = "settings",
+    input = SpaceId,
+    width = narrow,
+    body = [
+      {form = {
+        id = "edit", call = {method = update, set = [{to = [id], from = {input = []}}]},
+        load = {method = get, set = [{to = [id], from = {input = []}}]},
+        initial = [{to = [name], from = {item = [name]}}, {to = [slug], from = {item = [slug]}}, {to = [description], from = {item = [description]}}],
+        present = inline, submit = "Save",
+        fields = [{path = [name]}, {path = [slug]}, {path = [description], control = multiline}],
+      }},
+      {section = {id = "placing", title = "Where it sits", icon = "folder-input", body = [
+        {form = {
+          id = "move", call = {method = update, set = [{to = [id], from = {input = []}}]},
+          label = "Move the space", icon = "folder-input", present = dialog, submit = "Move",
+          fields = [{path = [parent], help = "The space to move it into."}, {path = [top_level], help = "Move it out of its parent, to the top."}],
+        }},
+      ]}},
+      {section = {id = "danger", title = "Archive", icon = "triangle-alert", emphasis = danger, collapsed = true, body = [
+        {action = {
+          id = "put-away", call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = true}]},
+          label = "Archive space", icon = "archive", emphasis = danger, confirm = "Archive this space? You can restore it later.",
+          undo = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
+        }},
+        {action = {
+          id = "bring-back", call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
+          label = "Restore space", icon = "archive-restore",
+        }},
+      ]}},
+    ],
+  })
+
+  view("link", {
+    title = "Link to a space",
+    icon = "link",
+    input = Uri,
+    width = narrow,
+    body = [{form = {
+      id = "link", call = {method = link, set = [{to = [uri], from = {input = []}}]},
+      present = inline, submit = "Link",
+      fields = [{path = [space]}, {path = [label], help = "How the resource is used in this space."}],
+    }}],
+  })
+
+  // The things linked to a space: hosts, machines or anything with an address.
+  view("links", {
+    title = "Links",
+    summary = "Link hosts and machines from their details, or enter a resource address here. Linking a resource does not grant access.",
+    icon = "link",
+    input = SpaceId,
+    width = wide,
+    body = [{collection = {
+      id = "links", call = {method = links, set = [{to = [space], from = {input = []}}]}, path = [links], key = [uri], search = true,
+      item = {title = [uri], subtitle = [label], person = [created_by], time = [created_at]},
+      columns = [[uri], [label], [created_by], [created_at]], layout = table,
+      page = {token = [after], next = [next]},
+      actions = [{action = {
+        id = "unlink", call = {method = unlink, set = [{to = [space], from = {input = []}}, {to = [uri], from = {item = [uri]}}]},
+        label = "Unlink", icon = "unlink", emphasis = danger, menu = true, confirm = "Remove this link from the space?",
+        undo = {method = link, set = [{to = [space], from = {input = []}}, {to = [uri], from = {item = [uri]}}, {to = [label], from = {item = [label]}}]},
+      }}],
+      add = {id = "link", call = {method = link, set = [{to = [space], from = {input = []}}]}, label = "Link by address", icon = "link", present = dialog, fields = [
+        {path = [uri], placeholder = "host://0189..."},
+        {path = [label], help = "How the resource is used in this space."},
+      ]},
+      empty = "Nothing is linked to this space.",
+    }}],
+  })
+
+  // Where each page of a space stands, and where the spaces are among the places.
+  nav("home", {kind = page, title = "Home", icon = "layout-dashboard", purpose = home, order = -100, open = {view = "home"}, keywords = ["start", "dashboard", "overview"]})
+  nav("spaces", {kind = collection, title = "Spaces", icon = "folder-kanban", purpose = browse, group = "Projects", order = 100,
+    open = {view = ""}, summary = "Projects and shared spaces.", keywords = ["projects", "workspaces", "teams"],
+    files = [{facet = "rookery.documents.files", path = {item = [files_path]}, label = "Documents"}],
+    collection = {call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
+      item = {title = [name], subtitle = [description], status = [level]},
+      open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}}}})
+  nav("overview", {kind = page, for = {kind = "space-info"}, title = "Overview", icon = "layout-dashboard", purpose = home, order = 0,
+    open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
+  nav("documents", {kind = page, for = {kind = "space-info"}, title = "Documents", icon = "file-text", purpose = browse, order = 10,
+    open = {view = "documents", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
+  nav("access", {kind = page, for = {kind = "space-info"}, title = "Members", icon = "lock", purpose = browse, order = 50, keywords = ["access", "grants", "people"],
+    open = {view = "access", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
+  nav("jobs", {kind = page, for = {kind = "space-info"}, title = "Jobs", icon = "workflow", purpose = operate, order = 60,
+    open = {view = "jobs", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
+  nav("activity", {kind = page, for = {kind = "space-info"}, title = "Activity", icon = "history", purpose = operate, order = 70, keywords = ["audit"],
+    open = {view = "activity", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
+  nav("settings", {kind = page, for = {kind = "space-info"}, title = "Settings", icon = "settings", purpose = configure, order = 80,
+    open = {view = "settings", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
+  nav("links", {kind = page, for = {kind = "space-info"}, title = "Links", icon = "link", purpose = configure, order = 90,
+    open = {view = "links", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

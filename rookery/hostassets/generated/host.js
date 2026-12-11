@@ -4,199 +4,8 @@
 // src/common.ts
 var encoder = new TextEncoder();
 var decoder = new TextDecoder();
-var utf8 = (text2) => encoder.encode(text2);
-var text = (bytes) => decoder.decode(bytes);
-function concat(parts) {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
-}
-async function readAll(call, path) {
-  const parts = [];
-  call.ondata = (at, bytes) => {
-    if (at === path) parts.push(bytes.slice());
-  };
-  await call.done;
-  return concat(parts);
-}
-var byStatus = { 404: "not_found", 403: "permission_denied", 409: "already_exists" };
-var byTitle = [
-  [/not found/i, "not_found"],
-  [/forbidden|permission/i, "permission_denied"],
-  [/conflict|already exists/i, "already_exists"]
-];
-function kindOf(e) {
-  const code = e?.code;
-  if (typeof code === "number" && code <= -32e3 && code > -32100) return byStatus[400 - (code + 32e3)] ?? "other";
-  const title = e instanceof Error ? e.message : "";
-  return byTitle.find(([re]) => re.test(title))?.[1] ?? "other";
-}
+var utf8 = (text) => encoder.encode(text);
 var messageOf = (e) => e instanceof Error ? e.message : String(e);
-
-// src/files.ts
-var SCHEME = "rookery-host";
-var CHUNK = 1 << 20;
-var when = (t) => {
-  if (typeof t === "number") return t;
-  const ms = Date.parse(t ?? "");
-  return Number.isNaN(ms) ? 0 : ms;
-};
-var baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
-var HostFiles = class {
-  /** `facetOf` finds the facet of a host by its name. */
-  constructor(api, bridge, facetOf) {
-    this.api = api;
-    this.bridge = bridge;
-    this.facetOf = facetOf;
-    this.changes = new api.EventEmitter();
-    this.onDidChangeFile = this.changes.event;
-  }
-  api;
-  bridge;
-  facetOf;
-  changes;
-  onDidChangeFile;
-  /** The facet of each host's name, as it was found. */
-  facets = /* @__PURE__ */ new Map();
-  /** The host does not tell what changed. */
-  watch() {
-    return { dispose() {
-    } };
-  }
-  async facet(uri) {
-    let f = this.facets.get(uri.authority);
-    if (!f) {
-      f = await this.facetOf(uri.authority).catch((e) => {
-        throw this.api.FileSystemError.Unavailable(`${uri.authority}: ${messageOf(e)}`);
-      });
-      this.facets.set(uri.authority, f);
-    }
-    return f;
-  }
-  /** Runs a call of the host, with its failures as file system errors. */
-  async on(uri, run) {
-    const facet = await this.facet(uri);
-    try {
-      return await run(facet);
-    } catch (e) {
-      const E = this.api.FileSystemError;
-      if (e instanceof E) throw e;
-      switch (kindOf(e)) {
-        case "not_found":
-          throw E.FileNotFound(uri);
-        case "permission_denied":
-          throw E.NoPermissions(uri);
-        case "already_exists":
-          throw E.FileExists(uri);
-        default:
-          throw E.Unavailable(messageOf(e));
-      }
-    }
-  }
-  typeOf(info, linked = false) {
-    const T = this.api.FileType;
-    const own = info?.kind === "directory" ? T.Directory : info?.kind === "file" ? T.File : T.Unknown;
-    return linked ? T.SymbolicLink | own : own;
-  }
-  async info(facet, path) {
-    return await this.bridge.call("stat", path, facet) ?? null;
-  }
-  stat_(info) {
-    const mtime = when(info.modifiedAt);
-    return { type: this.typeOf(info), ctime: mtime, mtime, size: Number(info.size), ...!(Number(info.mode) & 128) && { permissions: this.api.FilePermission.Readonly } };
-  }
-  stat(uri) {
-    return this.on(uri, async (facet) => {
-      const info = await this.info(facet, uri.path);
-      if (!info) throw this.api.FileSystemError.FileNotFound(uri);
-      return this.stat_(info);
-    });
-  }
-  readDirectory(uri) {
-    return this.on(uri, async (facet) => {
-      const out = [];
-      let after;
-      do {
-        const page = await this.bridge.call("Files.list", { path: uri.path, ...after !== void 0 && { after } }, facet);
-        const entries = page.entries ?? [];
-        out.push(
-          ...await Promise.all(
-            entries.map(async (e) => {
-              if (e.kind === "symlink") return [baseName(e.path), this.typeOf(await this.info(facet, e.path).catch(() => null), true)];
-              return [baseName(e.path), this.typeOf(e)];
-            })
-          )
-        );
-        after = page.next ?? void 0;
-      } while (after !== void 0 && after !== null);
-      return out;
-    });
-  }
-  createDirectory(uri) {
-    return this.on(uri, async (facet) => {
-      const r = await this.bridge.call("exec", { command: ["mkdir", "--", uri.path], env: {} }, facet);
-      if (r.exitCode === 0) return;
-      const why = text(r.stderr ?? new Uint8Array());
-      const E = this.api.FileSystemError;
-      if (/File exists/i.test(why)) throw E.FileExists(uri);
-      if (/No such file/i.test(why)) throw E.FileNotFound(uri);
-      if (/Permission denied/i.test(why)) throw E.NoPermissions(uri);
-      throw E.Unavailable(why.trim() || `mkdir ended with ${r.exitCode}`);
-    });
-  }
-  readFile(uri) {
-    return this.on(uri, (facet) => readAll(this.bridge.stream("Files.read", { path: uri.path }, facet), "/data"));
-  }
-  writeFile(uri, content, options) {
-    return this.on(uri, async (facet) => {
-      const E = this.api.FileSystemError;
-      const old = await this.info(facet, uri.path);
-      if (old?.kind === "directory") throw E.FileIsADirectory(uri);
-      if (old && options.create && !options.overwrite) throw E.FileExists(uri);
-      if (!old && !options.create) throw E.FileNotFound(uri);
-      const call = this.bridge.stream("Files.write", { path: uri.path, overwrite: options.overwrite || !!old, ...old && { mode: Number(old.mode) & 4095 } }, facet);
-      call.done.catch(() => {
-      });
-      try {
-        let at = 0;
-        do {
-          const end = Math.min(at + CHUNK, content.length);
-          await call.write("/data", content.subarray(at, end), end === content.length);
-          at = end;
-        } while (at < content.length);
-      } catch (e) {
-        await call.done;
-        throw e;
-      }
-      await call.done;
-      this.changes.fire([{ type: old ? this.api.FileChangeType.Changed : this.api.FileChangeType.Created, uri }]);
-    });
-  }
-  delete(uri, options) {
-    return this.on(uri, async (facet) => {
-      await this.bridge.call("remove", { path: uri.path, recursive: options.recursive }, facet);
-      this.changes.fire([{ type: this.api.FileChangeType.Deleted, uri }]);
-    });
-  }
-  rename(from, to, options) {
-    return this.on(from, async (facet) => {
-      if (to.authority !== from.authority) throw this.api.FileSystemError.NoPermissions(to);
-      if (await this.info(facet, to.path)) {
-        if (!options.overwrite) throw this.api.FileSystemError.FileExists(to);
-        await this.bridge.call("remove", { path: to.path, recursive: true }, facet);
-      }
-      await this.bridge.call("rename", { from: from.path, to: to.path }, facet);
-      this.changes.fire([
-        { type: this.api.FileChangeType.Deleted, uri: from },
-        { type: this.api.FileChangeType.Created, uri: to }
-      ]);
-    });
-  }
-};
 
 // src/forward.ts
 import * as net from "node:net";
@@ -277,12 +86,6 @@ async function listHosts(bridge) {
 }
 async function portsOf(bridge, host) {
   return await bridge.call("ports", void 0, host.facet) ?? [];
-}
-async function homeOf(bridge, host) {
-  const status = await bridge.call("Host.status", void 0, host.facet);
-  const home = status.roots?.[0]?.path;
-  if (!home) throw new Error("the host offers no files");
-  return home;
 }
 
 // src/session.ts
@@ -382,7 +185,6 @@ async function activate(bridge, api) {
     const items = online.map((h) => ({ label: h.name, description: h.sessions ? `${h.sessions} sessions` : "", value: h }));
     return (await api.window.showQuickPick(items, { placeHolder }))?.value;
   }
-  const hostUri = (host, path) => api.Uri.from({ scheme: SCHEME, authority: host.name, path });
   command(commands.terminal, async () => {
     const host = await pickHost("Open a terminal on which host?");
     if (!host) return;
@@ -450,19 +252,19 @@ async function activate(bridge, api) {
     const host = await pickHost("Open the desktop of which host?");
     if (host) await bridge.open({ facet: host.facet, view: "desktop" });
   });
-  const files = new HostFiles(api, bridge, async (name) => {
-    const host = await bridge.call("getByName", name);
-    return host.facet;
-  });
-  subscriptions.push(api.workspace.registerFileSystemProvider(SCHEME, files, { isCaseSensitive: true }));
-  if (api.workspace.workspaceFolders?.some((f) => f.uri.scheme === SCHEME)) {
-    void api.commands.executeCommand("workbench.files.action.refreshFilesExplorer");
-  }
   command(commands.addFolder, async () => {
     const host = await pickHost("Add the files of which host?");
     if (!host) return;
-    const home = await homeOf(bridge, host);
-    api.workspace.updateWorkspaceFolders(api.workspace.workspaceFolders?.length ?? 0, 0, { uri: hostUri(host, home), name: host.name });
+    const { home, filesFacet } = host.home && host.filesFacet ? host : await bridge.call("Host.status", void 0, host.facet);
+    if (!home || !filesFacet) throw new Error("This host does not offer a files folder. Update its agent and try again.");
+    const uri = api.Uri.from({ scheme: "sparrow", authority: new URL(bridge.context.hub).host.toLowerCase(), path: `/${filesFacet}${home}` });
+    if (api.workspace.workspaceFolders?.some((folder) => folder.uri.toString() === uri.toString())) {
+      await api.commands.executeCommand("workbench.view.explorer");
+      return;
+    }
+    if (!api.workspace.updateWorkspaceFolders(api.workspace.workspaceFolders?.length ?? 0, 0, { uri, name: host.name })) {
+      throw new Error("Could not add the folder to this workspace.");
+    }
   });
   const menu = [
     ["$(terminal) Open a terminal on a host", commands.terminal],

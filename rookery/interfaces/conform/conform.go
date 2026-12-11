@@ -30,8 +30,8 @@ import (
 //
 // The facet describes itself as Sparrow's renderers read it: each doc
 // comment of the interface is the definition's sparrow.doc, and the facet's
-// own title, icon and doc are those its tree writes, for each instance of
-// the interface. A facet of the interface's own name also carries the views
+// own title, icon, doc and category are those its tree writes, for each
+// instance of the interface. A facet of the interface's own name also carries the views
 // its tree authors, which name that facet's own calls (Titled gives an
 // instance its own title).
 func Facet(d *interfaces.Def, name string) *schema.Facet {
@@ -50,7 +50,7 @@ func Facet(d *interfaces.Def, name string) *schema.Facet {
 	}
 	if described != nil {
 		for k, v := range described.Annotations {
-			if name == d.Name || k == viewsiface.AnnotationTitle || k == viewsiface.AnnotationIcon || k == viewsiface.AnnotationDoc {
+			if name == d.Name || k == viewsiface.AnnotationTitle || k == viewsiface.AnnotationIcon || k == viewsiface.AnnotationDoc || k == viewsiface.AnnotationCategory {
 				f.Annotations[k] = v
 			}
 		}

@@ -233,7 +233,7 @@ LeaseState: type {
   lease?: Lease
 }
 
-rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.2.0", case = camel, doc_key = "doc") {
+rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.3.0", case = camel, doc_key = "doc") {
   service(jobs, id = 0, name = "Jobs") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -317,104 +317,148 @@ rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.2.0", case = cam
   Step = struct(149)
 }
 
-// The views of the jobs: the main one lists them, filtered and paged, and view job follows one
-// (rookery.clients.views.jobs_views).
+// The views of the jobs: the main one lists them, filtered and paged, view of-subject the jobs on one thing, view
+// glance the running ones, and view job follows one (rookery.clients.views.jobs_views).
 /// Jobs and how to follow them, and leases for one worker at a time.
 @display("Jobs")
 @icon("workflow")
-rookery_jobs: sparrow.facet("rookery.jobs", version = "1.2.0", case = camel, implements = rookery_jobs_v1) {
+rookery_jobs: sparrow.facet("rookery.jobs", version = "1.3.0", case = camel, implements = rookery_jobs_v1) {
+  annotation("sparrow.category", "Data")
+
+  // Every job the caller may see, newest first, narrowed by the filters above the entries.
   view("", {
     title = "Jobs",
     summary = "Long work Rookery runs for you, newest first, and how each piece went.",
+    icon = "workflow",
+    width = wide,
+    body = [{collection = {
+      id = "jobs", call = {method = list}, path = [jobs], key = [id], layout = table, search = true,
+      filters = [
+        {path = [states], label = "State", help = "Only jobs in these states. Leave empty for all."},
+        {path = [kinds], label = "Kind", help = "Only jobs of these kinds, such as apply. Leave empty for all."},
+        {path = [subject], label = "On", help = "Only the jobs on one thing, such as host://<32 hex digits>."},
+        {path = [created_by], label = "Made by", help = "Only the jobs this person, group or node made."},
+        {path = [parent], label = "Started by", help = "Only the jobs this job started."},
+      ],
+      item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]},
+      columns = [[kind], [subject], [state], [created_at], [started_at]],
+      sort = [{path = [created_at], label = "Newest", descending = true}, {path = [state], label = "State"}, {path = [kind], label = "Kind"}],
+      page = {token = [after], next = [next]},
+      open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+      actions = [
+        {action = {
+          id = "retry", call = {method = retry, set = [{to = [], from = {item = [id]}}]}, label = "Retry", icon = "rotate-ccw", emphasis = secondary,
+          when = {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]},
+          then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {action = {
+          id = "cancel", call = {method = cancel, set = [{to = [], from = {item = [id]}}]}, label = "Cancel", icon = "circle-x", emphasis = danger, menu = true,
+          when = {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]},
+          confirm = "Cancel this job? A running job stops at its next check.",
+        }},
+      ],
+      empty = "No jobs match: none has run yet, or the filters leave none.",
+    }}],
     rest = "More",
-    body = [
-      {collection = {
-        call = {method = list},
-        path = [jobs],
-        filters = [
-          {path = [states], label = "State", help = "Only jobs in these states. Leave empty for all."},
-          {path = [kinds], label = "Kind", help = "Only jobs of these kinds, such as apply. Leave empty for all."},
-          {path = [subject], label = "On", help = "Only the jobs on one thing, such as host://<32 hex digits>."},
-          {path = [created_by], label = "Made by", help = "Only the jobs this person, group or node made."},
-          {path = [parent], label = "Started by", help = "Only the jobs this job started."},
-        ],
-        item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]},
-        columns = [[kind], [subject], [state], [created_at], [started_at]],
-        layout = table,
-        open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-        actions = [
-          {action = {
-            call = {method = retry, set = [{to = [], from = {item = [id]}}]},
-            label = "Retry",
-            icon = "rotate-ccw",
-            then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-          }},
-          {action = {
-            call = {method = cancel, set = [{to = [], from = {item = [id]}}]},
-            label = "Cancel",
-            icon = "circle-x",
-            intent = destructive,
-            confirm = "Cancel this job? A running job stops at its next check.",
-          }},
-        ],
-        empty = "No jobs match: none has run yet, or the filters leave none.",
-      }},
-    ],
   })
 
+  // The jobs that are running now, for a page that gathers them.
+  view("glance", {
+    title = "Jobs",
+    icon = "workflow",
+    body = [{card = {
+      id = "jobs", title = "Running jobs", icon = "workflow", summary = "What Rookery is doing for you now.", open = {view = ""},
+      body = [{collection = {
+        id = "running", call = {method = list, set = [{to = [states], from = "running"}]}, path = [jobs], key = [id], density = compact,
+        item = {title = [kind], subtitle = [subject], status = [state], time = [started_at]},
+        open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+        empty = "Nothing is running.",
+      }}],
+    }}],
+  })
+
+  // The jobs on one thing, by its address: a space, a host or a machine.
+  view("of-subject", {
+    title = "Jobs",
+    summary = "The jobs on one thing, newest first.",
+    icon = "workflow",
+    input = Uri,
+    width = wide,
+    body = [{collection = {
+      id = "jobs", call = {method = list, set = [{to = [subject], from = {input = []}}]}, path = [jobs], key = [id], layout = table,
+      item = {title = [kind], status = [state], time = [created_at], person = [created_by]},
+      columns = [[kind], [state], [created_at], [finished_at]],
+      page = {token = [after], next = [next]},
+      open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+      empty = "No job has run on it.",
+    }}],
+  })
+
+  // One job: where it is, its steps, its log as it runs, and the jobs it started.
   view("job", {
     title = "Job",
     summary = "One job: where it is, its steps and its log, which follows it as it runs.",
+    icon = "workflow",
     input = JobId,
+    width = wide,
+    state = [{name = "tab", type = String, initial = "log"}],
     actions = [
       {action = {
-        call = {method = retry, set = [{to = [], from = {input = []}}]},
-        label = "Retry",
-        icon = "rotate-ccw",
+        id = "retry", call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry", icon = "rotate-ccw", emphasis = primary,
         then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
       }},
-      {action = {call = {method = cancel, set = [{to = [], from = {input = []}}]}, label = "Cancel", icon = "circle-x", intent = destructive, confirm = "Cancel this job? A running job stops at its next check."}},
-      {form = {call = {method = log, set = [{to = [id], from = {input = []}}]}, label = "Read part of the log", icon = "scroll-text"}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {
+          id = "read-log", call = {method = log, set = [{to = [id], from = {input = []}}]}, label = "Read part of the log", icon = "scroll-text", present = sheet, submit = "Read",
+          result = {path = [items]},
+        }},
+        {action = {
+          id = "cancel", call = {method = cancel, set = [{to = [], from = {input = []}}]}, label = "Cancel the job", icon = "circle-x", emphasis = danger,
+          confirm = "Cancel this job? A running job stops at its next check.",
+        }},
+      ]}},
     ],
     body = [
-      {record = {
-        call = {method = get, set = [{to = [], from = {input = []}}]},
-        item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]},
-        groups = [
-          {title = "Run", fields = [[id], [attempt], [max_attempts], [cancel_requested], [run_at], [started_at], [finished_at], [parent]]},
-          {title = "Parameters", fields = [[params]]},
-          {title = "Outcome", fields = [[progress], [result], [failure]]},
-        ],
-      }},
-      {section = {title = "Steps", body = [
-        {collection = {
-          call = {method = get, set = [{to = [], from = {input = []}}]},
-          path = [steps],
-          item = {title = [name], status = [state], subtitle = [summary], time = [started_at]},
-          layout = timeline,
-          empty = "This job has no steps.",
-        }},
-      ]}},
-      {section = {title = "Log", body = [
-        {collection = {
-          call = {method = watch, set = [{to = [id], from = {input = []}}, {to = [log], from = {value = {bool = true}}}]},
-          path = [log],
-          item = {title = [text], time = [at], status = [level], subtitle = [step]},
-          layout = log,
+      {show = {id = "job", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+        {record = {id = "head", item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]}, groups = [{fields = [[id]], columns = 1}]}},
+        {grid = {id = "numbers", columns = 3, tile = narrow, body = [
+          {metric = {id = "done", path = [progress, done], of = [progress, total], label = "Progress", when = {holds = {item = [progress]}}}},
+          {metric = {id = "attempt", path = [attempt], of = [max_attempts], label = "Attempt"}},
+          {metric = {id = "state", path = [state], label = "State"}},
+        ]}},
+        {section = {id = "failure", title = "It failed", icon = "triangle-alert", emphasis = danger, when = {holds = {item = [failure]}}, body = [
+          {show = {id = "failure-detail", from = {item = [failure]}}},
+        ]}},
+      ]}}},
+      {tabs = {id = "tabs", state = "tab", tabs = [
+        {id = "log", title = "Log", icon = "scroll-text", body = [{collection = {
+          id = "log-lines", call = {method = watch, set = [{to = [id], from = {input = []}}, {to = [log], from = true}]}, path = [log],
+          item = {title = [text], time = [at], status = [level], subtitle = [step]}, layout = log,
           empty = "No log lines yet.",
-        }},
-      ]}},
-      {section = {title = "Started by this job", summary = "The jobs this one started, such as the apply of each host in a roll-out.", collapsed = true, body = [
-        {collection = {
-          call = {method = list, set = [{to = [parent], from = {input = []}}]},
-          path = [jobs],
+        }}]},
+        {id = "steps", title = "Steps", icon = "list-checks", body = [{collection = {
+          id = "step-list", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [steps], key = [id], layout = timeline,
+          item = {title = [name], status = [state], subtitle = [summary], time = [started_at]},
+          empty = "This job has no steps.",
+        }}]},
+        {id = "details", title = "Details", icon = "info", body = [{show = {id = "details-fields", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+          {grid = {id = "detail-cards", tile = medium, body = [
+            {card = {id = "run", title = "Run", icon = "play", body = [{show = {id = "run-fields", display = {fields = [[cancel_requested], [run_at], [started_at], [finished_at], [parent]]}}}]}},
+            {card = {id = "parameters", title = "Parameters", icon = "sliders-horizontal", body = [{show = {id = "parameter-values", from = {item = [params]}}}]}},
+            {card = {id = "outcome", title = "Outcome", icon = "flag", body = [{show = {id = "outcome-fields", display = {fields = [[progress], [result]]}}}]}},
+          ]}},
+        ]}}}]},
+        {id = "started", title = "Started by this job", icon = "git-fork", body = [{collection = {
+          id = "children", call = {method = list, set = [{to = [parent], from = {input = []}}]}, path = [jobs], key = [id], layout = table,
           item = {title = [kind], subtitle = [subject], status = [state], time = [created_at]},
           columns = [[kind], [subject], [state], [created_at]],
-          layout = table,
           open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
           empty = "This job started no other job.",
-        }},
+        }}]},
       ]}},
     ],
   })
+
+  nav("jobs", {kind = page, title = "Jobs", icon = "workflow", purpose = operate, group = "Data", order = 560, keywords = ["tasks", "queue", "progress"],
+    summary = "Long work Rookery runs, and how each piece went.", open = {view = ""}})
 }

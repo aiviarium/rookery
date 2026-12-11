@@ -59,7 +59,7 @@ AccountSeen: type {
   at: Timestamp
 }
 
-rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.2.0", case = camel, doc_key = "doc") {
   service(feature, id = 0, name = "Feature") {
     state = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -79,4 +79,6 @@ rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.1.0", case
 /// A plugin feature as the host's last apply made it.
 @display("Feature")
 @icon("puzzle")
-rookery_feature: sparrow.facet("rookery.feature", version = "1.1.0", case = camel, implements = rookery_feature_v1) {}
+rookery_feature: sparrow.facet("rookery.feature", version = "1.2.0", case = camel, implements = rookery_feature_v1) {
+  annotation("sparrow.category", "Infrastructure")
+}

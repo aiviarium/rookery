@@ -4,9 +4,9 @@
 
 The curated package catalogue: entries in groups such as office, graphics, OCR, build tools, CLI tools, fonts, Python and Node, filtered and paged, and a search across the catalogue and a host's package managers.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.catalogue on node rookery
-- Hash: `014bbd6bb330c9b20fb3628952d016ba420611598e5bc5bfd9ba1026440ed5cc88`
+- Hash: `012ba7d1eab5d6a15a29c1020b91fa6c3d02387f1356e8cc5eae6f99a2287559da`
 - Vectors: `rookery/interfaces/vectors/rookery.catalogue@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

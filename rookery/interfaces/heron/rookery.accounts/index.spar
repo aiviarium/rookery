@@ -156,7 +156,7 @@ FirstAdminLink: type {
   expires_at: Timestamp
 }
 
-rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.3.0", case = camel, doc_key = "doc") {
+rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.4.0", case = camel, doc_key = "doc") {
   service(accounts, id = 0, name = "Accounts") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["unavailable"])
@@ -228,67 +228,64 @@ rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.3.0", ca
 /// The accounts at the embedded issuer, and each signed-in person's own credentials.
 @display("Accounts")
 @icon("key-round")
-rookery_accounts: sparrow.facet("rookery.accounts", version = "1.3.0", case = camel, implements = rookery_accounts_v1) {
+rookery_accounts: sparrow.facet("rookery.accounts", version = "1.4.0", case = camel, implements = rookery_accounts_v1) {
+  annotation("sparrow.category", "People and access")
+
   // The issuer has no call for one account, so each account is acted on in its row. The links the
   // issuer makes are shown where the call that makes them is, for the administrator to pass on.
   view("", {
     title = "Accounts",
     summary = "Who can sign in at this server's own sign-in service, and how each signs in. Administrators invite people and change what they may do; everyone manages their own credentials.",
+    icon = "key-round",
+    width = wide,
     actions = [
       {form = {
-        call = {method = invite, set = [{to = [mail], from = {value = {bool = false}}}]},
-        label = "Invite someone",
-        icon = "user-plus",
+        id = "invite", call = {method = invite, set = [{to = [mail], from = false}]}, label = "Invite someone", icon = "user-plus", emphasis = primary, present = dialog, submit = "Invite",
         fields = [{path = [email]}, {path = [name]}, {path = [role], help = "admin, ops or member. Member by default."}],
         result = {fields = [[link], [account]]},
       }},
-      {action = {call = {method = credential_link}, label = "Add a way for me to sign in", icon = "key-round", result = {fields = [[link], [expires_at]]}}},
+      {action = {id = "add-way", call = {method = credential_link}, label = "Add a way for me to sign in", icon = "key-round", emphasis = secondary, result = {fields = [[link], [expires_at]]}}},
     ],
-    body = [
-      {collection = {
-        call = {method = list},
-        path = [accounts],
-        key = [subject],
+    body = [{tabs = {id = "tabs", tabs = [
+      {id = "accounts", title = "Accounts", icon = "users", body = [{collection = {
+        id = "all", call = {method = list}, path = [accounts], key = [subject], layout = table, density = compact, search = true,
+        page = {token = [after], next = [next]},
         item = {title = [name], subtitle = [login], status = [state]},
         columns = [[name], [login], [email], [role], [state]],
-        layout = table,
+        sort = [{path = [name], label = "Name"}, {path = [role], label = "Role"}, {path = [state], label = "State"}],
         actions = [
           {form = {
-            call = {method = set_role, set = [{to = [subject], from = {item = [subject]}}]},
-            label = "Change role",
-            icon = "shield",
-            fields = [{path = [role], help = "admin, ops or member."}],
-            initial = [{to = [role], from = {item = [role]}}],
+            id = "change-role", call = {method = set_role, set = [{to = [subject], from = {item = [subject]}}]}, initial = [{to = [role], from = {item = [role]}}],
+            label = "Change role", icon = "shield", menu = true, present = dialog, submit = "Change", fields = [{path = [role], help = "admin, ops or member."}],
           }},
-          {action = {call = {method = deactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Stop sign-in", icon = "user-x", intent = destructive, confirm = "Stop this account from signing in?"}},
-          {action = {call = {method = reactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Allow sign-in", icon = "user-check"}},
-          {action = {call = {method = unlock, set = [{to = [], from = {item = [subject]}}]}, label = "Unlock", icon = "lock-open"}},
           {action = {
-            call = {method = reset, set = [{to = [subject], from = {item = [subject]}}, {to = [mail], from = {value = {bool = false}}}]},
-            label = "Reset sign-in",
-            icon = "rotate-ccw",
-            intent = destructive,
-            confirm = "End this account's sessions, and make a link to set new credentials?",
-            result = {fields = [[link]]},
+            id = "stop", call = {method = deactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Stop sign-in", icon = "user-x", emphasis = danger, menu = true,
+            confirm = "Stop this account from signing in?", when = {not = {compare = {source = {item = [state]}, value = "inactive"}}},
+            undo = {method = reactivate, set = [{to = [], from = {item = [subject]}}]},
           }},
-          {action = {call = {method = remove, set = [{to = [], from = {item = [subject]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this account? They can no longer sign in."}},
+          {action = {id = "allow", call = {method = reactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Allow sign-in", icon = "user-check", menu = true, when = {compare = {source = {item = [state]}, value = "inactive"}}}},
+          {action = {id = "unlock", call = {method = unlock, set = [{to = [], from = {item = [subject]}}]}, label = "Unlock", icon = "lock-open", menu = true, when = {compare = {source = {item = [state]}, value = "locked"}}}},
+          {action = {
+            id = "reset", call = {method = reset, set = [{to = [subject], from = {item = [subject]}}, {to = [mail], from = false}]}, label = "Reset sign-in", icon = "rotate-ccw", emphasis = danger, menu = true,
+            confirm = "End this account's sessions, and make a link to set new credentials?", result = {fields = [[link]]},
+          }},
+          {action = {id = "remove", call = {method = remove, set = [{to = [], from = {item = [subject]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true, confirm = "Remove this account? They can no longer sign in."}},
         ],
         empty = "No accounts. If the server trusts another issuer, its people are managed there.",
-      }},
-      {section = {title = "Your sign-in", summary = "The passkeys and password you sign in with. Add one before you remove another: the last one stays.", body = [
+      }}]},
+      {id = "credentials", title = "Your sign-in", icon = "fingerprint", body = [
+        {text = {id = "credentials-help", text = "The passkeys and password you sign in with. Add one before you remove another: the last one stays."}},
         {collection = {
-          call = {method = credentials},
-          key = [id],
+          id = "mine", call = {method = credentials}, key = [id], layout = table, density = compact,
           item = {title = [name], subtitle = [kind], time = [last_used_at]},
           columns = [[name], [kind], [created_at], [last_used_at]],
-          layout = table,
-          actions = [
-            {action = {call = {method = remove_credential, set = [{to = [], from = {item = [id]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this way of signing in?"}},
-          ],
+          actions = [{action = {id = "remove-credential", call = {method = remove_credential, set = [{to = [], from = {item = [id]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true, confirm = "Remove this way of signing in?"}}],
           empty = "No credentials.",
         }},
-      ]}},
-    ],
-    rest = "More",
+      ]},
+    ]}}],
   })
+
+  nav("accounts", {kind = page, title = "Accounts", icon = "key-round", purpose = configure, group = "People and access", order = 330, keywords = ["sign in", "invite", "roles", "passkeys"],
+    summary = "Who can sign in, and how.", open = {view = ""}})
 }

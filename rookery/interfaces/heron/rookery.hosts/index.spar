@@ -112,6 +112,12 @@ HostInfo: type {
   capabilities?: List(HostCapability)
   /// The spaces it is linked to that the caller may view (rookery.spaces link), by id. A project carries its hosts this way.
   spaces?: List(SpaceId)
+  /// Its address for access, jobs and the audit record, host://\<32 hex digits>.
+  uri?: Uri
+  /// The facet that serves its files as sparrow.files, host.\<32 hex digits>.files, whose paths are the host's own.
+  files_facet?: String
+  /// The agent account's home folder, in that facet, where its files open. Absent until Rookery has read the host's status.
+  home?: String
 }
 
 /// Which hosts.
@@ -355,7 +361,7 @@ QuarantinedFacet: type {
   reason: String
 }
 
-rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.10.0", case = camel, doc_key = "doc") {
+rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.11.0", case = camel, doc_key = "doc") {
   service(hosts, id = 0, name = "Hosts") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -460,186 +466,233 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.10.0", case = 
   HostType = enum(560, sigils = [560, 561, 562])
 }
 
-// The views of the hosts: the main one lists them live, view host acts on one and reaches what
-// belongs to it, and the views add and confirm are the steps of adding one over SSH
+// The views of the hosts: the main one is the fleet, live, view host is one of them and what to do with it, view
+// of-space the hosts of a project, and the views add and confirm are the steps of adding one over SSH
 // (rookery.clients.views.hosts_views).
 /// The hosts Rookery manages: their records, invites and applies.
 @display("Hosts")
 @icon("server")
-rookery_hosts: sparrow.facet("rookery.hosts", version = "1.10.0", case = camel, implements = rookery_hosts_v1) {
+rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, implements = rookery_hosts_v1) {
+  annotation("sparrow.category", "Infrastructure")
+
+  // The fleet: every host as it is now, with the commands that act on several.
   view("", {
     title = "Hosts",
     summary = "The machines Rookery manages, as they are now. Open one to work on it.",
-    rest = "More",
+    icon = "server",
+    width = wide,
+    state = [{name = "chosen", type = HostId, many = true}],
     actions = [
-      {link = {view = "add", label = "Add a host over SSH", icon = "plus"}},
-      {form = {call = {method = invite}, label = "Invite a host", icon = "mail"}},
+      {link = {id = "add", view = "add", label = "Add a host", icon = "plus", emphasis = primary, present = dialog}},
       {form = {
-        call = {method = rollout},
-        label = "Apply many hosts",
-        icon = "rocket",
-        fields = [
-          {path = [hosts], label = "Hosts", help = "Choose the hosts, or none for every host that can be applied.", options = {
-            call = {method = list},
-            path = [hosts],
-            key = [id],
-            item = {title = [name], subtitle = [type], status = [state]},
-          }},
-          {path = [types], label = "Types"},
-          {path = [batch]},
-          {path = [stop_on_failure]},
-        ],
-        confirm = "Apply the profiles of these hosts now, a batch at a time?",
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+        id = "invite", call = {method = invite}, label = "Invite a host", icon = "mail", emphasis = secondary, present = dialog, submit = "Make the invite",
+        summary = "The host joins with a one-time invite, from a script, a cloud-init document or its own command line.",
+        fields = [{path = [name], placeholder = "studio"}, {path = [type]}, {path = [features]}, {path = [labels]}, {path = [expires_in_ms]}],
+        result = {fields = [[host], [invite], [join_script], [cloud_init]]},
       }},
-      {form = {
-        call = {method = update_rookeryd},
-        label = "Update rookeryd on hosts",
-        icon = "download",
-        fields = [
-          {path = [hosts], label = "Hosts", help = "Choose the hosts, or none for every online host that is behind.", options = {
-            call = {method = list},
-            path = [hosts],
-            key = [id],
-            item = {title = [name], subtitle = [type], status = [state]},
-          }},
-          {path = [force]},
-        ],
-        confirm = "Update rookeryd on these hosts to the server's build? Each restarts its rookeryd.",
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
+      {menu = {id = "fleet", label = "Fleet", icon = "rocket", items = [
+        {form = {
+          id = "rollout", call = {method = rollout}, label = "Apply many hosts", icon = "rocket", present = dialog, submit = "Apply",
+          fields = [
+            {path = [hosts], label = "Hosts", help = "Choose the hosts, or none for every host that can be applied.", options = {call = {method = list}, path = [hosts], key = [id], item = {title = [name], subtitle = [type], status = [state]}}},
+            {path = [types], label = "Types"},
+            {path = [batch], help = "How many at a time; 0 is one."},
+            {path = [stop_on_failure]},
+          ],
+          confirm = "Apply the profiles of these hosts now, a batch at a time?",
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {form = {
+          id = "update-rookeryd", call = {method = update_rookeryd}, label = "Update rookeryd on hosts", icon = "download", present = dialog, submit = "Update",
+          fields = [
+            {path = [hosts], label = "Hosts", help = "Choose the hosts, or none for every online host that is behind.", options = {call = {method = list}, path = [hosts], key = [id], item = {title = [name], subtitle = [type], status = [state]}}},
+            {path = [force]},
+          ],
+          confirm = "Update rookeryd on these hosts to the server's build? Each restarts its rookeryd.",
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+      ]}},
     ],
-    body = [
-      {collection = {
-        call = {method = watch},
-        path = [changed],
-        remove = [removed],
-        item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at]},
-        columns = [[name], [state], [type], [version], [behind], [last_seen_at]],
-        layout = table,
-        open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
-        actions = [
-          {action = {
-            call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = {value = {bool = false}}}]},
-            label = "Apply",
-            icon = "play",
-            intent = primary,
-            then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-          }},
-        ],
-        empty = "No hosts yet: add one over SSH, or invite one to join.",
-      }},
-    ],
+    body = [{collection = {
+      id = "hosts", call = {method = watch}, path = [changed], remove = [removed], layout = table, search = true,
+      item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at], badges = [[version]]},
+      columns = [[name], [state], [type], [version], [behind], [last_seen_at]],
+      sort = [{path = [name], label = "Name"}, {path = [state], label = "State"}, {path = [last_seen_at], label = "Last seen", descending = true}],
+      select = {state = "chosen", many = true},
+      open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
+      actions = [
+        {action = {
+          id = "apply", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {action = {
+          id = "check", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = true}]}, label = "Check", icon = "search-check", menu = true,
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+      ],
+      bulk = [
+        {action = {
+          id = "apply-chosen", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+        }},
+        {action = {
+          id = "check-chosen", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = true}]}, label = "Check", icon = "search-check",
+        }},
+      ],
+      empty = "No hosts yet: add one over SSH, or invite one to join.",
+    }}],
+    rest = "More",
   })
 
+  // The fleet at a glance, for a page that gathers it.
+  view("glance", {
+    title = "Hosts",
+    icon = "server",
+    body = [{card = {
+      id = "hosts", title = "Hosts", icon = "server", summary = "Live fleet status.", open = {view = ""},
+      body = [{collection = {
+        id = "fleet", call = {method = watch}, path = [changed], remove = [removed], density = compact,
+        item = {title = [name], subtitle = [type], status = [state]},
+        open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
+        empty = "No hosts yet.",
+      }}],
+    }}],
+  })
+
+  // The hosts linked to a project, with the same commands as the fleet.
+  view("of-space", {
+    title = "Hosts",
+    summary = "The hosts linked to this space.",
+    icon = "server",
+    input = SpaceId,
+    width = wide,
+    actions = [{link = {id = "link", facet = "rookery.spaces", view = "links", label = "Manage links", icon = "link", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}}],
+    body = [{collection = {
+      id = "hosts", call = {method = list, set = [{to = [space], from = {input = []}}]}, path = [hosts], key = [id], layout = table, search = true,
+      item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at]},
+      columns = [[name], [state], [type], [version], [last_seen_at]],
+      page = {token = [after], next = [next]},
+      open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
+      actions = [{action = {
+        id = "apply", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+      }}],
+      empty = "Open a host and choose Link to a space to include it here.",
+    }}],
+  })
+
+  // One host as Rookery keeps it: where it stands, what it runs and what to do with it.
   view("host", {
     title = "Host",
-    summary = "One host: its state, software and connection, and what to do with it.",
+    icon = "server",
     input = HostId,
+    width = wide,
     actions = [
       {action = {
-        call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = {value = {bool = false}}}]},
-        label = "Apply",
-        icon = "play",
-        intent = primary,
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+        id = "apply", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
       }},
       {action = {
-        call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = {value = {bool = true}}}]},
-        label = "Check",
-        icon = "search-check",
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+        id = "check", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = true}]}, label = "Check", icon = "search-check", emphasis = secondary,
+        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
       }},
-      {form = {
-        call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = {value = {bool = false}}}]},
-        label = "Apply some tags",
-        icon = "tags",
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {form = {
-        call = {method = run_action, set = [{to = [host], from = {input = []}}]},
-        label = "Run an action",
-        icon = "zap",
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {form = {
-        call = {method = update, set = [{to = [id], from = {input = []}}]},
-        load = {method = get, set = [{to = [], from = {input = []}}]},
-        initial = [{to = [name], from = {item = [name]}}, {to = [labels], from = {item = [labels]}}],
-        label = "Rename or relabel",
-        icon = "pencil",
-      }},
-      {form = {
-        call = {method = remove, set = [{to = [id], from = {input = []}}]},
-        label = "Remove",
-        icon = "trash-2",
-        intent = destructive,
-        confirm = "Remove this host from Rookery? Its grants, certificate and hub link go with it.",
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {
+          id = "apply-tags", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = false}]}, label = "Apply some tags", icon = "tags", present = dialog,
+          fields = [{path = [tags]}],
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {form = {
+          id = "run-action", call = {method = run_action, set = [{to = [host], from = {input = []}}]}, label = "Run an action", icon = "zap", present = dialog,
+          fields = [{path = [plugin]}, {path = [feature]}, {path = [action]}, {path = [args]}],
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {form = {
+          id = "rename", call = {method = update, set = [{to = [id], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
+          initial = [{to = [name], from = {item = [name]}}, {to = [labels], from = {item = [labels]}}],
+          label = "Rename or relabel", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [name]}, {path = [labels]}],
+        }},
+        {form = {
+          id = "remove", call = {method = remove, set = [{to = [id], from = {input = []}}]}, label = "Remove", icon = "trash-2", emphasis = danger, present = dialog, submit = "Remove",
+          fields = [{path = [destroy_machine]}],
+          confirm = "Remove this host from Rookery? Its grants, certificate and hub link go with it.",
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+      ]}},
     ],
-    body = [
-      {record = {
-        call = {method = get, set = [{to = [], from = {input = []}}]},
-        item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at]},
-        groups = [
-          {title = "Software", fields = [[version], [behind], [profile_revision], [applied], [arch], [build]]},
-          {title = "Connection", fields = [[id], [facet], [sessions], [last_seen_at], [created_at], [machine], [level]]},
-          {title = "Labels and capabilities", fields = [[labels], [capabilities]]},
-          {title = "Problems", fields = [[problem], [quarantined]]},
-        ],
-        actions = [
-          {link = {view = "", label = "Work on this host", icon = "terminal", facet = {item = [facet]}}},
-          {link = {view = "profile", label = "Profile and features", icon = "layers", facet = "rookery.profiles", input = {set = [{to = [], from = {item = [id]}}]}}},
-        ],
+    body = [{show = {id = "host", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+      {section = {id = "problem", title = "Needs attention", icon = "triangle-alert", emphasis = danger, when = {holds = {item = [problem]}}, body = [
+        {show = {id = "problem-detail", from = {item = [problem]}}},
+      ]}},
+      {record = {id = "head", item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at]}, groups = [{fields = [[spaces]], columns = 1}],
+        actions = [{link = {id = "link-space", facet = "rookery.spaces", view = "link", label = "Link to a space", icon = "link", present = dialog, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}}],
       }},
-    ],
+      {tabs = {id = "tabs", tabs = [
+        {id = "overview", title = "Overview", icon = "layout-dashboard", body = [{grid = {id = "cards", tile = medium, body = [
+          {card = {id = "workspace", title = "Host workspace", icon = "terminal", summary = "Terminals, files, logs, units and processes of the host itself.",
+            actions = [{link = {id = "open", facet = {item = [facet]}, label = "Open workspace", icon = "terminal", emphasis = primary}}],
+            body = [{show = {id = "capabilities", from = {item = [capabilities]}}}]}},
+          {card = {id = "connection", title = "Connection", icon = "plug-zap", body = [
+            {show = {id = "connection-fields", display = {fields = [[facet], [sessions], [last_seen_at], [created_at], [machine], [level]]}}},
+          ]}},
+          {card = {id = "software", title = "Software", icon = "package", body = [
+            {show = {id = "software-fields", display = {fields = [[version], [behind], [arch], [build], [profile_revision], [applied]]}}},
+          ], actions = [{link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Profile and features", icon = "layers", emphasis = quiet, input = {set = [{to = [], from = {item = [id]}}]}}}]}},
+          {card = {id = "labels", title = "Labels", icon = "tags", body = [{show = {id = "label-values", from = {item = [labels]}}}]}},
+        ]}}]},
+        {id = "jobs", title = "Jobs", icon = "workflow", body = [{link = {id = "host-jobs", facet = "rookery.jobs", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}}]},
+        {id = "activity", title = "Activity", icon = "history", body = [{link = {id = "host-activity", facet = "rookery.audit", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}}]},
+        {id = "access", title = "Access", icon = "lock", body = [{link = {id = "host-access", facet = "rookery.access", view = "resource", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}}]},
+      ]}},
+    ]}}}],
   })
 
+  // Step 1 and 2 of adding a host over SSH: let Rookery log in, then check the machine's key.
   view("add", {
     title = "Add a host over SSH",
     summary = "Rookery logs in to a machine you name, copies itself over and joins it as a host. Three steps, in this order.",
+    icon = "plus",
+    width = narrow,
     body = [
       {section = {
-        title = "1. Let Rookery log in",
+        id = "key", title = "1. Let Rookery log in", icon = "key-round",
         summary = "Put this key in the authorized_keys of the account Rookery logs in as, or give that account's password in step 3: it is used once and forgotten.",
-        icon = "key-round",
-        body = [{show = {call = {method = ssh_key}}}],
+        body = [{show = {id = "ssh-key", call = {method = ssh_key}}}],
       }},
       {section = {
-        title = "2. Check the machine's key",
+        id = "check-key", title = "2. Check the machine's key", icon = "fingerprint",
         summary = "Rookery reads the machine's SSH host key without logging in, for you to check before you add it.",
-        icon = "fingerprint",
-        body = [
-          {form = {
-            call = {method = probe},
-            label = "Check the machine",
-            icon = "search-check",
-            then = {view = "confirm", input = {type = SshHostKey, set = [{to = [], from = {item = []}}]}},
-          }},
-        ],
+        body = [{form = {
+          id = "probe", call = {method = probe}, label = "Check the machine", icon = "search-check", emphasis = primary, present = inline, submit = "Read its key",
+          then = {view = "confirm", input = {type = SshHostKey, set = [{to = [], from = {item = []}}]}},
+        }}],
       }},
     ],
   })
 
+  // Step 3: the key the machine showed, the account to log in as, and the host to make.
   view("confirm", {
     title = "Add the host",
     summary = "Step 3: log in once, install Rookery and join the machine as a host. The job that does it opens next.",
+    icon = "plus",
     input = SshHostKey,
+    width = narrow,
     body = [
       {notice = {
-        tone = caution,
-        title = "Check the fingerprint",
+        id = "check", tone = caution, title = "Check the fingerprint",
         text = "The fingerprint in the form must be the one the machine shows for its SSH host key. On the machine, `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints it. A different one means this is not the machine you meant.",
       }},
       {form = {
-        call = {method = add},
+        id = "add", call = {method = add},
         initial = [{to = [target, address], from = {input = [address]}}, {to = [host_key], from = {input = [fingerprint]}}],
-        label = "Add the host",
-        icon = "plus",
-        intent = primary,
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}},
+        label = "Add the host", icon = "plus", emphasis = primary, present = inline, submit = "Add the host",
+        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [job, id]}}]}},
       }},
     ],
   })
+
+  nav("hosts", {kind = area, title = "Hosts", icon = "server", purpose = browse, group = "Infrastructure", order = 100,
+    summary = "The machines Rookery manages. Open one to work on it.", keywords = ["servers", "machines", "fleet"], open = {view = ""}})
+  nav("add", {kind = page, in = {node = "hosts"}, title = "Add a host", icon = "plus", purpose = configure, order = 1000, open = {view = "add"}})
+  nav("space-hosts", {kind = page, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Hosts", icon = "server", purpose = browse, order = 30,
+    open = {view = "of-space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

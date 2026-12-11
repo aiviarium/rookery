@@ -4,9 +4,9 @@
 
 Files kept by id and hash, sent and read as byte streams.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.blobs on node rookery
-- Hash: `0129afde810f0e1f155b231f3023a2da1995583db04e22235df9c42bbb87a5f529`
+- Hash: `01981775362b329e170624068baad0b49e374a7a57872d9b4ca11a37fdde62917e`
 - Vectors: [vectors/rookery.blobs@1.json](../vectors/rookery.blobs@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

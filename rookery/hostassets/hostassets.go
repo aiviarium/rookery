@@ -86,21 +86,28 @@ func annotate(def *schema.Facet, s *set) {
 	def.Annotations[assets.Annotation] = cbor.AppendBytes(nil, s.hash)
 }
 
-// hostViews are the views rookery.host authors, which a facet named host.<id> does not get from conform.Facet as
-// one of the interface's own name does.
-var hostViews = sync.OnceValue(func() cbor.Raw {
+// hostAnnotations are the views and the navigation rookery.host authors, which a facet named host.<id> does not get
+// from conform.Facet as one of the interface's own name does.
+var hostAnnotations = sync.OnceValue(func() schema.Annotations {
 	d, err := interfaces.Host.Described()
 	if err != nil || d == nil {
 		return nil
 	}
-	return d.Annotations[viewsiface.Annotation]
+	out := schema.Annotations{}
+	for _, k := range []string{viewsiface.Annotation, viewsiface.NavigationAnnotation} {
+		if v, ok := d.Annotations[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
 })
 
-// AnnotateHost gives the definition of a host's facet its assets, and the views that embed them.
+// AnnotateHost gives the definition of a host's facet its assets, and the views that embed them and the navigation
+// of its workspace.
 func AnnotateHost(def *schema.Facet) {
 	annotate(def, host())
-	if v := hostViews(); v != nil {
-		def.Annotations[viewsiface.Annotation] = v
+	for k, v := range hostAnnotations() {
+		def.Annotations[k] = v
 	}
 }
 

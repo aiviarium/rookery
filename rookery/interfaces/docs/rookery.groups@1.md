@@ -4,9 +4,9 @@
 
 The groups grants can name, each a set of people, guests, other groups and groups the identity provider holds: made, deleted and changed by administrators, nested up to 16 levels, and read as who is in a group and which groups hold a principal.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.groups on node rookery
-- Hash: `016a976c8f5826ef97c2581d0bc629ae46e17d40594503cba7671672e2e22d6cc7`
+- Hash: `016ed138241a695b243ce5d47c041a5f7739bda25938db905a07baa3dba665b274`
 - Vectors: [vectors/rookery.groups@1.json](../vectors/rookery.groups@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

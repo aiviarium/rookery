@@ -579,7 +579,7 @@ FeedEvent: type {
   row?: Row
 }
 
-rookery_data_v1: sparrow.interface("rookery.data", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_data_v1: sparrow.interface("rookery.data", version = "1.2.0", case = camel, doc_key = "doc") {
   service(rows, id = 0, name = "Rows") {
     find = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "not_found"])
@@ -722,67 +722,74 @@ rookery_data_v1: sparrow.interface("rookery.data", version = "1.1.0", case = cam
 /// Rows of collections: reading and writing them, results that stay current, and the change feed.
 @display("Data")
 @icon("database")
-rookery_data: sparrow.facet("rookery.data", version = "1.1.0", case = camel, implements = rookery_data_v1) {
+rookery_data: sparrow.facet("rookery.data", version = "1.2.0", case = camel, implements = rookery_data_v1) {
+  annotation("sparrow.category", "Data")
+
   // The collections apps declare; each opens to its rows and its trash.
   view("", {
     title = "Data",
     summary = "The collections apps keep, with their fields. Open one to browse, add, change and delete its rows.",
-    body = [
-      {collection = {
-        call = {method = collections},
-        item = {title = [collection, name], subtitle = [collection, namespace]},
-        columns = [[collection, namespace], [collection, name], [kind], [scope], [trash], [fields]],
-        layout = table,
-        open = {view = "rows", input = {type = CollectionRef, set = [{to = [namespace], from = {item = [collection, namespace]}}, {to = [name], from = {item = [collection, name]}}]}},
-        empty = "No app has declared a collection.",
-      }},
-    ],
+    icon = "database",
+    width = wide,
+    body = [{collection = {
+      id = "collections", call = {method = collections}, layout = table, density = compact, search = true, group = [collection, namespace],
+      item = {title = [collection, name], subtitle = [collection, namespace]},
+      columns = [[collection, namespace], [collection, name], [kind], [scope], [trash], [fields]],
+      open = {view = "rows", input = {type = CollectionRef, set = [{to = [namespace], from = {item = [collection, namespace]}}, {to = [name], from = {item = [collection, name]}}]}},
+      empty = "No app has declared a collection.",
+    }}],
     rest = "More",
   })
 
   view("rows", {
     title = "Rows",
+    icon = "table-2",
     input = CollectionRef,
+    width = wide,
     actions = [
       {form = {
-        call = {method = insert, set = [{to = [collection], from = {input = []}}]},
-        label = "Add a row",
-        icon = "plus",
+        id = "add", call = {method = insert, set = [{to = [collection], from = {input = []}}]}, label = "Add a row", icon = "plus", emphasis = primary, present = dialog, submit = "Add",
         fields = [{path = [space], help = "For a collection of spaces."}, {path = [values], help = "The fields of the row."}],
       }},
       {form = {
-        call = {method = count, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = {value = {bool = false}}}]},
-        label = "Count rows",
-        icon = "calculator",
-        fields = [{path = [search]}],
+        id = "count", call = {method = count, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = false}]}, label = "Count rows", icon = "calculator", emphasis = secondary, present = dialog, submit = "Count",
+        fields = [{path = [search]}], result = {},
       }},
     ],
-    body = [
-      {collection = {
-        call = {method = find, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = {value = {bool = false}}}]},
-        path = [rows],
-        key = [id],
-        query = [search],
+    body = [{tabs = {id = "tabs", tabs = [
+      {id = "rows", title = "Rows", icon = "table-2", body = [{collection = {
+        id = "live-rows", call = {method = find, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = false}]}, path = [rows], key = [id], layout = table, density = compact, query = [search],
+        page = {token = [after], next = [next]},
         item = {title = [id], subtitle = [created_by], time = [updated_at]},
         columns = [[id], [rev], [space], [created_at], [created_by], [updated_at], [values]],
-        layout = table,
         actions = [
-          {form = {call = {method = update, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "Change", icon = "pencil", fields = [{path = [patch], help = "The fields to set."}]}},
-          {form = {call = {method = history, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "History", icon = "history", result = {path = [entries], fields = [[rev], [at], [by], [changes]]}}},
-          {action = {call = {method = delete, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}, {to = [purge], from = {value = {bool = false}}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this row? It goes to the trash where the collection has one, and is gone for good where it has none."}},
-          {action = {call = {method = delete, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}, {to = [purge], from = {value = {bool = true}}}]}, label = "Delete for good", icon = "flame", intent = destructive, confirm = "Delete this row for good, with its history? It cannot be brought back."}},
+          {form = {id = "change", call = {method = update, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "Change", icon = "pencil", menu = true, present = dialog, submit = "Change", fields = [{path = [patch], help = "The fields to set."}]}},
+          {form = {
+            id = "history", call = {method = history, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "History", icon = "history", menu = true, present = sheet,
+            result = {path = [entries], fields = [[rev], [at], [by], [changes]]},
+          }},
+          {action = {
+            id = "delete", call = {method = delete, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}, {to = [purge], from = false}]}, label = "Delete", icon = "trash-2", emphasis = danger, menu = true,
+            confirm = "Delete this row? It goes to the trash where the collection has one, and is gone for good where it has none.",
+          }},
+          {action = {
+            id = "purge", call = {method = delete, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}, {to = [purge], from = true}]}, label = "Delete for good", icon = "flame", emphasis = danger, menu = true,
+            confirm = "Delete this row for good, with its history? It cannot be brought back.",
+          }},
         ],
         empty = "No rows.",
-      }},
-      {section = {title = "Trash", summary = "Rows deleted from a collection that keeps a trash.", collapsed = true, body = [
-        {form = {
-          call = {method = find, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = {value = {bool = true}}}]},
-          label = "Show the trash",
-          icon = "trash",
-          fields = [{path = [search]}],
-          result = {path = [rows], fields = [[id], [deleted_at], [updated_by], [values]], each = [{action = {call = {method = restore, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "Bring back", icon = "undo-2"}}]},
-        }},
-      ]}},
-    ],
+      }}]},
+      {id = "trash", title = "Trash", icon = "trash", body = [{collection = {
+        id = "trashed-rows", call = {method = find, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = true}]}, path = [rows], key = [id], layout = table, density = compact, query = [search],
+        page = {token = [after], next = [next]},
+        item = {title = [id], time = [deleted_at]},
+        columns = [[id], [deleted_at], [updated_by], [values]],
+        actions = [{action = {id = "restore", call = {method = restore, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "Bring back", icon = "undo-2", emphasis = primary}}],
+        empty = "Nothing in the trash. Rows deleted from a collection that keeps a trash wait here.",
+      }}]},
+    ]}}],
   })
+
+  nav("data", {kind = page, title = "Collections", icon = "database", purpose = browse, group = "Data", order = 530, keywords = ["rows", "tables", "records"],
+    summary = "What apps keep, with its rows and trash.", open = {view = ""}})
 }

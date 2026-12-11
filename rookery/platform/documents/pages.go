@@ -83,6 +83,8 @@ func (d *Documents) PageSpace(ctx context.Context, parent string) (*[16]byte, er
 
 // Move is where to move a document.
 type Move struct {
+	// Title, if set, changes the title together with the parent.
+	Title *string
 	// Parent is the space or document to move a page to; "" keeps its
 	// parent.
 	Parent string
@@ -125,6 +127,9 @@ func (d *Documents) Move(ctx context.Context, id [16]byte, m Move, by string) (D
 		return Document{}, fmt.Errorf("a document is not placed next to itself: %w", api.ErrInvalid)
 	}
 	patch := api.Values{"parent": parent, "space": spaceValue(space)}
+	if m.Title != nil {
+		patch["title"] = truncate(strings.TrimSpace(*m.Title), MaxTitle)
+	}
 	if by != "" {
 		patch["editedBy"] = by
 	}
@@ -140,6 +145,9 @@ func (d *Documents) Move(ctx context.Context, id [16]byte, m Move, by string) (D
 		return Document{}, err
 	}
 	doc := documentOf(r)
+	if m.Title != nil || reparent {
+		defer d.index(ctx, doc.ID)
+	}
 	if !reparent {
 		return doc, nil
 	}
@@ -152,7 +160,6 @@ func (d *Documents) Move(ctx context.Context, id [16]byte, m Move, by string) (D
 	if err := d.moveSpace(ctx, doc.URI(), space); err != nil {
 		return Document{}, err
 	}
-	d.index(ctx, doc.ID)
 	return doc, nil
 }
 
@@ -261,4 +268,24 @@ func (d *Documents) EntityText(ctx context.Context, uri string) (string, bool, e
 		return title, true, nil
 	}
 	return title + "\n\n" + text, true, nil
+}
+
+// Children returns every page attached to the given parents, including
+// children beyond the first page of a Documents.list call. The caller
+// checks grants before presenting the result.
+func (d *Documents) Children(ctx context.Context, parents []string) ([]Document, error) {
+	var docs []Document
+	for len(parents) > 0 {
+		n := min(len(parents), 500)
+		names := make([]any, n)
+		for i, s := range parents[:n] {
+			names[i] = s
+		}
+		q := data.Query{Collection: documentsRef, Where: map[string]any{"parent": map[string]any{"in": names}}}
+		if err := d.each(ctx, q, func(r data.Row) error { docs = append(docs, documentOf(r)); return nil }); err != nil {
+			return nil, err
+		}
+		parents = parents[n:]
+	}
+	return docs, nil
 }

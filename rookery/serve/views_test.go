@@ -53,11 +53,14 @@ func TestHubHandsOutTheAuthoredViews(t *testing.T) {
 		if !ok {
 			t.Fatalf("open %s %q: got %T, want a view", facet, view, m.Message)
 		}
-		v, err := viewsiface.Decode(item.Value)
+		u, err := viewsiface.DecodeUpdate(item.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v
+		if u.Tag != viewsiface.UpdateView {
+			t.Fatal("the first view update is not a view")
+		}
+		return &u.View
 	}
 
 	for _, c := range []struct{ facet, view, title string }{

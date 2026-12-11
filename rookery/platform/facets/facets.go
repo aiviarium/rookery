@@ -92,6 +92,7 @@ var builders = []struct {
 	{"rookery.data", buildData},
 	{"rookery.directory", buildDirectory},
 	{"rookery.documents", buildDocuments},
+	{"rookery.documents.files", buildDocumentFiles},
 	{"rookery.entities", buildEntities},
 	{"rookery.events", buildEvents},
 	{"rookery.groups", buildGroups},

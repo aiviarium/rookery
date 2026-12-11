@@ -342,7 +342,7 @@ SetSource: type {
   release_url?: String
 }
 
-rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.10.0", case = camel, doc_key = "doc") {
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.11.0", case = camel, doc_key = "doc") {
   service(sources, id = 0, name = "Sources") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -482,95 +482,138 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.10.0", cas
 /// Plugin sources, and the plugins installed from them.
 @display("Plugins")
 @icon("plug")
-rookery_plugins: sparrow.facet("rookery.plugins", version = "2.10.0", case = camel, implements = rookery_plugins_v2) {
+rookery_plugins: sparrow.facet("rookery.plugins", version = "2.11.0", case = camel, implements = rookery_plugins_v2) {
+  annotation("sparrow.category", "Operations")
+
   view("", {
     title = "Plugins",
     summary = "The plugins installed on this Rookery, and the sources they come from.",
+    icon = "puzzle",
+    width = wide,
     rest = "More",
     actions = [
-      {form = {call = {method = add}, label = "Add a source", icon = "plus", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
-      {form = {call = {method = upload}, label = "Upload a plugin folder", icon = "upload", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
-      {form = {call = {method = check}, label = "Look for newer commits", icon = "refresh-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {form = {id = "add", call = {method = add}, label = "Add a source", icon = "plus", emphasis = primary, present = dialog, submit = "Add", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
+      {form = {id = "upload", call = {method = upload}, label = "Upload a plugin folder", icon = "upload", emphasis = secondary, present = dialog, submit = "Upload", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {id = "check", call = {method = check}, label = "Look for newer commits", icon = "refresh-cw", present = dialog, submit = "Look", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      ]}},
     ],
-    body = [
-      {collection = {
-        call = {method = plugins.list},
-        item = {title = [label], subtitle = [version], summary = [description], status = [state], time = [updated_at]},
+    body = [{tabs = {id = "tabs", tabs = [
+      {id = "installed", title = "Installed", icon = "puzzle", body = [{collection = {
+        id = "plugin-list", call = {method = plugins.list}, layout = table, density = compact, search = true,
+        item = {title = [label], subtitle = [version], summary = [description], status = [state], time = [updated_at], image = [icon]},
         columns = [[label], [id], [version], [state], [source], [updated_at]],
-        layout = table,
+        sort = [{path = [label], label = "Name"}, {path = [updated_at], label = "Updated", descending = true}],
         open = {view = "plugin", input = {type = PluginId, set = [{to = [], from = {item = [id]}}]}},
         actions = [
-          {action = {call = {method = set_enabled, set = [{to = [plugin], from = {item = [id]}}, {to = [enabled], from = {value = {bool = true}}}]}, label = "Turn on", icon = "power"}},
-          {action = {call = {method = set_enabled, set = [{to = [plugin], from = {item = [id]}}, {to = [enabled], from = {value = {bool = false}}}]}, label = "Turn off", icon = "power-off", intent = destructive, confirm = "Turn this plugin off? Its features stop on every host at their next apply."}},
-          {action = {call = {method = uninstall, set = [{to = [], from = {item = [id]}}]}, label = "Uninstall", icon = "trash-2", intent = destructive, confirm = "Uninstall this plugin? Its grants go, and its waiting jobs fail.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+          {action = {
+            id = "turn-on", call = {method = set_enabled, set = [{to = [plugin], from = {item = [id]}}, {to = [enabled], from = true}]}, label = "Turn on", icon = "power", menu = true,
+            when = {compare = {source = {item = [state]}, value = "disabled"}},
+          }},
+          {action = {
+            id = "turn-off", call = {method = set_enabled, set = [{to = [plugin], from = {item = [id]}}, {to = [enabled], from = false}]}, label = "Turn off", icon = "power-off", emphasis = danger, menu = true,
+            when = {not = {compare = {source = {item = [state]}, value = "disabled"}}}, confirm = "Turn this plugin off? Its features stop on every host at their next apply.",
+            undo = {method = set_enabled, set = [{to = [plugin], from = {item = [id]}}, {to = [enabled], from = true}]},
+          }},
+          {action = {
+            id = "uninstall", call = {method = uninstall, set = [{to = [], from = {item = [id]}}]}, label = "Uninstall", icon = "trash-2", emphasis = danger, menu = true,
+            confirm = "Uninstall this plugin? Its grants go, and its waiting jobs fail.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+          }},
         ],
-        empty = "No plugin is installed: add a source below, then install from it.",
-      }},
-      {section = {title = "Sources", summary = "Where plugins are installed from, each pinned to a commit.", body = [
+        empty = "No plugin is installed: add a source, then install from it.",
+      }}]},
+      {id = "sources", title = "Sources", icon = "git-branch", body = [
+        {text = {id = "sources-help", text = "Where plugins are installed from, each pinned to a commit."}},
         {collection = {
-          call = {method = sources.list},
+          id = "source-list", call = {method = sources.list}, layout = table, density = compact,
           item = {title = [location], subtitle = [kind], status = [kind], time = [checked_at]},
           columns = [[kind], [location], [ref], [version], [commit], [latest], [checked_at], [problem]],
-          layout = table,
           open = {view = "source", input = {type = SourceId, set = [{to = [], from = {item = [id]}}]}},
           actions = [
-            {action = {call = {method = check, set = [{to = [source], from = {item = [id]}}]}, label = "Look for newer commits", icon = "refresh-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-            {action = {call = {method = remove, set = [{to = [], from = {item = [id]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this source? Only a source no installed plugin comes from can go."}},
+            {action = {id = "check-source", call = {method = check, set = [{to = [source], from = {item = [id]}}]}, label = "Look for newer commits", icon = "refresh-cw", menu = true, then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+            {action = {
+              id = "remove-source", call = {method = remove, set = [{to = [], from = {item = [id]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true,
+              confirm = "Remove this source? Only a source no installed plugin comes from can go.",
+            }},
           ],
           empty = "No source yet: add a folder, a git repository or a release address.",
         }},
-      ]}},
-    ],
+      ]},
+    ]}}],
   })
 
   view("plugin", {
     title = "Plugin",
     summary = "An installed plugin: what it brings, what it may do and where it came from.",
+    icon = "puzzle",
     input = PluginId,
+    width = wide,
     actions = [
-      {action = {call = {method = set_enabled, set = [{to = [plugin], from = {input = []}}, {to = [enabled], from = {value = {bool = true}}}]}, label = "Turn on", icon = "power"}},
-      {action = {call = {method = set_enabled, set = [{to = [plugin], from = {input = []}}, {to = [enabled], from = {value = {bool = false}}}]}, label = "Turn off", icon = "power-off", intent = destructive, confirm = "Turn this plugin off? Its features stop on every host at their next apply."}},
-      {action = {call = {method = uninstall, set = [{to = [], from = {input = []}}]}, label = "Uninstall", icon = "trash-2", intent = destructive, confirm = "Uninstall this plugin? Its grants go, and its waiting jobs fail.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {action = {
+        id = "turn-on", call = {method = set_enabled, set = [{to = [plugin], from = {input = []}}, {to = [enabled], from = true}]}, label = "Turn on", icon = "power", emphasis = primary,
+      }},
+      {action = {
+        id = "turn-off", call = {method = set_enabled, set = [{to = [plugin], from = {input = []}}, {to = [enabled], from = false}]}, label = "Turn off", icon = "power-off", emphasis = secondary,
+        confirm = "Turn this plugin off? Its features stop on every host at their next apply.",
+        undo = {method = set_enabled, set = [{to = [plugin], from = {input = []}}, {to = [enabled], from = true}]},
+      }},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [{action = {
+        id = "uninstall", call = {method = uninstall, set = [{to = [], from = {input = []}}]}, label = "Uninstall", icon = "trash-2", emphasis = danger,
+        confirm = "Uninstall this plugin? Its grants go, and its waiting jobs fail.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+      }}]}},
     ],
     body = [
-      {record = {
-        call = {method = get, set = [{to = [], from = {input = []}}]},
-        item = {title = [label], subtitle = [version], summary = [description], status = [state], time = [updated_at], image = [icon]},
-        groups = [
-          {title = "Plugin", fields = [[id], [version], [release], [source], [commit], [installed_at], [updated_at]]},
-          {title = "What it may do", fields = [[permissions]]},
-          {title = "What it brings", fields = [[definition]]},
-          {title = "Problem", fields = [[problem]]},
-        ],
-      }},
+      {show = {id = "plugin", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+        {notice = {id = "problem", tone = critical, title = "It has a problem", text = "See the problem below.", when = {holds = {item = [problem]}}}},
+        {record = {
+          id = "head", item = {title = [label], subtitle = [version], summary = [description], status = [state], time = [updated_at], image = [icon]},
+          groups = [{fields = [[id], [version], [release], [installed_at], [updated_at]], columns = 5}],
+        }},
+        {grid = {id = "cards", tile = medium, body = [
+          {card = {id = "from", title = "Where it came from", icon = "git-branch", body = [{show = {id = "from-fields", display = {fields = [[source], [commit]]}}}]}},
+          {card = {id = "may", title = "What it may do", icon = "shield", body = [{show = {id = "may-fields", display = {fields = [[permissions]]}}}]}},
+          {card = {id = "brings", title = "What it brings", icon = "package", body = [{show = {id = "brings-fields", display = {fields = [[definition]]}}}]}},
+          {card = {id = "trouble", title = "Problem", icon = "triangle-alert", when = {holds = {item = [problem]}}, body = [{show = {id = "trouble-fields", display = {fields = [[problem]]}}}]}},
+        ]}},
+      ]}}},
     ],
   })
 
   view("source", {
     title = "Plugin source",
     summary = "The plugins of one source. Review plugins before you install or update them: the install takes the digest the review shows.",
+    icon = "git-branch",
     input = SourceId,
+    width = wide,
     actions = [
-      {form = {call = {method = review, set = [{to = [source], from = {input = []}}]}, label = "Review plugins", icon = "search-check"}},
-      {form = {call = {method = install, set = [{to = [source], from = {input = []}}]}, label = "Install reviewed plugins", icon = "download", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-      {form = {call = {method = accept, set = [{to = [source], from = {input = []}}]}, label = "Accept a newer commit", icon = "check-check", intent = destructive, confirm = "Move this source to the commit and update its installed plugins as reviewed?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-      {action = {call = {method = check, set = [{to = [source], from = {input = []}}]}, label = "Look for newer commits", icon = "refresh-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-      {form = {call = {method = set, set = [{to = [source], from = {input = []}}]}, label = "Change what it follows", icon = "git-branch", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-      {form = {call = {method = trust, set = [{to = [source], from = {input = []}}]}, label = "Replace its trusted keys", icon = "shield-check", confirm = "Replace the keys this source trusts? They hold for every install and update after."}},
-      {action = {call = {method = remove, set = [{to = [], from = {input = []}}]}, label = "Remove the source", icon = "trash-2", intent = destructive, confirm = "Remove this source? Only a source no installed plugin comes from can go.", then = {view = ""}}},
+      {form = {id = "review", call = {method = review, set = [{to = [source], from = {input = []}}]}, label = "Review plugins", icon = "search-check", emphasis = primary, present = sheet, submit = "Review", result = {}}},
+      {form = {id = "install", call = {method = install, set = [{to = [source], from = {input = []}}]}, label = "Install reviewed plugins", icon = "download", emphasis = secondary, present = dialog, submit = "Install", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {action = {id = "check", call = {method = check, set = [{to = [source], from = {input = []}}]}, label = "Look for newer commits", icon = "refresh-cw", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+        {form = {
+          id = "accept", call = {method = accept, set = [{to = [source], from = {input = []}}]}, label = "Accept a newer commit", icon = "check-check", present = dialog, submit = "Accept",
+          confirm = "Move this source to the commit and update its installed plugins as reviewed?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {form = {id = "follow", call = {method = set, set = [{to = [source], from = {input = []}}]}, label = "Change what it follows", icon = "git-branch", present = dialog, submit = "Change", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
+        {form = {
+          id = "trust", call = {method = trust, set = [{to = [source], from = {input = []}}]}, label = "Replace its trusted keys", icon = "shield-check", present = dialog, submit = "Replace",
+          confirm = "Replace the keys this source trusts? They hold for every install and update after.",
+        }},
+        {action = {
+          id = "remove", call = {method = remove, set = [{to = [], from = {input = []}}]}, label = "Remove the source", icon = "trash-2", emphasis = danger,
+          confirm = "Remove this source? Only a source no installed plugin comes from can go.", then = {view = ""},
+        }},
+      ]}},
     ],
-    body = [
-      {collection = {
-        call = {method = sources.plugins, set = [{to = [source], from = {input = []}}]},
-        path = [items],
-        key = [name],
-        query = [search],
-        page = {token = [cursor], next = [next]},
-        item = {title = [label], subtitle = [version], summary = [description], badges = [[installed]]},
-        columns = [[label], [name], [version], [installed], [signer], [permissions]],
-        layout = table,
-        empty = "This source holds no plugin that matches.",
-      }},
-    ],
+    body = [{collection = {
+      id = "offered", call = {method = sources.plugins, set = [{to = [source], from = {input = []}}]}, path = [items], key = [name], layout = table, density = compact, query = [search],
+      page = {token = [cursor], next = [next]},
+      item = {title = [label], subtitle = [version], summary = [description], badges = [[installed]]},
+      columns = [[label], [name], [version], [installed], [signer], [permissions]],
+      empty = "This source holds no plugin that matches.",
+    }}],
   })
+
+  nav("plugins", {kind = page, title = "Plugins", icon = "puzzle", purpose = configure, group = "Operations", order = 710, keywords = ["extensions", "install", "sources", "features"],
+    summary = "What is installed, and where it comes from.", open = {view = ""}})
 }

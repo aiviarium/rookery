@@ -4,9 +4,9 @@
 
 Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.
 
-- Version: 1.4.0
+- Version: 1.5.0
 - Implemented by: rookery.services on node rookery
-- Hash: `01c855451be49120d077d2571fa30383fedc9b0de79ccb85340657c713f5600e16`
+- Hash: `018f27b33006fb2367fc333babcc343ba6170e5f003597eec735840a5dab7a1ae6`
 - Vectors: [vectors/rookery.services@1.json](../vectors/rookery.services@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

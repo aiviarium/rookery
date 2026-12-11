@@ -86,6 +86,30 @@ The [resource](#storage.access.resource) a host's grants, jobs and space links n
 <must>act as the account a call names, `root`, `agent`, `operator` or a person's account, within that account's roots, in the `rookery.host` file methods `stat_as`, `list_as`, `read_as`, `write_as`, `remove_as` and `rename_as`, which need `manage`, writing what it makes as that account and refusing an account the host has not got</must>
 </rule>
 
+<rule id="host_files_facet" refs="system.host_daemon">
+<must>publish on its node, beside `rookery.host`, the facet `host.<id>.files` that implements `sparrow.files` over the folders the `rookery.host` file methods reach, with the host's absolute paths as its paths, acting as the [agent account](#hosts.hosts.agent_account), and answer each call at `use`</must>
+<then>an editor opens the host's files as a folder of the `sparrow:` file system with nothing of Rookery's, and sees what the `Files` methods show</then>
+</rule>
+
+<rule id="host_files_roots" refs="system.host_daemon">
+<must>let the facet's calls reach a path only within the roots of the file methods, write only in the agent's home and in the roots that are writable, refuse the rest with `permission_denied`, follow a symbolic link only to a path in a root, and take a path above the roots as a folder that holds only the folders on the way to them, which no call changes</must>
+<then>what the kernel refuses the agent account is refused with `permission_denied` too, and no call leaves the roots</then>
+</rule>
+
+<rule id="host_files_writes" refs="system.host_daemon">
+<must>write a file through a temporary file in its folder, renamed over it when the data ends, keeping the permissions of a file it replaces and making the file as the agent account, and make no folder that the call did not name</must>
+<then>an interrupted write leaves the file as it was</then>
+</rule>
+
+<rule id="host_files_watch" refs="system.host_daemon">
+<must>tell the changes of a path the facet's `watch` names from the kernel's notifications, as the agent account may see them, and end a watch with `resource_exhausted` where the system cannot keep one more</must>
+</rule>
+
+<rule id="host_files_named" refs="system.host_daemon">
+<must>name the facet and the agent account's home in the host's records, as `files_facet` and `home` of `rookery.hosts` `HostInfo` and of `rookery.host` `status`</must>
+<then>a view of a host opens its files at the folder of the account without composing a name</then>
+</rule>
+
 <rule id="power_refused" refs="system.host_daemon">
 <while>sessions run on the host</while>
 <must>refuse to reboot, power off or suspend it unless the call forces it</must>

@@ -4,9 +4,9 @@
 
 Events delivered at most once to whoever listens now.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.events on node rookery
-- Hash: `01589135d992f965646aec88aab86e8439926c0701cfb3ab330061b727b11b9e72`
+- Hash: `014ad6483cea6ca68a41271d5c8bcaaca27ba5de54bc77172adfeccb19f6d2fb64`
 - Vectors: `rookery/interfaces/vectors/rookery.events@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

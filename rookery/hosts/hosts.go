@@ -200,6 +200,7 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 		"id":              value.UUID(x.ID),
 		"name":            x.Name,
 		"facet":           NodeID(x.ID),
+		"filesFacet":      NodeID(x.ID) + ".files",
 		"type":            h.t.Enum("HostType." + typ),
 		"state":           h.t.Enum("HostState." + h.state(x)),
 		"labels":          labels,
@@ -208,6 +209,7 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 		"sessions":        uint64(0),
 		"createdAt":       x.CreatedAt,
 		"level":           h.t.Enum(level),
+		"uri":             Resource(x.ID),
 	}
 	seen := x.LastSeenAt
 	if h.d.Nodes != nil {

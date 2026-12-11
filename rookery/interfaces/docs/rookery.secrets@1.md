@@ -4,9 +4,9 @@
 
 Secrets sealed at rest, globally for a namespace or for one person.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.secrets on node rookery
-- Hash: `016c77ad9dd5d5c6c43fbec4694027ca638fec676b5b867dca8fc2f1a27282a0c2`
+- Hash: `018429271c1d108d0beab0052b5ad53f02942a48f72853b6cc481e71af8daa0708`
 - Vectors: [vectors/rookery.secrets@1.json](../vectors/rookery.secrets@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

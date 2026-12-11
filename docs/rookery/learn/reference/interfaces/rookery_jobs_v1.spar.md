@@ -4,9 +4,9 @@
 
 Jobs and how to follow them, with their steps, and leases with fences.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.jobs on node rookery
-- Hash: `01ca571b1120acd3615bbdb771daefe5575af4899f4bcb0e75139a850569c18cb4`
+- Hash: `017ff08720b2635d1f193f52001d661ebd6a8d9cc3c064fcd953517ccc09238998`
 - Vectors: `rookery/interfaces/vectors/rookery.jobs@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

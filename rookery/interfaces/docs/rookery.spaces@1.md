@@ -4,9 +4,9 @@
 
 Spaces, the shared places rows, documents and entities live in, and the kinds apps contribute.
 
-- Version: 1.3.0
+- Version: 1.4.0
 - Implemented by: rookery.spaces on node rookery
-- Hash: `01e6fca21d24979876abb2b2a35a815d8514e6c9d3b94ab2f6907382b97ae3beb6`
+- Hash: `01cef14f40d75a6b9beb7689b8c8d4c15e870882e5cd1f1027147536731ecca2c8`
 - Vectors: [vectors/rookery.spaces@1.json](../vectors/rookery.spaces@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -97,6 +97,7 @@ struct 129. A space.
 | 10 | `archived` | bool, optional | Whether it is put away: kept, but out of the way. |
 | 11 | `key` | string, optional | Its key, short, unique and never changed, which references such as ROOK-12 start with. Personal spaces have none. |
 | 12 | `uri` | [Uri](#uri), optional | Its address, space://<id>, which grants on it and the documents attached to it name it by. |
+| 13 | `filesPath` | string, optional | The folder of its pages in the facet rookery.documents.files, /<slug>, where a client opens them as files. |
 
 ### CreateSpace
 
@@ -156,7 +157,7 @@ struct 134. A thing to link to a space.
 |---|---|---|---|
 | 0 | `space` | [SpaceId](#spaceid) | The space. |
 | 1 | `uri` | [Uri](#uri) | The thing's address. |
-| 2 | `label` | string, optional | What it is there for. Absent: none. |
+| 2 | `label` | string, optional | How the resource is used in this space. Absent: none. |
 
 ### UnlinkSpace
 

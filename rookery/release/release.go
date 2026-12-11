@@ -177,6 +177,7 @@ func (r *Release) Open(goos, arch string) (Build, io.ReadCloser, error) {
 
 // Agent is what Rookery last read of a host's rookeryd.
 type Agent struct {
+	Home    string
 	Version string
 	Build   []byte
 	OS      string

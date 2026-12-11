@@ -157,6 +157,9 @@ func (h *hostsFacet) agentFields(x rk.Host, f map[string]any) {
 	if !ok {
 		return
 	}
+	if a.Home != "" {
+		f["home"] = a.Home
+	}
 	if a.Version != "" {
 		f["version"] = a.Version
 	}
@@ -455,7 +458,7 @@ func ReadAgent(ctx context.Context, n *node.Node, nodeID string) (release.Agent,
 	if err != nil {
 		return release.Agent{}, fmt.Errorf("its status has no system information: %w", err)
 	}
-	ag := release.Agent{Version: sval.String(f, "version"), OS: "linux", Arch: sval.String(osf, "arch"), At: time.Now()}
+	ag := release.Agent{Home: sval.String(f, "home"), Version: sval.String(f, "version"), OS: "linux", Arch: sval.String(osf, "arch"), At: time.Now()}
 	ag.Build, _ = f["build"].([]byte)
 	return ag, nil
 }

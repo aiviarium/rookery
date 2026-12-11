@@ -197,6 +197,14 @@ func TestStatusAndUpdate(t *testing.T) {
 	if r := h.fields(t, "FileRoot", roots[0]); r["path"] != h.root || r["writable"] != true {
 		t.Fatalf("the root: %v", r)
 	}
+	if st["filesFacet"] != hostd.FilesFacet(h.name) || st["home"] != h.root {
+		t.Fatalf("host files: %v", st)
+	}
+	ctxFiles, stopFiles := context.WithTimeout(h.e.Ctx, 5*time.Second)
+	defer stopFiles()
+	if _, err := h.ada.Call(ctxFiles, hostd.FilesFacet(h.name), "Files.stat", value.Struct{0: h.root}); err != nil {
+		t.Fatalf("the agent's home through sparrow.files: %v", err)
+	}
 	stats := h.fields(t, "Stats", h.must(t, "Host.stats", nil))
 	if stats["cpus"].(uint64) == 0 || len(sval.List(stats, "load")) != 3 {
 		t.Fatalf("stats: %v", stats)

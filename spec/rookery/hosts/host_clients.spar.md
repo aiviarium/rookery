@@ -52,8 +52,8 @@ A person reaches a host from a stock Sparrow client: a shell's views, an API exp
 </rule>
 
 <rule id="vscode_files" refs="system.client">
-<must>show a host's files from the VS Code module in the explorer as `rookery-host://<host>/<path>`, through the calls of the host's `Files` service and `exec` for a new folder</must>
-<then>it adds the agent's home to the workspace on request</then>
+<must>add a host's files to the VS Code workspace on request as the folder `sparrow://<hub>/host.<id>.files<home>`, which the Sparrow extension's file system serves from the host's `sparrow.files` facet, and keep no file system of its own</must>
+<then>the agent's home opens in the explorer and is edited in place, as any other folder of a facet</then>
 </rule>
 
 <rule id="built_from_pins" refs="system.server">

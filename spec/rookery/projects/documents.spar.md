@@ -118,6 +118,36 @@ Values by name that apps and people attach to a [document](#projects.documents.d
 <must>move that content into blobs as `text/markdown`, once, with its preview and search text derived, keeping every document's revision and every version</must>
 </rule>
 
+<term id="document_file" aliases={["page as a file"]}>
+A [page](#projects.documents.page) as a file of `rookery.documents.files`: named by its title, with `.md` after it where its media type is `text/markdown`, and as the title is for any other type. A page with pages attached to it, or one a client made as a folder, is also a folder of its title, which holds them.
+</term>
+
+<rule id="documents_as_files" refs="system.server">
+<must>serve the pages of the spaces a caller may view as the facet `rookery.documents.files`, which implements `sparrow.files`: `/` is a folder of those spaces by slug, a space's folder holds its pages in the order of their names, and a page is a [file](#projects.documents.document_file) whose bytes are its content, whose size is its size and whose time of change is its last edit</must>
+<then>an editor opens a project's pages as a folder, edits them and saves them, and a space's `files_path`, `/` and its slug, is the folder to open</then>
+</rule>
+
+<rule id="file_names" refs="system.server">
+<must>name each page in its folder by its title, with a `/` in it shown as `∕` and an empty title, `.` or `..` as `Untitled`, and where pages in one folder would have the same name give each after the first, in the order they were made, ` (2)`, ` (3)` and so on before its extension, so a name leads to one page and the same page keeps its name until a page before it goes</must>
+</rule>
+
+<rule id="file_writes" refs="system.server">
+<must>make a page at the end of the folder, with the title and media type its file name gives (`text/markdown` for `.md`, the type of the extension for others, `application/octet-stream` where there is none), when `write` names a file that is not there, replace the content of the page a file is at the revision it was at when the call began, failing with `aborted` where it moved, and make a page as `inode/directory`, with no content, for `makeDirectory`, with no folder made that the call did not name</must>
+<then>a client makes the folders of a file from the top before it writes it, and two people who save one page never overwrite each other unseen</then>
+</rule>
+
+<rule id="file_levels" refs="system.server">
+<must>answer `stat`, `list`, `read` and `watch` of a page that the caller may view, and `write`, `makeDirectory` and `rename` that need `use`, and `delete` that needs `manage`, on the page or, where it is made, on the folder it is made in, failing a path of a page the caller may not view with `not_found` and one they may view without the level with `permission_denied`</must>
+</rule>
+
+<rule id="file_renames" refs="system.server">
+<must>rename a page by changing its title, and move it between folders of one space as `update` does, keeping its media type: a file named for another type, a move to another space, a page over one that is there, and a folder over what is there are refused with `failed_precondition`, and a folder is deleted only with `recursive`, with every page under it</must>
+</rule>
+
+<rule id="file_watch" refs="system.server">
+<must>tell with `watch` of a space's folder each page that is made, edited, renamed, moved or deleted in it, as the callers' reads see it, no later than a second after the change is committed</must>
+</rule>
+
 <rule id="rookery_documents_documents_methods" refs="system.server">
 <must>offer each `Documents` method of `rookery.documents` as its declaration gives it: `create` at `use` makes a document attached to an entity; `delete` at `use` deletes a document; `describe` at `use` sets a document's preview or search text at the revision it names; `edit` at `use` replaces a document's content at the revision it names; `get` at `use` answers a document's record and the caller's level on it; `list` at `use` answers the documents attached to an entity, in their order; `read` at `use` answers a document's content or search text as a byte stream, with its revision; `read_text` at `use` answers a document's content or search text as text, with its revision; `restore` at `use` makes a saved version the document's content again, saving the content before it as a version; `save_version` at `use` saves the document's content now as a named version; `update` at `use` changes a document's title, metadata or place; `versions` at `use` answers a document's saved versions, newest first</must>
 </rule>

@@ -37,7 +37,7 @@ ProvisionerInfo: type {
   level: Level
 }
 
-rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.2.0", case = camel, doc_key = "doc") {
   service(provisioners, id = 0, name = "Provisioners") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -66,43 +66,44 @@ rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.
 /// The provisioners at the hub.
 @display("Provisioners")
 @icon("blocks")
-rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.1.0", case = camel, implements = rookery_provisioners_v1) {
+rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.2.0", case = camel, implements = rookery_provisioners_v1) {
+  annotation("sparrow.category", "Infrastructure")
+
   view("", {
     title = "Provisioners",
     summary = "What can make machines: each engine on each host, with how many machines it made.",
+    icon = "blocks",
+    width = wide,
     rest = "More",
-    body = [
-      {collection = {
-        call = {method = list},
-        item = {title = [label], subtitle = [type], summary = [description]},
-        columns = [[label], [type], [node], [machines], [level]],
-        layout = table,
-        open = {view = "provisioner", input = {type = ProvisionerId, set = [{to = [], from = {item = [facet]}}]}},
-        actions = [
-          {action = {call = {method = check, set = [{to = [], from = {item = [facet]}}]}, label = "Check", icon = "heart-pulse"}},
-        ],
-        empty = "No provisioner is offered: a host whose profile has a machine engine, such as incus, offers one.",
-      }},
-    ],
+    body = [{collection = {
+      id = "provisioners", call = {method = list}, layout = table, density = compact, search = true,
+      item = {title = [label], subtitle = [type], summary = [description]},
+      columns = [[label], [type], [node], [machines], [level]],
+      sort = [{path = [label], label = "Name"}, {path = [machines], label = "Machines", descending = true}],
+      open = {view = "provisioner", input = {type = ProvisionerId, set = [{to = [], from = {item = [facet]}}]}},
+      actions = [{action = {id = "check", call = {method = check, set = [{to = [], from = {item = [facet]}}]}, label = "Check", icon = "heart-pulse", menu = true, result = {}}}],
+      empty = "No provisioner is offered: a host whose profile has a machine engine, such as incus, offers one.",
+    }}],
   })
 
   view("provisioner", {
     title = "Provisioner",
     summary = "Whether this provisioner can make machines now, and the way to what it made.",
+    icon = "blocks",
     input = ProvisionerId,
+    width = wide,
     actions = [
-      {link = {view = "", label = "Make a machine with its own options", icon = "plus", facet = {input = []}}},
-      {link = {view = "of-provisioner", label = "Machines it made", icon = "boxes", facet = "rookery.machines", input = {set = [{to = [], from = {input = []}}]}}},
+      {link = {id = "make", view = "", facet = {input = []}, label = "Make a machine", icon = "plus", emphasis = primary}},
+      {link = {id = "machines", view = "of-provisioner", facet = "rookery.machines", label = "Machines it made", icon = "boxes", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}},
     ],
     body = [
-      {record = {
-        call = {method = get, set = [{to = [], from = {input = []}}]},
-        item = {title = [label], subtitle = [type], summary = [description]},
-        groups = [
-          {title = "Provisioner", fields = [[label], [type], [description], [facet], [node], [machines], [level]]},
-        ],
-      }},
-      {show = {call = {method = check, set = [{to = [], from = {input = []}}]}}},
+      {show = {id = "provisioner", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+        {record = {id = "head", item = {title = [label], subtitle = [type], summary = [description]}, groups = [{fields = [[facet], [node], [machines], [level]], columns = 4}]}},
+      ]}}},
+      {card = {id = "health", title = "Health", icon = "heart-pulse", summary = "Whether the engine answers and can make machines now.", body = [{show = {id = "health-show", call = {method = check, set = [{to = [], from = {input = []}}]}}}]}},
     ],
   })
+
+  nav("provisioners", {kind = page, title = "Provisioners", icon = "blocks", purpose = browse, group = "Infrastructure", order = 120, keywords = ["engines", "incus", "docker"],
+    summary = "What can make machines.", open = {view = ""}})
 }

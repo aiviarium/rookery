@@ -4,9 +4,9 @@
 
 Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.messages on node rookery
-- Hash: `013dd6c0724cc2d75129b99b399f735be1f516e15618017cd9adfba7fd34224ab0`
+- Hash: `0112dc94807801d5fcd106bc378014ff31410db925dd07d2cd34da7d73e1b5122d`
 - Vectors: `rookery/interfaces/vectors/rookery.messages@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

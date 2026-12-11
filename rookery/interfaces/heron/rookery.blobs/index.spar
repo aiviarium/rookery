@@ -71,7 +71,7 @@ BlobData: type {
   data: sparrow.ByteStream
 }
 
-rookery_blobs_v1: sparrow.interface("rookery.blobs", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_blobs_v1: sparrow.interface("rookery.blobs", version = "1.1.0", case = camel, doc_key = "doc") {
   service(blobs, id = 0, name = "Blobs") {
     put = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "resource_exhausted", "data_loss"])
@@ -104,50 +104,47 @@ rookery_blobs_v1: sparrow.interface("rookery.blobs", version = "1.0.0", case = c
 /// Blobs: bytes kept by id, with their records.
 @display("Blobs")
 @icon("files")
-rookery_blobs: sparrow.facet("rookery.blobs", version = "1.0.0", case = camel, implements = rookery_blobs_v1) {
+rookery_blobs: sparrow.facet("rookery.blobs", version = "1.1.0", case = camel, implements = rookery_blobs_v1) {
+  annotation("sparrow.category", "Data")
+
   // Blobs are not listed: whoever put one, or may read what it is attached to, has its id.
   view("", {
     title = "Blobs",
     summary = "Files kept by id. Upload one, or open one whose id you have.",
-    actions = [
-      {form = {
-        call = {method = put},
-        label = "Upload a file",
-        icon = "upload",
-        fields = [{path = [data], label = "File"}, {path = [name], help = "Its file name."}, {path = [content_type], help = "Its media type, such as image/png."}],
-        then = {view = "blob", input = {type = BlobId, set = [{to = [], from = {item = [id]}}]}},
-      }},
-    ],
+    icon = "paperclip",
+    width = wide,
+    state = [{name = "blob", type = BlobId}],
+    actions = [{form = {
+      id = "upload", call = {method = put}, label = "Upload a file", icon = "upload", emphasis = primary, present = dialog, submit = "Upload",
+      fields = [{path = [data], label = "File"}, {path = [name], help = "Its file name."}, {path = [content_type], help = "Its media type, such as image/png."}],
+      write = [{state = "blob", from = {item = [id]}}],
+    }}],
     body = [
-      {section = {title = "Open a blob", body = [
-        {form = {
-          call = {method = get},
-          label = "Open",
-          icon = "file-search",
-          fields = [{path = [], label = "Blob id"}],
-          then = {view = "blob", input = {type = BlobId, set = [{to = [], from = {item = [id]}}]}},
-        }},
-      ]}},
+      {input = {id = "blob-input", state = "blob", label = "Blob id", help = "The id of a file kept here."}},
+      {notice = {id = "pick", tone = info, title = "Upload a file, or type an id", text = "Blobs are not listed: whoever put one, or may read what it is attached to, has its id.", when = {not = {holds = {state = {name = "blob"}}}}}},
+      {link = {id = "open", view = "blob", present = inline, when = {holds = {state = {name = "blob"}}}, input = {type = BlobId, set = [{to = [], from = {state = {name = "blob"}}}]}}},
     ],
     rest = "More",
   })
 
   view("blob", {
     title = "Blob",
+    icon = "paperclip",
     input = BlobId,
+    width = medium,
     actions = [
-      {action = {call = {method = read, set = [{to = [id], from = {input = []}}]}, label = "Download", icon = "download"}},
-      {action = {call = {method = delete, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this file? Whatever shows it loses it.", then = {view = ""}}},
+      {action = {id = "download", call = {method = read, set = [{to = [id], from = {input = []}}]}, label = "Download", icon = "download", emphasis = primary}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [{action = {
+        id = "delete", call = {method = delete, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", emphasis = danger,
+        confirm = "Delete this file? Whatever shows it loses it.", then = {view = ""},
+      }}]}},
     ],
-    body = [
-      {record = {
-        call = {method = get, set = [{to = [], from = {input = []}}]},
-        item = {title = [name], subtitle = [content_type], time = [created_at]},
-        groups = [
-          {title = "File", fields = [[name], [content_type], [size], [sha256]]},
-          {title = "Put", fields = [[created_at], [created_by], [id]]},
-        ],
-      }},
-    ],
+    body = [{record = {
+      id = "file", call = {method = get, set = [{to = [], from = {input = []}}]}, item = {title = [name], subtitle = [content_type], time = [created_at]},
+      groups = [{title = "File", fields = [[name], [content_type], [size], [sha256]]}, {title = "Put", fields = [[created_at], [created_by], [id]]}],
+    }}],
   })
+
+  nav("blobs", {kind = page, title = "Blobs", icon = "paperclip", purpose = browse, group = "Data", order = 540, keywords = ["files", "upload"],
+    summary = "Files kept by id.", open = {view = ""}})
 }

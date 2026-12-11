@@ -4,9 +4,9 @@
 
 The provisioner facets at the hub, with the caller's level on each and a check of its engine. Rookery stores no provisioners.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.provisioners on node rookery
-- Hash: `01d13a84563ef2d7a87589a4387d0fb596e6e27e0efdc223960e8b14e34e7fda71`
+- Hash: `01eaa80fb935c512425d9116f45f0ecb4fece2ed19cdfe68b33b049293d76a80c6`
 - Vectors: `rookery/interfaces/vectors/rookery.provisioners@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

@@ -4,9 +4,9 @@
 
 The people who sign in.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.users on node rookery
-- Hash: `01c66cbb25b3aa5353cb5c208e4e6c976a69cfce98c0c754d606d95d9cd1bf99af`
+- Hash: `01c1d7b6dedac1c07aa7313407dd3aea0a5df6c2322e28915fca9a162a3a5d14a5`
 - Vectors: [vectors/rookery.users@1.json](../vectors/rookery.users@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

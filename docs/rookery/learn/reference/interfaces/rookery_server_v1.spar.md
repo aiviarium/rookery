@@ -4,9 +4,9 @@
 
 The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, what is wrong with the installation, and moving its hosts to a new address.
 
-- Version: 1.14.0
+- Version: 1.15.0
 - Implemented by: rookery.server on node rookery
-- Hash: `01cbffa27f1c782d632b266e2f3752d83cd8c776b979be470f1e52dfb2970f6106`
+- Hash: `0183f23d28b00a4c6f395ff6c373438cb13a5112d06b5b52753eac1be053fb1124`
 - Vectors: `rookery/interfaces/vectors/rookery.server@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

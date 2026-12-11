@@ -60,7 +60,7 @@ Event: type {
   payload: Value
 }
 
-rookery_events_v1: sparrow.interface("rookery.events", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_events_v1: sparrow.interface("rookery.events", version = "1.1.0", case = camel, doc_key = "doc") {
   service(events, id = 0, name = "Events") {
     publish = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "permission_denied"])
@@ -88,20 +88,32 @@ rookery_events_v1: sparrow.interface("rookery.events", version = "1.0.0", case =
 /// Events, sent at most once to those who may receive them.
 @display("Events")
 @icon("radio")
-rookery_events: sparrow.facet("rookery.events", version = "1.0.0", case = camel, implements = rookery_events_v1) {
+rookery_events: sparrow.facet("rookery.events", version = "1.1.0", case = camel, implements = rookery_events_v1) {
+  annotation("sparrow.category", "Data")
+
   // Events are sent at most once to those subscribed at the moment, so there is nothing to list:
   // listen to see them, and publish to send one.
   view("", {
     title = "Events",
     summary = "Named events apps send to each other, at most once, to those listening now. Listen to see them as they come, or send one.",
+    icon = "radio",
+    width = wide,
+    state = [{name = "names", type = String, many = true}],
+    actions = [{form = {
+      id = "send", call = {method = publish}, label = "Send an event", icon = "send", emphasis = primary, present = dialog, submit = "Send",
+      summary = "Only those who are listening now get it.", result = {fields = [[delivered], [dropped]]},
+    }}],
     body = [
-      {section = {title = "Send an event", summary = "Only those who are listening now get it.", body = [
-        {form = {call = {method = publish}, label = "Send", icon = "radio", result = {fields = [[delivered], [dropped]]}}},
-      ]}},
-      {section = {title = "Listen", summary = "Events as they come, until you stop.", body = [
-        {form = {call = {method = subscribe}, label = "Listen", icon = "ear", fields = [{path = [names], help = "Names, or prefixes ending in *, such as notes.*"}]}},
-      ]}},
+      {input = {id = "names-input", state = "names", label = "Listen to", help = "Names, or prefixes ending in *, such as notes.*"}},
+      {collection = {
+        id = "heard", call = {method = subscribe, set = [{to = [names], from = {state = {name = "names"}}}]}, layout = log,
+        item = {title = [name], subtitle = [source], time = [at]},
+        empty = "Waiting for the next event.",
+      }},
     ],
     rest = "More",
   })
+
+  nav("events", {kind = page, title = "Events", icon = "radio", purpose = operate, group = "Data", order = 570, keywords = ["publish", "subscribe"],
+    summary = "Events apps send to each other.", open = {view = ""}})
 }

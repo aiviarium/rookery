@@ -190,7 +190,7 @@ Catalogue: type {
   features: List(FeatureInfo)
 }
 
-rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.5.0", case = camel, doc_key = "doc") {
+rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.6.0", case = camel, doc_key = "doc") {
   service(profiles, id = 0, name = "Profiles") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -256,130 +256,105 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.5.0", ca
 /// Hosts' profiles and what they can hold.
 @display("Profiles")
 @icon("list-checks")
-rookery_profiles: sparrow.facet("rookery.profiles", version = "1.5.0", case = camel, implements = rookery_profiles_v1) {
+rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = camel, implements = rookery_profiles_v1) {
+  annotation("sparrow.category", "Infrastructure")
+
   view("", {
     title = "Profiles",
     summary = "What each host is and which features run on it. Open a host's profile, or look up what a profile can hold.",
+    icon = "list-checks",
+    width = wide,
+    state = [{name = "host", type = HostId}],
     rest = "More",
-    actions = [
-      {form = {
-        call = {method = get},
-        label = "Open a host's profile",
-        icon = "list-checks",
-        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
-      }},
-    ],
-    body = [
-      {collection = {
-        call = {method = catalogue},
-        path = [features],
-        key = [feature],
+    body = [{tabs = {id = "tabs", tabs = [
+      {id = "profile", title = "A host's profile", icon = "list-checks", body = [
+        {input = {id = "host-input", state = "host", label = "Host", help = "Pick the host whose profile you want."}},
+        {notice = {id = "pick", tone = info, title = "Pick a host", text = "Its profile shows here. A host's own page has its profile too.", when = {not = {holds = {state = {name = "host"}}}}}},
+        {link = {id = "open", view = "profile", present = inline, when = {holds = {state = {name = "host"}}}, input = {type = HostId, set = [{to = [], from = {state = {name = "host"}}}]}}},
+      ]},
+      {id = "features", title = "Features", icon = "puzzle", body = [{collection = {
+        id = "feature-list", call = {method = catalogue}, path = [features], key = [feature], layout = table, density = compact, search = true, group = [plugin],
         item = {title = [label], subtitle = [plugin], summary = [description]},
         columns = [[feature], [label], [plugin], [types], [requires], [recommended]],
-        layout = table,
-        empty = "No plugin offers a feature: install a plugin that does, in rookery.plugins.",
-      }},
-      {section = {title = "Host types", summary = "What Rookery does with a host, as a profile says.", collapsed = true, body = [
+        empty = "No plugin offers a feature: install a plugin that does, in Plugins.",
+      }}]},
+      {id = "types", title = "Host types", icon = "server-cog", body = [
+        {text = {id = "types-help", text = "What Rookery does with a host, as a profile says."}},
         {collection = {
-          call = {method = catalogue},
-          path = [types],
-          key = [type],
+          id = "type-list", call = {method = catalogue}, path = [types], key = [type], layout = table, density = compact,
           item = {title = [label], summary = [description]},
           columns = [[type], [label], [description]],
-          layout = table,
         }},
-      ]}},
-    ],
+      ]},
+    ]}}],
   })
 
   view("profile", {
     title = "Profile",
     summary = "A host's profile: its type, settings and features, how it changed, and how to change it.",
+    icon = "list-checks",
     input = HostId,
+    width = wide,
     actions = [
       {form = {
-        call = {method = put, set = [{to = [host], from = {input = []}}]},
-        load = {method = get, set = [{to = [], from = {input = []}}]},
+        id = "edit", call = {method = put, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
         initial = [
           {to = [base], from = {item = [revision]}},
           {to = [profile, type], from = {item = [type]}},
           {to = [profile, features], from = {item = [features]}},
           {to = [profile, settings], from = {item = [settings]}},
         ],
-        label = "Edit the profile",
-        icon = "pencil",
+        label = "Edit the profile", icon = "pencil", emphasis = primary, present = sheet, submit = "Save",
         then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
       }},
       {form = {
-        call = {method = check, set = [{to = [host], from = {input = []}}]},
-        load = {method = get, set = [{to = [], from = {input = []}}]},
-        initial = [
-          {to = [profile, type], from = {item = [type]}},
-          {to = [profile, features], from = {item = [features]}},
-          {to = [profile, settings], from = {item = [settings]}},
-        ],
-        label = "Check the profile",
-        icon = "shield-check",
+        id = "check", call = {method = check, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
+        initial = [{to = [profile, type], from = {item = [type]}}, {to = [profile, features], from = {item = [features]}}, {to = [profile, settings], from = {item = [settings]}}],
+        label = "Check the profile", icon = "shield-check", emphasis = secondary, present = dialog, submit = "Check", result = {},
       }},
-      {link = {view = "", label = "Change a feature's settings, typed", icon = "sliders-horizontal", facet = "rookery.featureconfig"}},
-      {link = {view = "host", label = "Apply it on the host", icon = "play", facet = "rookery.hosts", input = {set = [{to = [], from = {input = []}}]}}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {link = {id = "apply", view = "host", facet = "rookery.hosts", label = "Apply it on the host", icon = "play", input = {set = [{to = [], from = {input = []}}]}}},
+        {link = {id = "typed", view = "", facet = "rookery.featureconfig", label = "Change a feature's settings, typed", icon = "sliders-horizontal"}},
+      ]}},
     ],
     body = [
-      {record = {
-        call = {method = get, set = [{to = [], from = {input = []}}]},
-        item = {title = [type], time = [updated_at], person = [updated_by]},
-        groups = [
-          {title = "Profile", fields = [[host], [revision], [type], [updated_at], [updated_by]]},
-          {title = "Settings", fields = [[settings]]},
-        ],
-      }},
-      {section = {title = "Features", summary = "In the order they apply.", body = [
-        {collection = {
-          call = {method = get, set = [{to = [], from = {input = []}}]},
-          path = [features],
-          key = [feature],
-          item = {title = [feature], subtitle = [secrets]},
-          columns = [[feature], [secrets], [config]],
-          layout = table,
-          actions = [
-            {form = {
-              call = {method = set_secret, set = [{to = [ref, host], from = {input = []}}, {to = [ref, feature], from = {item = [feature]}}]},
-              fields = [{path = [ref, name], label = "Secret name", help = "The secret's name, as the feature declares it."}, {path = [value], label = "Value"}],
-              label = "Set a secret",
-              icon = "key-round",
-            }},
-            {form = {
-              call = {method = clear_secret, set = [{to = [host], from = {input = []}}, {to = [feature], from = {item = [feature]}}]},
-              fields = [{path = [name], label = "Secret name", help = "The secret to forget."}],
-              label = "Forget a secret",
-              icon = "eraser",
-              intent = destructive,
-              confirm = "Forget this secret? The host keeps working until its next apply.",
-            }},
-          ],
-          empty = "This profile has no feature.",
-        }},
-      ]}},
-      {section = {title = "History", summary = "The revisions of this profile, newest first.", body = [
-        {collection = {
-          call = {method = history, set = [{to = [host], from = {input = []}}]},
-          key = [revision],
+      {show = {id = "profile", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+        {record = {id = "head", item = {title = [type], time = [updated_at], person = [updated_by]}, groups = [{fields = [[host], [revision], [type], [updated_at], [updated_by]], columns = 5}]}},
+      ]}}},
+      {tabs = {id = "tabs", tabs = [
+        {id = "features", title = "Features", icon = "puzzle", body = [
+          {text = {id = "features-help", text = "In the order they apply."}},
+          {collection = {
+            id = "feature-use", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [features], key = [feature], layout = table, density = compact,
+            item = {title = [feature], subtitle = [secrets]},
+            columns = [[feature], [secrets], [config]],
+            actions = [
+              {form = {
+                id = "set-secret", call = {method = set_secret, set = [{to = [ref, host], from = {input = []}}, {to = [ref, feature], from = {item = [feature]}}]},
+                label = "Set a secret", icon = "key-round", menu = true, present = dialog, submit = "Seal",
+                fields = [{path = [ref, name], label = "Secret name", help = "The secret's name, as the feature declares it."}, {path = [value], label = "Value"}],
+              }},
+              {form = {
+                id = "forget-secret", call = {method = clear_secret, set = [{to = [host], from = {input = []}}, {to = [feature], from = {item = [feature]}}]},
+                label = "Forget a secret", icon = "eraser", emphasis = danger, menu = true, present = dialog, submit = "Forget",
+                confirm = "Forget this secret? The host keeps working until its next apply.", fields = [{path = [name], label = "Secret name", help = "The secret to forget."}],
+              }},
+            ],
+            empty = "This profile has no feature.",
+          }},
+        ]},
+        {id = "settings", title = "Settings", icon = "sliders-horizontal", body = [{show = {id = "settings-show", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {fields = [[settings]]}}}]},
+        {id = "history", title = "History", icon = "history", body = [{collection = {
+          id = "revisions", call = {method = history, set = [{to = [host], from = {input = []}}]}, key = [revision], layout = table, density = compact,
           item = {title = [revision], time = [at], person = [by]},
           columns = [[revision], [at], [by]],
-          layout = table,
-          open = {view = "revision", input = {type = ProfileAt, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}},
-          actions = [
-            {action = {
-              call = {method = restore, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]},
-              label = "Restore",
-              icon = "history",
-              intent = destructive,
-              confirm = "Make this revision the profile again, as a new revision?",
-              then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
-            }},
-          ],
+          open = {view = "revision", input = {type = ProfileAt, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}, present = sheet},
+          actions = [{action = {
+            id = "restore", call = {method = restore, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}, label = "Restore", icon = "history", menu = true,
+            confirm = "Make this revision the profile again, as a new revision?", then = {view = "profile", input = {type = HostId, set = [{to = [], from = {input = []}}]}},
+          }}],
           empty = "This profile has no earlier revision.",
-        }},
+        }}]},
       ]}},
     ],
   })
@@ -387,27 +362,19 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.5.0", case = ca
   view("revision", {
     title = "Profile revision",
     summary = "A profile as it was at one revision.",
+    icon = "history",
     input = ProfileAt,
-    actions = [
-      {action = {
-        call = {method = restore, set = [{to = [], from = {input = []}}]},
-        label = "Restore",
-        icon = "history",
-        intent = destructive,
-        confirm = "Make this revision the profile again, as a new revision?",
-        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
-      }},
-    ],
-    body = [
-      {record = {
-        call = {method = get_revision, set = [{to = [], from = {input = []}}]},
-        item = {title = [type], time = [updated_at], person = [updated_by]},
-        groups = [
-          {title = "Profile", fields = [[host], [revision], [type], [updated_at], [updated_by]]},
-          {title = "Features", fields = [[features]]},
-          {title = "Settings", fields = [[settings]]},
-        ],
-      }},
-    ],
+    width = medium,
+    actions = [{action = {
+      id = "restore", call = {method = restore, set = [{to = [], from = {input = []}}]}, label = "Restore", icon = "history", emphasis = primary,
+      confirm = "Make this revision the profile again, as a new revision?", then = {view = "profile", input = {type = HostId, set = [{to = [], from = {input = [host]}}]}},
+    }}],
+    body = [{record = {
+      id = "revision", call = {method = get_revision, set = [{to = [], from = {input = []}}]}, item = {title = [type], time = [updated_at], person = [updated_by]},
+      groups = [{title = "Profile", fields = [[host], [revision], [type], [updated_at], [updated_by]]}, {title = "Features", fields = [[features]]}, {title = "Settings", fields = [[settings]]}],
+    }}],
   })
+
+  nav("profiles", {kind = page, title = "Profiles", icon = "list-checks", purpose = configure, group = "Infrastructure", order = 130, keywords = ["features", "host types", "revisions"],
+    summary = "What each host is, and which features run on it.", open = {view = ""}})
 }

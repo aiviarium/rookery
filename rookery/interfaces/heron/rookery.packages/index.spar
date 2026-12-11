@@ -49,7 +49,7 @@ Package: type {
   installed: Bool
 }
 
-rookery_packages_v1: sparrow.interface("rookery.packages", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_packages_v1: sparrow.interface("rookery.packages", version = "1.1.0", case = camel, doc_key = "doc") {
   service(packages, id = 0, name = "Packages") {
     search = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "unavailable"])
@@ -72,4 +72,6 @@ rookery_packages_v1: sparrow.interface("rookery.packages", version = "1.0.0", ca
 /// Packages a host's package managers can search and show.
 @display("Packages")
 @icon("package")
-rookery_packages: sparrow.facet("rookery.packages", version = "1.0.0", case = camel, implements = rookery_packages_v1) {}
+rookery_packages: sparrow.facet("rookery.packages", version = "1.1.0", case = camel, implements = rookery_packages_v1) {
+  annotation("sparrow.category", "Infrastructure")
+}

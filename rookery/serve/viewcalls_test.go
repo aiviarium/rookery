@@ -55,7 +55,7 @@ var entered = map[string]map[string]any{
 	"rookery.profiles.get":          {},
 	"rookery.profiles.put":          {},
 	"rookery.profiles.check":        {},
-	"rookery.machines.create":       {"name": "bench-2", "arguments": map[string]any{}},
+	"rookery.machines.create":       {"name": "bench-2", "provisioner": "host.0123456789abcdef0123456789abcdef.prov.incus.container", "arguments": map[string]any{}},
 	"rookery.machines.setPower":     {"state": "stopped"},
 	"rookery.machines.exec":         {"command": []any{"true"}},
 	"rookery.jobs.list":             {},
@@ -114,7 +114,7 @@ func TestViewCallsReachTheirFacets(t *testing.T) {
 	entered["rookery.machines.create"]["provisioner"] = m.Provisioner
 	entered["rookery.services.create"]["host"] = uuidString(h.ID)
 
-	r := &renderer{t: t, e: e, srv: e.Bridge(), cli: e.Client(testenv.AdminToken), opened: map[string]bool{}}
+	r := &renderer{t: t, e: e, srv: e.Bridge(), cli: e.Client(testenv.AdminToken), opened: map[string]bool{}, state: map[string]any{"rookery.profiles.host": uuidString(h.ID)}}
 	for _, f := range authored {
 		e.Eventually("the hub lists "+f, func() bool { return testenv.Sees(r.cli, f) })
 		r.open(f, "", nil)
@@ -137,6 +137,7 @@ type renderer struct {
 	srv    *httptest.Server
 	cli    *node.Node
 	opened map[string]bool
+	state  map[string]any // values a person enters in the view, by facet and state name
 	// platform has the facets under test be the platform's, and skip names
 	// a section of the derived rest that is not pressed.
 	platform bool
@@ -192,6 +193,7 @@ type typed struct {
 // call until a person types, so a view that opens on a call that needs it fails.
 type at struct {
 	input, item *typed
+	state       map[string]typed
 }
 
 func (r *renderer) openedView(facetView string) bool {
@@ -231,10 +233,14 @@ func (r *renderer) open(facet, view string, input *typed) {
 	if !ok {
 		r.t.Fatalf("open %s %q: got %T, want a view", facet, view, msg.Message)
 	}
-	v, err := viewsiface.Decode(item.Value)
+	u, err := viewsiface.DecodeUpdate(item.Value)
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	if u.Tag != viewsiface.UpdateView {
+		r.t.Fatal("the first view update is not a view")
+	}
+	v := &u.View
 	f := s.PeerFacet(facet)
 	if input != nil && input.ref.ID == 0 {
 		// A link from another facet: the view's own input type takes the value.
@@ -243,17 +249,35 @@ func (r *renderer) open(facet, view string, input *typed) {
 	if (v.Input == 0) != (input == nil) || (input != nil && input.ref.ID != v.Input) {
 		r.t.Fatalf("%s %q takes the input type %d, and a link opened it with %v", facet, view, v.Input, input)
 	}
-	r.elements(f, v.Actions, at{input: input})
+	a := at{input: input, state: map[string]typed{}}
+	for _, st := range v.State {
+		var val any
+		if st.Initial != nil {
+			val, _ = source(f, *st.Initial, a)
+		}
+		if enteredValue, ok := r.state[facet+"."+st.Name]; ok {
+			val = enteredValue
+		}
+		if val != nil {
+			a.state[st.Name] = typed{ref: schema.Named(st.Type), v: val}
+		}
+	}
+	r.elements(f, v.Actions, a)
 	body := v.Body
 	// The section the hub appends of the methods the view names nowhere is drawn by the hub, not by the view.
 	if n := len(body); v.Rest != "" && n > 0 && body[n-1].Tag == viewsiface.ElementSection && body[n-1].Section.Title == v.Rest {
 		body = body[:n-1]
 	}
-	r.elements(f, body, at{input: input})
+	r.elements(f, body, a)
 }
 
 func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 	for _, el := range body {
+		if common := el.Common(); common != nil && common.When != nil && common.When.Tag == viewsiface.ConditionHolds {
+			if _, ok := source(f, common.When.Holds, a); !ok {
+				continue
+			}
+		}
 		switch el.Tag {
 		case viewsiface.ElementShow:
 			r.show(f, el.Show, a)
@@ -262,6 +286,9 @@ func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 			call := el.Action.Call
 			if el.Tag == viewsiface.ElementForm {
 				call = el.Form.Call
+			}
+			if call == nil { // An action may only change local state.
+				continue
 			}
 			m, _ := f.Method(call.Method)
 			r.presses = append(r.presses, press{removal: viewsiface.EffectOf(m) == viewsiface.EffectDelete, run: func() {
@@ -275,8 +302,8 @@ func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 					if el.Form.Load != nil {
 						for _, loaded := range r.values(f, el.Form.Load, nil, a) {
 							for _, i := range el.Form.Initial {
-								if v, ok := walk(f, loaded, i.From.Path); ok && len(i.To) > 0 {
-									put(f, m.Input, more, i.To, v.v)
+								if v, ok := source(f, i.From, at{input: a.input, item: &loaded, state: a.state}); ok && len(i.To) > 0 {
+									put(f, m.Input, more, i.To, v)
 								}
 							}
 						}
@@ -286,8 +313,14 @@ func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 						r.t.Errorf("the test enters nothing in the form of %s.%s", f.Name, m.Name)
 					}
 					maps.Copy(more, entry)
+					// A field supplied by the view is fixed, even if another form of the same method asks for it.
+					for _, assignment := range call.Set {
+						if len(assignment.To) == 1 {
+							delete(more, field(f, m.Input, assignment.To[0]).Name)
+						}
+					}
 				}
-				r.call(f, call, a, more)
+				r.call(f, *call, a, more)
 			}})
 		case viewsiface.ElementLink:
 			r.link(f, el.Link, a)
@@ -295,9 +328,29 @@ func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 			if r.skip != "" && el.Section.Title == r.skip {
 				continue
 			}
+			r.elements(f, el.Section.Actions, a)
 			r.elements(f, el.Section.Body, a)
+		case viewsiface.ElementGrid:
+			r.elements(f, el.Grid.Body, a)
+		case viewsiface.ElementMenu:
+			r.elements(f, el.Menu.Items, a)
+		case viewsiface.ElementStack:
+			r.elements(f, el.Stack.Body, a)
+		case viewsiface.ElementSplit:
+			for _, p := range el.Split.Panes {
+				r.elements(f, p.Body, a)
+			}
+		case viewsiface.ElementNotice:
+			r.elements(f, el.Notice.Actions, a)
+		case viewsiface.ElementCard:
+			if el.Card.Open != nil {
+				r.link(f, *el.Card.Open, a)
+			}
+			r.elements(f, el.Card.Actions, a)
+			r.elements(f, el.Card.Body, a)
 		case viewsiface.ElementTabs:
-			for _, t := range el.Tabs {
+			for _, t := range el.Tabs.Tabs {
+				r.elements(f, t.Actions, a)
 				r.elements(f, t.Body, a)
 			}
 		case viewsiface.ElementCollection:
@@ -306,13 +359,20 @@ func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 				// It asks for its filters first, and makes no call until a person has set them.
 				continue
 			}
+			r.elements(f, c.Commands, a)
 			for _, thing := range r.values(f, c.Call, c.Path, a) {
+				if c.Select != nil && !c.Select.Many {
+					if key, ok := walk(f, thing, c.Key); ok {
+						a.state[c.Select.State] = key
+					}
+				}
 				r.references(f, thing, c.Columns)
-				in := at{input: a.input, item: &thing}
+				in := at{input: a.input, state: a.state, item: &thing}
 				if c.Open != nil {
 					r.link(f, *c.Open, in)
 				}
 				r.elements(f, c.Actions, in)
+				r.elements(f, c.Each, in)
 			}
 			if c.Add != nil {
 				r.elements(f, []viewsiface.Element{{Tag: viewsiface.ElementForm, Form: *c.Add}}, a)
@@ -322,7 +382,7 @@ func (r *renderer) elements(f *schema.Facet, body []viewsiface.Element, a at) {
 				for _, g := range el.Record.Groups {
 					r.references(f, v, g.Fields)
 				}
-				r.elements(f, el.Record.Actions, at{input: a.input, item: &v})
+				r.elements(f, el.Record.Actions, at{input: a.input, state: a.state, item: &v})
 			}
 		case viewsiface.ElementContent:
 			r.values(f, el.Content.Call, el.Content.Path, a)
@@ -405,7 +465,7 @@ func (r *renderer) display(f *schema.Facet, d *viewsiface.Display, a at, v typed
 	}
 	for _, it := range items {
 		r.references(f, typed{part.ref, it}, d.Fields)
-		r.elements(f, d.Each, at{input: a.input, item: &typed{part.ref, it}})
+		r.elements(f, d.Each, at{input: a.input, state: a.state, item: &typed{part.ref, it}})
 	}
 }
 
@@ -545,11 +605,12 @@ func (r *renderer) call(f *schema.Facet, c viewsiface.Call, a at, more map[strin
 	what := f.Name + "." + callName(f, m.ID) + " " + string(body)
 	r.calls = append(r.calls, what)
 	stream := m.Output.Kind == schema.RefStream
-	ctx, cancel := context.WithTimeout(r.e.Ctx, 15*time.Second)
+	timeout := 15 * time.Second
 	if stream {
 		// A stream that sends nothing for a while was taken and is open.
-		ctx, cancel = context.WithTimeout(r.e.Ctx, 2*time.Second)
+		timeout = 2 * time.Second
 	}
+	ctx, cancel := context.WithTimeout(r.e.Ctx, timeout)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, r.srv.URL+"/sparrow/call/"+f.Name+"/"+callName(f, m.ID), bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+testenv.AdminToken)
@@ -595,7 +656,11 @@ func (r *renderer) call(f *schema.Facet, c viewsiface.Call, a at, more map[strin
 		defer close(lines)
 		sc := bufio.NewScanner(resp.Body)
 		for sc.Scan() {
-			lines <- append([]byte(nil), sc.Bytes()...)
+			select {
+			case lines <- append([]byte(nil), sc.Bytes()...):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 	var items []any
@@ -667,25 +732,33 @@ func callName(f *schema.Facet, id uint64) string {
 }
 
 func source(f *schema.Facet, s viewsiface.Source, a at) (any, bool) {
+	var from *typed
+	var path []uint64
 	switch s.Tag {
-	case viewsiface.SourceItem, viewsiface.SourceInput:
-		from := a.item
-		if s.Tag == viewsiface.SourceInput {
-			from = a.input
-		}
-		if from == nil {
+	case viewsiface.SourceItem:
+		from, path = a.item, s.Item
+	case viewsiface.SourceInput:
+		from, path = a.input, s.Input
+	case viewsiface.SourceState:
+		state, ok := a.state[s.State.Name]
+		if !ok {
 			return nil, false
 		}
-		v, ok := walk(f, *from, s.Path)
-		return v.v, ok
+		from, path = &state, s.State.Path
+	case viewsiface.SourceValue:
+		switch s.Value.Tag {
+		case viewsiface.LiteralBool:
+			return s.Value.Bool, true
+		case viewsiface.LiteralInt:
+			return s.Value.Int, true
+		}
+		return s.Value.Text, true
 	}
-	switch s.Value.Tag {
-	case viewsiface.LiteralBool:
-		return s.Value.Bool, true
-	case viewsiface.LiteralInt:
-		return s.Value.Int, true
+	if from == nil {
+		return nil, false
 	}
-	return s.Value.Text, true
+	v, ok := walk(f, *from, path)
+	return v.v, ok
 }
 
 // walk follows a path of tags through a value's structs and unions.

@@ -37,7 +37,7 @@ func buildSpaces(d Deps) (*node.Facet, error) {
 }
 
 func (f *spacesFacet) spaceOut(s data.Space) value.Struct {
-	m := map[string]any{"id": value.UUID(s.ID), "slug": s.Slug, "name": s.Name, "kind": s.Kind,
+	m := map[string]any{"id": value.UUID(s.ID), "slug": s.Slug, "filesPath": "/" + s.Slug, "name": s.Name, "kind": s.Kind,
 		"owner": s.Owner, "personal": s.Personal, "createdAt": s.CreatedAt, "level": f.levelOut(s.Level),
 		"description": opt(s.Description), "archived": s.Archived, "key": opt(s.Key), "uri": SpaceURI(s.ID)}
 	if s.Parent != nil {

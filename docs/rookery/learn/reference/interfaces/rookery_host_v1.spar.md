@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.25.0
+- Version: 1.26.0
 - Implemented by: host.&lt;id>, published by rookeryd on every managed host
-- Hash: `016027d54858ab5eb1ef6c5027d1db2022879a1bba21e2a9ed17009d6e4f7336f3`
+- Hash: `01fd47be5eb4fea32c1439ffcc19ba374b179b19a594cecbc0f8da558ada276718`
 - Vectors: `rookery/interfaces/vectors/rookery.host@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -418,6 +418,8 @@ struct 132. Who the host is and what it runs, read cheaply.
 | 10 | `build` | bytes, optional | The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart. |
 | 11 | `storage` | [StorageStatus](#rookery_host_v1_storagestatus), optional | Free space on the root filesystem and the agent account's quota. Absent where the filesystem cannot be read. |
 | 12 | `link` | [HostLink](#rookery_host_v1_hostlink), optional | How the host's link to the hub runs. Absent from a rookeryd of an earlier release. |
+| 13 | `filesFacet` | string, optional | The facet that serves the host's files as sparrow.files, host.&lt;32 hex digits>.files, whose paths are the host's own. |
+| 14 | `home` | string, optional | The agent account's home folder, the first of roots, in that facet: where its files open. |
 
 ### Memory {#rookery_host_v1_memory}
 

@@ -50,7 +50,7 @@ Nest: type {
   credential: Bytes
 }
 
-rookery_local_v1: sparrow.interface("rookery.local", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_local_v1: sparrow.interface("rookery.local", version = "1.2.0", case = camel, doc_key = "doc") {
   service(local, id = 0, name = "Local") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -72,28 +72,29 @@ rookery_local_v1: sparrow.interface("rookery.local", version = "1.1.0", case = c
 /// This server's own state, and the server as a nest host of its own.
 @display("Local")
 @icon("target")
-rookery_local: sparrow.facet("rookery.local", version = "1.1.0", case = camel, implements = rookery_local_v1) {
+rookery_local: sparrow.facet("rookery.local", version = "1.2.0", case = camel, implements = rookery_local_v1) {
+  annotation("sparrow.category", "Operations")
+
   view("", {
     title = "This server",
     summary = "How this server runs, and the server as a host of its own.",
+    icon = "server",
+    width = medium,
     rest = "More",
-    actions = [
-      {form = {
-        call = {method = enrol_nest},
-        label = "Make this server a host",
-        icon = "server",
-        then = {view = "host", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-    ],
-    body = [
-      {record = {
-        call = {method = status},
-        item = {title = [version], time = [leader_since]},
-        groups = [
-          {title = "State", fields = [[version], [leader], [linked], [leader_since]]},
-          {title = "Hub document", fields = [[revision], [commits]]},
-        ],
-      }},
-    ],
+    actions = [{form = {
+      id = "enrol", call = {method = enrol_nest}, label = "Make this server a host", icon = "server", emphasis = primary, present = dialog, submit = "Make",
+      then = {view = "host", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}},
+    }}],
+    body = [{show = {id = "status", call = {method = status}, display = {each = [
+      {grid = {id = "glance", tile = narrow, body = [
+        {metric = {id = "running", label = "Version", path = [version]}},
+        {metric = {id = "leader", label = "Leads", path = [leader]}},
+        {metric = {id = "linked", label = "Linked", path = [linked]}},
+      ]}},
+      {record = {id = "state", item = {title = [version], time = [leader_since]}, groups = [{title = "State", fields = [[leader], [linked], [leader_since]]}, {title = "Hub document", fields = [[revision], [commits]]}]}},
+    ]}}}],
   })
+
+  nav("local", {kind = page, title = "This server", icon = "server", purpose = configure, group = "Operations", order = 705, keywords = ["leader", "nest", "enrol"],
+    summary = "How this server runs.", open = {view = ""}})
 }

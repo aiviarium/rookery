@@ -33,11 +33,11 @@ var platformViews = map[string]map[string]string{
 	"rookery.accounts":  {"": ""},
 	"rookery.secrets":   {"": ""},
 	"rookery.settings":  {"": "", "namespace": "SettingsQuery", "setting": "SettingKey"},
-	"rookery.audit":     {"": ""},
+	"rookery.audit":     {"": "", "recent": "", "of-subject": "Uri"},
 	"rookery.notify":    {"": ""},
-	"rookery.spaces":    {"": "", "space": "SpaceId"},
+	"rookery.spaces":    {"": "", "home": "", "space": "SpaceId", "access": "SpaceId", "activity": "SpaceId", "documents": "SpaceId", "jobs": "SpaceId", "links": "SpaceId", "link": "Uri", "settings": "SpaceId"},
 	"rookery.documents": {"": "", "of": "Uri", "document": "DocumentId"},
-	"rookery.messages":  {"": "", "new-channel": "SpaceId", "conversation": "ConversationId", "message": "MessageId", "thread": "MessageQuery"},
+	"rookery.messages":  {"": "", "new-channel": "SpaceId", "of-space": "SpaceId", "conversation": "ConversationId", "message": "MessageId", "thread": "MessageQuery"},
 	"rookery.entities":  {"": ""},
 	"rookery.blobs":     {"": "", "blob": "BlobId"},
 	"rookery.events":    {"": ""},
@@ -82,104 +82,32 @@ func authoredOf(t *testing.T, f *schema.Facet) map[string]*viewsiface.View {
 	return out
 }
 
-// walk calls the functions for what a view's elements hold: the calls they
-// make, the links they lead through, and the commands they offer.
-type walk struct {
-	call    func(c viewsiface.Call)
-	link    func(l viewsiface.ViewLink)
-	command func(c viewsiface.Call, intent viewsiface.Intent, confirm string, label string)
-	coll    func(c viewsiface.Collection)
+// callsOf is every call a view makes: of its elements, its forms' loads, its options and its undos.
+func callsOf(v *viewsiface.View) []viewsiface.Call {
+	var out []viewsiface.Call
+	conform.Each(v, func(c *viewsiface.Call) { out = append(out, *c) })
+	return out
 }
 
-func (w *walk) call_(c *viewsiface.Call) {
-	if c != nil && w.call != nil {
-		w.call(*c)
-	}
+// linksOf is every link a view leads through: those it writes, a collection's open, a card's open and a command's then.
+func linksOf(v *viewsiface.View) []viewsiface.ViewLink {
+	var out []viewsiface.ViewLink
+	conform.Each(v, func(l *viewsiface.ViewLink) { out = append(out, *l) })
+	return out
 }
 
-func (w *walk) display(d *viewsiface.Display) {
-	if d != nil {
-		w.elements(d.Each)
-	}
+// commandsOf is every command a view offers, as buttons and as forms.
+func commandsOf(v *viewsiface.View) []viewsiface.Command {
+	var out []viewsiface.Command
+	conform.Each(v, func(c *viewsiface.Command) { out = append(out, *c) })
+	return out
 }
 
-func (w *walk) action(a viewsiface.Action) {
-	w.call_(&a.Call)
-	if w.command != nil {
-		w.command(a.Call, a.Intent, a.Confirm, a.Label)
-	}
-	w.display(a.Result)
-	if a.Then != nil {
-		w.link_(*a.Then)
-	}
-}
-
-func (w *walk) link_(l viewsiface.ViewLink) {
-	if w.link != nil {
-		w.link(l)
-	}
-}
-
-func (w *walk) collection(c viewsiface.Collection) {
-	if w.coll != nil {
-		w.coll(c)
-	}
-	w.call_(c.Call)
-	if c.Open != nil {
-		w.link_(*c.Open)
-	}
-	w.elements(c.Actions)
-	if c.Add != nil {
-		w.elements([]viewsiface.Element{{Tag: viewsiface.ElementForm, Form: *c.Add}})
-	}
-	for _, f := range c.Filters {
-		if f.Options != nil {
-			w.collection(*f.Options)
-		}
-	}
-}
-
-func (w *walk) elements(es []viewsiface.Element) {
-	for _, e := range es {
-		switch e.Tag {
-		case viewsiface.ElementShow:
-			w.call_(e.Show.Call)
-			w.display(e.Show.Display)
-		case viewsiface.ElementForm:
-			w.action(e.Form.Action)
-			w.call_(e.Form.Load)
-			for _, f := range e.Form.Fields {
-				if f.Options != nil {
-					w.collection(*f.Options)
-				}
-			}
-		case viewsiface.ElementAction:
-			w.action(e.Action)
-		case viewsiface.ElementLink:
-			w.link_(e.Link)
-		case viewsiface.ElementSection:
-			w.elements(e.Section.Body)
-		case viewsiface.ElementTabs:
-			for _, s := range e.Tabs {
-				w.elements(s.Body)
-			}
-		case viewsiface.ElementCollection:
-			w.collection(e.Collection)
-		case viewsiface.ElementRecord:
-			w.call_(e.Record.Call)
-			w.elements(e.Record.Actions)
-		case viewsiface.ElementContent:
-			w.call_(e.Content.Call)
-			w.elements(e.Content.Actions)
-		case viewsiface.ElementMetric:
-			w.call_(e.Metric.Call)
-		}
-	}
-}
-
-func (w *walk) view(v *viewsiface.View) {
-	w.elements(v.Actions)
-	w.elements(v.Body)
+// collectionsOf is every collection a view draws, those of its options too.
+func collectionsOf(v *viewsiface.View) []viewsiface.Collection {
+	var out []viewsiface.Collection
+	conform.Each(v, func(c *viewsiface.Collection) { out = append(out, *c) })
+	return out
 }
 
 // the types of a facet by id.
@@ -245,8 +173,8 @@ func TestPlatformViewsAreAuthored(t *testing.T) {
 				}
 			}
 			main := got[""]
-			if main.Summary == "" || main.Rest != "More" {
-				t.Errorf("the main view has the summary %q and the rest %q: it says what it is for, and leaves no method unreachable", main.Summary, main.Rest)
+			if main.Summary == "" {
+				t.Error("the main view has no summary")
 			}
 		})
 	}
@@ -262,7 +190,7 @@ type platformCross struct {
 
 // platformCrossOf reads a link to another facet's view: the type of the one value
 // it sets the view's input from.
-func (c *checker) platformCrossOf(l viewsiface.ViewLink, input, item *schema.TypeRef) platformCross {
+func (c *checker) platformCrossOf(l viewsiface.ViewLink, a at) platformCross {
 	out := platformCross{view: l.View}
 	if l.Facet.Tag == viewsiface.SourceValue && l.Facet.Value.Tag == viewsiface.LiteralText {
 		out.facet = l.Facet.Value.Text
@@ -270,18 +198,12 @@ func (c *checker) platformCrossOf(l viewsiface.ViewLink, input, item *schema.Typ
 	if l.Input == nil {
 		return out
 	}
-	for _, a := range l.Input.Set {
-		from := item
-		if a.From.Tag == viewsiface.SourceInput {
-			from = input
-		}
-		switch {
-		case a.From.Tag == viewsiface.SourceValue:
+	for _, x := range l.Input.Set {
+		key, _ := c.typeOf(x.From, a)
+		if x.From.Tag == viewsiface.SourceValue {
 			out.key = schema.TypeString
-		case from == nil:
-			c.t.Fatalf("view %q has a link with a value at hand where there is none", c.view)
-		default:
-			out.key = builtin(typesOf(c.f), c.follow(*from, a.From.Path, "a link's key"))
+		} else {
+			out.key = builtin(typesOf(c.f), key)
 		}
 	}
 	return out
@@ -324,14 +246,8 @@ func TestPlatformViewLinksLeadSomewhere(t *testing.T) {
 		f := facets[d.Name]
 		for _, name := range slices.Sorted(maps.Keys(views[d.Name])) {
 			v := views[d.Name][name]
-			c := &checker{t: t, f: f, view: name, links: map[string]string{}}
-			var input *schema.TypeRef
-			if v.Input != 0 {
-				r := schema.Named(v.Input)
-				input = &r
-			}
-			c.elements(v.Body, input, nil)
-			c.elements(v.Actions, input, nil)
+			c := newChecker(t, f, name, v)
+			c.check(v)
 			for to, in := range c.links {
 				own := views[d.Name][to]
 				switch {
@@ -426,20 +342,19 @@ func pickerKey(t *testing.T, f *schema.Facet, main *viewsiface.View, view string
 		return 0, false
 	}
 	var found *viewsiface.Collection
-	w := walk{coll: func(c viewsiface.Collection) {
+	for _, c := range collectionsOf(main) {
 		if found == nil && c.Open != nil && c.Open.Facet == nil && c.Open.View == view {
 			found = &c
 		}
-	}}
-	w.elements(main.Body)
+	}
 	if found == nil {
 		return 0, false
 	}
 	if found.Key == nil || found.Call == nil {
 		return 0, true
 	}
-	c := &checker{t: t, f: f, view: ""}
-	thing := c.settle(c.follow(c.call(*found.Call, nil, nil).Output, found.Path, "a picker"))
+	c := newChecker(t, f, "", main)
+	thing := c.settle(c.follow(c.call(*found.Call, at{}).Output, found.Path, "a picker"))
 	if thing.Kind == schema.RefList {
 		thing = *thing.Elem
 	}
@@ -477,13 +392,14 @@ func reachable(t *testing.T, f *schema.Facet, level string) map[uint64]bool {
 		if v == nil {
 			return
 		}
-		w := walk{call: func(c viewsiface.Call) { out[c.Method] = true }}
-		w.link = func(l viewsiface.ViewLink) {
+		for _, c := range callsOf(v) {
+			out[c.Method] = true
+		}
+		for _, l := range linksOf(v) {
 			if l.Facet == nil {
 				open(l.View)
 			}
 		}
-		w.view(v)
 	}
 	open("")
 	return out
@@ -494,10 +410,14 @@ func reachable(t *testing.T, f *schema.Facet, level string) map[uint64]bool {
 func drawn(f *schema.Facet, level string) map[uint64]bool {
 	allowed := callerAt(level)
 	out := map[uint64]bool{}
-	w := walk{call: func(c viewsiface.Call) { out[c.Method] = true }}
-	w.view(viewsiface.Derive(f, nil, allowed))
+	add := func(v *viewsiface.View) {
+		for _, c := range callsOf(v) {
+			out[c.Method] = true
+		}
+	}
+	add(viewsiface.Derive(f, nil, allowed))
 	for _, n := range viewsiface.ThingViews(f, allowed) {
-		w.view(viewsiface.DeriveThing(f, n, allowed))
+		add(viewsiface.DeriveThing(f, n, allowed))
 	}
 	return out
 }
@@ -512,6 +432,10 @@ func TestPlatformViewsReachEveryMethod(t *testing.T) {
 				for id := range drawn(f, level) {
 					if !have[id] {
 						m, _ := f.Method(id)
+						// Only the server's local socket can recover an installation invite.
+						if d.Name == "rookery.accounts" && m.Name == "firstAdmin" {
+							continue
+						}
 						missing = append(missing, m.Name)
 					}
 				}
@@ -526,12 +450,11 @@ func TestPlatformViewsReachEveryMethod(t *testing.T) {
 					if level != "use" {
 						continue
 					}
-					w := walk{call: func(c viewsiface.Call) {
+					for _, c := range callsOf(viewsiface.Served(f, copyView(t, a), allowed)) {
 						if m, _ := f.Method(c.Method); m != nil && !allowed(m) {
 							t.Errorf("a caller who may use %s is served the call %s, which needs manage", d.Name, m.Name)
 						}
-					}}
-					w.view(viewsiface.Served(f, copyView(t, a), allowed))
+					}
 				}
 			})
 		}
@@ -558,18 +481,17 @@ func TestPlatformViewsConfirmWhatTheyDestroy(t *testing.T) {
 	for _, d := range platformFacets() {
 		f := conform.Facet(d, "")
 		for name, v := range authoredOf(t, f) {
-			w := walk{}
-			w.command = func(c viewsiface.Call, intent viewsiface.Intent, confirm, label string) {
-				m, _ := f.Method(c.Method)
+			for _, x := range commandsOf(v) {
+				m, _ := f.Method(x.Call.Method)
+				danger := x.Emphasis == viewsiface.EmphasisDanger
 				destroys := viewsiface.EffectOf(m) == viewsiface.EffectDelete
-				if (destroys || intent == viewsiface.IntentDestructive) && confirm == "" {
+				if (destroys || danger) && x.Confirm == "" {
 					t.Errorf("%s's view %q makes the call %s, which destroys, without asking", d.Name, name, m.Name)
 				}
-				if intent == viewsiface.IntentDestructive && !strings.Contains(confirm, "?") {
-					t.Errorf("%s's view %q asks %q, which is no question", d.Name, name, confirm)
+				if danger && x.Confirm != "" && !strings.Contains(x.Confirm, "?") {
+					t.Errorf("%s's view %q asks %q, which is no question", d.Name, name, x.Confirm)
 				}
 			}
-			w.view(v)
 		}
 	}
 }

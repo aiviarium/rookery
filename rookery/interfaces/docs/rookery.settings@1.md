@@ -4,9 +4,9 @@
 
 Settings that apps and Rookery declare, resolving from the person, the space, the installation and the default.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.settings on node rookery
-- Hash: `017db18a768cba56efee5947f9ce7cf5517a73cf6104140351285f1af058314d1d`
+- Hash: `019e84fb8eac84563ef4bf1f8884f5b2fbedaa16f7e555d63c05968d8c94621e61`
 - Vectors: [vectors/rookery.settings@1.json](../vectors/rookery.settings@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

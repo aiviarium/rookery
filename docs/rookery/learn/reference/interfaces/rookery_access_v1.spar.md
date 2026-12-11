@@ -4,9 +4,9 @@
 
 Grants of view, use and manage on resources and records, with inheritance, and the caller's own levels.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.access on node rookery
-- Hash: `014d97a2070ba4e6c10da65e493cca9f88dbb44e1fbded229bc54eb481dc7e46a9`
+- Hash: `01be4674208032fe0d4a44b96d830c1710ce3bed30a1933544e7fa860d24558e8b`
 - Vectors: `rookery/interfaces/vectors/rookery.access@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

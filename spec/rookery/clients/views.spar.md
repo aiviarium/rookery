@@ -91,8 +91,8 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="every_method_reachable" refs="system.server">
-<must>reach every method a client draws from the main view of its facet, by a form, a command, a collection's entry or a link, or by the main view's `rest`, which draws the methods it names nowhere, and name each method of a thing in the view of that thing, since the main view leaves them out</must>
-<then>a person who can call a method finds it by clicking from the facet's main view; the methods no client draws, a stream that goes both ways and `Machines.connect`, which no form can carry, are listed by name in the check with the reason, and a person reaches them from the command line or a code asset</then>
+<must>reach every method a client draws from the navigation or main view of its facet, by a form, a command, a collection's entry or a link, or by the main view's `rest`, which draws the methods it names nowhere, and name each method of a thing in the view of that thing, since the main view leaves them out</must>
+<then>a person who can call a method finds it by clicking from the facet's main view; the methods no client draws, a stream that goes both ways, `Machines.connect` and the local-only recovery of the first administrator invite, which no form can carry, are listed by name in the check with the reason, and a person reaches them from the command line or a code asset</then>
 </rule>
 
 <rule id="ids_picked" refs="system.server">
@@ -142,18 +142,27 @@ Code](#hosts.host_clients).
 <must_not>serve code, files or modules for a client to load, for itself or for a plugin, other than the [code assets of `rookery.host` and `rookery.hosts`](#hosts.host_clients)</must_not>
 </rule>
 
+<rule id="workspaces" refs="system.server">
+<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
+<then>an editor opening a space as a window starts in that project's documents. A host window starts in the agent's home or at the root where the agent has no home</then>
+</rule>
+
+<rule id="people_and_groups" refs="system.server">
+<must>show the selected person or group beside the list and offer each entry's own view by principal, so a form can pick one. Open access for a conversation by its URI. Show active channels in a space and mark a conversation read through its last message</must>
+</rule>
+
 <rule id="hosts_views" refs="system.server">
 <must>author in `rookery.hosts` a main view whose commands are a link to the view `add`, and forms of `invite`, `rollout` and `update_rookeryd`, and whose body is a collection of `watch`, drawn as a table of each host's name, state, type, version and last contact, keyed by its id, dropping a removed host, opening the view `host` and offering `apply` as each entry's primary command; a view `host`, whose input is a `HostId`, that is a record of `get` in groups, with the commands `apply` as the primary one, a check by `apply`, a form of `run_action`, a form of `update` that starts from the host as `get` gives it, `remove`, destructive, confirmed and back to the main view, each with the host set from the input, and links to the host's own facet and its profile; and views `add` and `confirm`, by which a person probes an address, reads the host's key and adds it with that key, then follows the job</must>
 </rule>
 
 <rule id="host_view_set" refs="system.server">
-<must>author in `rookery.host` a main view of tabs, Overview, Terminals, Files, Journal, Units, Processes, Network, Docker, Applies and Activity, that draws each of the facet's methods as a form, a record or a collection, and the views `session`, which acts on one terminal session, `path`, which lists and changes a folder, and `desktop` and `terminal`</must>
+<must>author in `rookery.host` a workspace with a main overview and pages for Terminals, Files, Journal, Units, Processes, Network, Docker, Applies and Activity, that draws each of the facet's methods as a form, a record or a collection, and the views `session`, which acts on one terminal session, `path`, which lists and changes a folder, and `desktop` and `terminal`</must>
 <then>a person reaches a host's status, power, updates, terminals, files, logs, units, processes, network, containers and applies from a client that runs no code</then>
 </rule>
 
 <rule id="host_views_follow_features" refs="system.host_daemon">
-<must>publish the host's facet with the tab of `rookery.host`'s main view that draws a feature's service only while the feature is applied on the host, the Docker tab while `docker/engine` is, and publish the facet again when an apply changes that</must>
-<then>no tab of a host's view opens on calls that fail for want of a feature the host lacks</then>
+<must>publish the host's facet with a navigation node for a feature only while the feature is applied on the host, the Docker node while `docker/engine` is, and publish the facet again when an apply changes that</must>
+<then>no page of a host's navigation opens on calls that fail for want of a feature the host lacks</then>
 </rule>
 
 <rule id="machines_views" refs="system.server">
@@ -165,7 +174,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="jobs_views" refs="system.server">
-<must>author in `rookery.jobs` a main view that is a form to find jobs, by their states, kinds, subject and creator, and a collection of `list`, drawn as a table of each job's kind, subject, state, creation and start, titled by its kind, opening the view `job`, with `retry` and `cancel`, confirmed, on each entry; and a view `job`, whose input is a `JobId`, that is a record of `get`, a collection of its steps, a collection of the log lines `watch` streams, laid out as a log, and the jobs it started, with the commands `retry`, `cancel`, destructive and confirmed, and `log`, each with the job set from the input</must>
+<must>author in `rookery.jobs` a main view with a collection of `list`, filtered by state, kind, subject and creator, drawn as a table of each job's kind, subject, state, creation and start, titled by its kind, opening the view `job`, with `retry` and `cancel`, confirmed, on each entry; and a view `job`, whose input is a `JobId`, that is a record of `get`, a collection of its steps, a collection of the log lines `watch` streams, laid out as a log, and the jobs it started, with the commands `retry`, `cancel`, destructive and confirmed, and `log`, each with the job set from the input</must>
 </rule>
 
 <rule id="profiles_views" refs="system.server">

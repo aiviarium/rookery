@@ -4,9 +4,9 @@
 
 Documents of any media type, with metadata, a preview and a search text: records, content as a byte stream or as text with its revision, edits at the revision they read, texts that workers give later, and saved versions.
 
-- Version: 2.1.0
+- Version: 2.2.0
 - Implemented by: rookery.documents on node rookery
-- Hash: `01e284fd1e8be6697795a66431a50b6bd91e1c247288156b248b52bfc9daff57b2`
+- Hash: `01073d3b21f61baf3cc1c15fefe9a6860672460f5062e637b0ae29e3350ae32369`
 - Vectors: [vectors/rookery.documents@2.json](../vectors/rookery.documents@2.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

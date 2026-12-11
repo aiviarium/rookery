@@ -4,9 +4,9 @@
 
 Packages from a host's sources: apt through apt-cache, npm through its registry, and pipx through PyPI, with descriptions, approximate installed sizes and what is installed.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: host.<id>.packages, published by rookeryd for the packages its package managers can search
-- Hash: `0128fdad7e1b034a52e8562b68d78ab5f7b94d1acfb5fd76296afdf45f521ca36f`
+- Hash: `018b905ea65ce0044fa5e719ea2dd6c7798200c3269c7221c70ca31f9d10030c68`
 - Vectors: [vectors/rookery.packages@1.json](../vectors/rookery.packages@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

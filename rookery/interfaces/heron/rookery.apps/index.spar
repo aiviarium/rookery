@@ -69,7 +69,7 @@ RemoveApp: type {
   purge?: Bool
 }
 
-rookery_apps_v1: sparrow.interface("rookery.apps", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_apps_v1: sparrow.interface("rookery.apps", version = "1.2.0", case = camel, doc_key = "doc") {
   service(apps, id = 0, name = "Apps") {
     declare = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "permission_denied", "failed_precondition"])
@@ -100,4 +100,6 @@ rookery_apps_v1: sparrow.interface("rookery.apps", version = "1.1.0", case = cam
 /// The apps on this server, as each declared itself.
 @display("Apps")
 @icon("layout-grid")
-rookery_apps: sparrow.facet("rookery.apps", version = "1.1.0", case = camel, implements = rookery_apps_v1) {}
+rookery_apps: sparrow.facet("rookery.apps", version = "1.2.0", case = camel, implements = rookery_apps_v1) {
+  annotation("sparrow.category", "Operations")
+}

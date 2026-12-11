@@ -314,7 +314,7 @@ InboxEvent: union {
   removed: ConversationId
 }
 
-rookery_messages_v1: sparrow.interface("rookery.messages", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_messages_v1: sparrow.interface("rookery.messages", version = "1.1.0", case = camel, doc_key = "doc") {
   service(conversations, id = 0, name = "Conversations") {
     create_channel = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "permission_denied"])
@@ -424,154 +424,167 @@ rookery_messages_v1: sparrow.interface("rookery.messages", version = "1.0.0", ca
 /// Channels, and direct and group conversations, and their messages.
 @display("Messages")
 @icon("message-square")
-rookery_messages: sparrow.facet("rookery.messages", version = "1.0.0", case = camel, implements = rookery_messages_v1) {
-  // The conversations the caller may read, each by its id (key) so a form that asks for one offers
-  // them. A person's direct and group conversations have no name, so they are listed by who is in
-  // them.
+rookery_messages: sparrow.facet("rookery.messages", version = "1.1.0", case = camel, implements = rookery_messages_v1) {
+  annotation("sparrow.category", "Data")
+
+  // The conversations the caller may read, and the one picked beside them: a list of channels and conversations, and
+  // the messages of the one chosen.
   view("", {
     title = "Messages",
     summary = "Channels of the spaces you may read, and your direct and group conversations, latest first.",
+    icon = "message-square",
+    width = wide,
+    fill = true,
+    state = [{name = "picked", type = ConversationId}, {name = "archived", type = Bool, initial = false}],
     actions = [
       {form = {
-        call = {method = create_channel},
-        label = "Make a channel",
-        icon = "message-square-plus",
-        fields = [{path = [space]}, {path = [name]}, {path = [topic]}],
-        then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+        id = "make", call = {method = create_channel}, label = "New channel", icon = "message-square-plus", emphasis = primary, present = dialog, submit = "Create",
+        fields = [{path = [space]}, {path = [name], placeholder = "general"}, {path = [topic]}],
+        write = [{state = "picked", from = {item = [id]}}],
       }},
       {form = {
-        call = {method = open},
-        label = "Message people",
-        icon = "message-circle",
+        id = "message-people", call = {method = open}, label = "Message people", icon = "message-circle", emphasis = secondary, present = dialog, submit = "Open",
         fields = [{path = [members], help = "Pick the people. One for a direct conversation, two to 49 for a group."}, {path = [name], help = "Give a name to make a new group."}],
-        then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+        write = [{state = "picked", from = {item = [id]}}],
       }},
     ],
-    body = [
-      {collection = {
-        call = {method = conversations, set = [{to = [archived], from = {value = {bool = false}}}]},
-        key = [id],
-        item = {title = [name], subtitle = [topic], time = [last_message_at]},
-        columns = [[name], [kind], [space], [members], [unread], [mentions], [last_message_at]],
-        layout = table,
-        open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-        empty = "No conversations yet. Make a channel in a space, or message someone.",
-      }},
-      {section = {title = "Archived", collapsed = true, body = [
+    body = [{split = {id = "chat", panes = [
+      {id = "list", title = "Conversations", width = narrow, body = [
+        {input = {id = "show-archived", state = "archived", label = "Archived too", control = toggle}},
         {collection = {
-          call = {method = conversations, set = [{to = [archived], from = {value = {bool = true}}}]},
-          item = {title = [name], subtitle = [topic], time = [last_message_at]},
-          columns = [[name], [kind], [space], [last_message_at]],
-          layout = table,
+          id = "conversations", call = {method = conversations, set = [{to = [archived], from = {state = {name = "archived"}}}]}, key = [id], search = true, density = compact,
+          group = [kind], select = {state = "picked"},
           open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-          empty = "Nothing is archived.",
+          item = {title = [name], subtitle = [topic], time = [last_message_at], badges = [[unread], [mentions]]},
+          sort = [{path = [last_message_at], label = "Latest", descending = true}, {path = [name], label = "Name"}],
+          empty = "No conversations yet: make a channel, or message someone.",
         }},
-      ]}},
-    ],
+      ]},
+      {id = "conversation", body = [
+        {notice = {id = "pick", tone = info, title = "Pick a conversation", text = "Its messages show here.", when = {not = {holds = {state = {name = "picked"}}}}}},
+        {link = {id = "open", view = "conversation", present = inline, when = {holds = {state = {name = "picked"}}}, input = {type = ConversationId, set = [{to = [], from = {state = {name = "picked"}}}]}}},
+      ]},
+    ]}}],
     rest = "More",
   })
 
-  view("new-channel", {
-    title = "Make a channel",
-    summary = "A channel belongs to a space and is open to whoever may use it.",
+  // The channels of one space, with the conversation picked beside them.
+  view("of-space", {
+    title = "Messages",
+    summary = "The channels of this space.",
+    icon = "message-square",
     input = SpaceId,
-    body = [
-      {form = {
-        call = {method = create_channel, set = [{to = [space], from = {input = []}}]},
-        label = "Make a channel",
-        icon = "message-square-plus",
-        fields = [{path = [name]}, {path = [topic]}],
-        then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-      }},
-    ],
+    width = wide,
+    state = [{name = "picked", type = ConversationId}],
+    actions = [{form = {
+      id = "make", call = {method = create_channel, set = [{to = [space], from = {input = []}}]}, label = "New channel", icon = "message-square-plus", emphasis = primary, present = dialog, submit = "Create",
+      fields = [{path = [name], placeholder = "general"}, {path = [topic]}], write = [{state = "picked", from = {item = [id]}}],
+    }}],
+    body = [{split = {id = "chat", panes = [
+      {id = "list", title = "Channels", width = narrow, body = [{collection = {
+        id = "channels", call = {method = conversations, set = [{to = [spaces], from = {input = []}}, {to = [archived], from = false}]}, key = [id], search = true, density = compact, select = {state = "picked"},
+        item = {title = [name], subtitle = [topic], time = [last_message_at], badges = [[unread], [mentions]]},
+        empty = "Create the first channel for this space.",
+      }}]},
+      {id = "conversation", body = [
+        {notice = {id = "pick", tone = info, title = "Pick a channel", text = "Its messages show here.", when = {not = {holds = {state = {name = "picked"}}}}}},
+        {link = {id = "open", view = "conversation", present = inline, when = {holds = {state = {name = "picked"}}}, input = {type = ConversationId, set = [{to = [], from = {state = {name = "picked"}}}]}}},
+      ]},
+    ]}}],
   })
 
+  view("new-channel", {
+    title = "New channel",
+    summary = "A channel belongs to a space and is open to whoever may use it.",
+    icon = "message-square-plus",
+    input = SpaceId,
+    width = narrow,
+    body = [{form = {
+      id = "make", call = {method = create_channel, set = [{to = [space], from = {input = []}}]}, label = "New channel", icon = "message-square-plus", emphasis = primary, present = inline, submit = "Create",
+      fields = [{path = [name], placeholder = "general"}, {path = [topic]}],
+      then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+    }}],
+  })
+
+  // One conversation: who is in it, its messages as they stand, and the box to write in.
   view("conversation", {
     title = "Conversation",
+    icon = "message-square",
     input = ConversationId,
+    width = wide,
     actions = [
-      {form = {
-        call = {method = post, set = [{to = [conversation], from = {input = []}}]},
-        label = "Write a message",
-        icon = "send",
-        intent = primary,
-        fields = [{path = [body]}],
-      }},
-      {form = {
-        call = {method = update_conversation, set = [{to = [id], from = {input = []}}]},
-        load = {method = conversation, set = [{to = [], from = {input = []}}]},
-        initial = [{to = [name], from = {item = [name]}}, {to = [topic], from = {item = [topic]}}],
-        fields = [{path = [name]}, {path = [topic]}],
-        label = "Rename or set the topic",
-        icon = "pencil",
-      }},
-      {action = {call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = true}}}]}, label = "Archive", icon = "archive", confirm = "Archive this conversation? It becomes read only."}},
-      {action = {call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = {value = {bool = false}}}]}, label = "Bring back", icon = "archive-restore"}},
-      {form = {call = {method = add_members, set = [{to = [conversation], from = {input = []}}]}, label = "Add people", icon = "user-plus", fields = [{path = [members], help = "Pick the people."}]}},
-      {form = {call = {method = remove_members, set = [{to = [conversation], from = {input = []}}]}, label = "Take people out", icon = "user-minus", intent = destructive, confirm = "Take these people out of the group?", fields = [{path = [members], help = "Pick the people."}]}},
-      {action = {call = {method = delete_conversation, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this conversation with all its messages?", then = {view = ""}}},
-    ],
-    body = [
-      {record = {
-        call = {method = conversation, set = [{to = [], from = {input = []}}]},
-        item = {title = [name], subtitle = [topic], time = [last_message_at]},
-        groups = [
-          {title = "Conversation", fields = [[name], [topic], [kind], [space], [members], [archived]]},
-          {title = "You", fields = [[level], [unread], [mentions], [read_seq], [last_seq]]},
-          {title = "History", fields = [[created_at], [created_by], [last_message_at], [uri]]},
-        ],
-        actions = [
-          {action = {call = {method = mark_read, set = [{to = [conversation], from = {item = [id]}}, {to = [seq], from = {item = [last_seq]}}]}, label = "Mark read", icon = "check-check"}},
-          {link = {facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", input = {set = [{to = [], from = {item = [uri]}}]}}},
-        ],
-      }},
-      {section = {title = "Latest messages", summary = "Outside threads, oldest first.", body = [
-        {collection = {
-          call = {method = messages, set = [{to = [conversation], from = {input = []}}]},
-          path = [messages],
-          page = {token = [before], next = [next]},
-          key = [id],
-          item = {title = [body], subtitle = [author], time = [created_at]},
-          columns = [[created_at], [author], [body], [replies], [reactions], [attachments]],
-          layout = timeline,
-          open = {view = "message", input = {type = MessageId, set = [{to = [], from = {item = [id]}}]}},
-          actions = [
-            {link = {view = "thread", label = "Replies", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}}},
-          ],
-          empty = "No messages yet.",
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {
+          id = "rename", call = {method = update_conversation, set = [{to = [id], from = {input = []}}]}, load = {method = conversation, set = [{to = [], from = {input = []}}]},
+          initial = [{to = [name], from = {item = [name]}}, {to = [topic], from = {item = [topic]}}],
+          label = "Rename or set the topic", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [name]}, {path = [topic]}],
+        }},
+        {form = {id = "add", call = {method = add_members, set = [{to = [conversation], from = {input = []}}]}, label = "Add people", icon = "user-plus", present = dialog, submit = "Add", fields = [{path = [members], help = "Pick the people."}]}},
+        {form = {
+          id = "take-out", call = {method = remove_members, set = [{to = [conversation], from = {input = []}}]}, label = "Take people out", icon = "user-minus", emphasis = danger, present = dialog, submit = "Take out",
+          confirm = "Take these people out of the group?", fields = [{path = [members], help = "Pick the people."}],
+        }},
+        {action = {
+          id = "archive", call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = true}]}, label = "Archive", icon = "archive",
+          confirm = "Archive this conversation? It becomes read only.",
+          undo = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
+        }},
+        {action = {id = "unarchive", call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]}, label = "Bring back", icon = "archive-restore"}},
+        {action = {
+          id = "delete", call = {method = delete_conversation, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", emphasis = danger,
+          confirm = "Delete this conversation with all its messages?", then = {view = ""},
         }},
       ]}},
+    ],
+    body = [
+      {record = {id = "head", call = {method = conversation, set = [{to = [], from = {input = []}}]}, item = {title = [name], subtitle = [topic], time = [last_message_at]},
+        actions = [
+          {action = {id = "mark-read", call = {method = mark_read, set = [{to = [conversation], from = {input = []}}, {to = [seq], from = {item = [last_seq]}}]}, label = "Mark read", icon = "check-check", emphasis = quiet}},
+          {link = {id = "access", facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", input = {set = [{to = [], from = {item = [uri]}}]}}},
+        ],
+        groups = [{fields = [[kind], [space], [members], [archived], [level]], columns = 5}]}},
+      {collection = {
+        id = "messages", call = {method = messages, set = [{to = [conversation], from = {input = []}}]}, path = [messages], key = [id], layout = timeline,
+        page = {token = [before], next = [next]},
+        item = {title = [body], person = [author], time = [created_at], badges = [[replies], [reactions]]},
+        open = {view = "message", input = {type = MessageId, set = [{to = [], from = {item = [id]}}]}, present = sheet},
+        actions = [
+          {link = {id = "replies", view = "thread", label = "Replies", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}, present = sheet}},
+          {form = {id = "react-message", call = {method = react, set = [{to = [message], from = {item = [id]}}]}, label = "React", icon = "smile-plus", menu = true, present = dialog, fields = [{path = [emoji]}]}},
+          {action = {
+            id = "delete-message", call = {method = delete_message, set = [{to = [], from = {item = [id]}}]}, label = "Delete", icon = "trash-2", emphasis = danger, menu = true,
+            confirm = "Delete this message?",
+          }},
+        ],
+        empty = "No messages yet: say something.",
+      }},
+      {form = {
+        id = "write", call = {method = post, set = [{to = [conversation], from = {input = []}}]}, label = "Write a message", icon = "send", emphasis = primary, present = inline, submit = "Send",
+        fields = [{path = [body], control = multiline, placeholder = "Write a message"}],
+      }},
     ],
   })
 
   view("message", {
     title = "Message",
+    icon = "message-circle",
     input = MessageId,
+    width = medium,
     actions = [
       {form = {
-        call = {method = edit_message, set = [{to = [id], from = {input = []}}]},
-        load = {method = message, set = [{to = [], from = {input = []}}]},
-        initial = [{to = [body], from = {item = [body]}}],
-        fields = [{path = [body]}],
-        label = "Edit",
-        icon = "pencil",
+        id = "edit", call = {method = edit_message, set = [{to = [id], from = {input = []}}]}, load = {method = message, set = [{to = [], from = {input = []}}]},
+        initial = [{to = [body], from = {item = [body]}}], label = "Edit", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [body]}],
       }},
-      {form = {call = {method = react, set = [{to = [message], from = {input = []}}]}, label = "React", icon = "smile-plus", fields = [{path = [emoji]}]}},
-      {form = {call = {method = unreact, set = [{to = [message], from = {input = []}}]}, label = "Take my reaction away", icon = "smile", fields = [{path = [emoji]}]}},
-      {action = {call = {method = delete_message, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", intent = destructive, confirm = "Delete this message?"}},
+      {form = {id = "react", call = {method = react, set = [{to = [message], from = {input = []}}]}, label = "React", icon = "smile-plus", present = dialog, fields = [{path = [emoji]}]}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {id = "unreact", call = {method = unreact, set = [{to = [message], from = {input = []}}]}, label = "Take my reaction away", icon = "smile", present = dialog, fields = [{path = [emoji]}]}},
+        {action = {id = "delete", call = {method = delete_message, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", emphasis = danger, confirm = "Delete this message?"}},
+      ]}},
     ],
     body = [
-      {record = {
-        call = {method = message, set = [{to = [], from = {input = []}}]},
-        item = {subtitle = [author], time = [created_at]},
-        groups = [
-          {title = "Message", fields = [[body], [author], [created_at], [edited_at], [deleted]]},
-          {title = "Around it", fields = [[conversation], [seq], [thread], [replies], [last_reply_at]]},
-          {title = "Attached", fields = [[attachments], [reactions], [mentions]]},
-        ],
-        actions = [
-          {link = {view = "thread", label = "Replies", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}}},
-        ],
+      {record = {id = "message", call = {method = message, set = [{to = [], from = {input = []}}]}, item = {title = [body], subtitle = [author], time = [created_at]},
+        groups = [{title = "Around it", fields = [[conversation], [seq], [thread], [replies], [last_reply_at], [edited_at], [deleted]]}, {title = "Attached", fields = [[attachments], [reactions], [mentions]]}],
+        actions = [{link = {id = "replies", view = "thread", label = "Replies", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}}}],
       }},
     ],
   })
@@ -579,27 +592,25 @@ rookery_messages: sparrow.facet("rookery.messages", version = "1.0.0", case = ca
   view("thread", {
     title = "Replies",
     summary = "The answers to a message, oldest first.",
+    icon = "messages-square",
     input = MessageQuery,
-    actions = [
-      {form = {
-        call = {method = post, set = [{to = [conversation], from = {input = [conversation]}}, {to = [thread], from = {input = [thread]}}]},
-        label = "Reply",
-        icon = "reply",
-        intent = primary,
-        fields = [{path = [body]}],
-      }},
-    ],
+    width = medium,
     body = [
       {collection = {
-        call = {method = messages, set = [{to = [], from = {input = []}}]},
-        path = [messages],
-        key = [id],
-        item = {title = [body], subtitle = [author], time = [created_at]},
-        columns = [[created_at], [author], [body], [reactions]],
-        layout = timeline,
+        id = "replies", call = {method = messages, set = [{to = [], from = {input = []}}]}, path = [messages], key = [id], layout = timeline,
+        item = {title = [body], person = [author], time = [created_at], badges = [[reactions]]},
         open = {view = "message", input = {type = MessageId, set = [{to = [], from = {item = [id]}}]}},
         empty = "No replies yet.",
       }},
+      {form = {
+        id = "reply", call = {method = post, set = [{to = [conversation], from = {input = [conversation]}}, {to = [thread], from = {input = [thread]}}]}, label = "Reply", icon = "reply", emphasis = primary, present = inline, submit = "Reply",
+        fields = [{path = [body], control = multiline}],
+      }},
     ],
   })
+
+  nav("messages", {kind = page, title = "Messages", icon = "message-square", purpose = browse, group = "Data", order = 520, keywords = ["chat", "channels", "conversations", "dm"],
+    summary = "Channels and conversations.", open = {view = ""}})
+  nav("space-messages", {kind = page, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Messages", icon = "message-square", purpose = browse, order = 20,
+    open = {view = "of-space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

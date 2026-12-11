@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/filesiface"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -144,14 +145,14 @@ type Daemon struct {
 	mu          sync.Mutex
 	hub         *node.Node
 	quarantined map[string]string
-	// shownDocker says whether the host's facet at the hub shows the Docker
-	// tab, which docker/engine applied calls for.
-	shownDocker bool
-	started     time.Time
-	sessions    *sessions
-	terms       *terminals
-	queue       *queue
-	urls        *urlStore
+	// viewed is what of its workspace the host's facet at the hub shows,
+	// which the features applied call for.
+	viewed   viewed
+	started  time.Time
+	sessions *sessions
+	terms    *terminals
+	queue    *queue
+	urls     *urlStore
 	// linked is how the hub link runs now; nil while it is down.
 	linked *linkInfo
 	// relink ends the current link so that the next dial uses a new hub
@@ -284,7 +285,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	d.mu.Lock()
-	d.shownDocker = d.dockerApplied()
+	d.viewed = d.shownNow()
 	d.mu.Unlock()
 	hostFacet, err := d.facet(d.hubCaller)
 	if err != nil {
@@ -305,9 +306,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 		OnQuarantine: d.setQuarantined,
 		// The hub holds no interface documents of its own for the host's
 		// facets: the node brings those of the interfaces it implements.
-		Interfaces: interfaces.Docs(interfaces.HostSide()...),
+		Interfaces: append(interfaces.Docs(interfaces.HostSide()...), filesiface.Interface()),
 	})
 	if _, err := hub.Add(ctx, hostFacet); err != nil {
+		return err
+	}
+	files, err := d.filesFacet()
+	if err != nil {
+		return err
+	}
+	conform.Titled(&files.Def, d.hostName()+": files", "")
+	if _, err := hub.Add(ctx, files); err != nil {
 		return err
 	}
 	packagesFacet, err := d.packagesFacet()

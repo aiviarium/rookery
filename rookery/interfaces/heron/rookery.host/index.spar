@@ -305,6 +305,10 @@ HostStatus: type {
   storage?: StorageStatus
   /// How the host's link to the hub runs. Absent from a rookeryd of an earlier release.
   link?: HostLink
+  /// The facet that serves the host's files as sparrow.files, host.\<32 hex digits>.files, whose paths are the host's own.
+  files_facet?: String
+  /// The agent account's home folder, the first of roots, in that facet: where its files open.
+  home?: String
 }
 
 /// How a host's link to the hub runs.
@@ -1809,7 +1813,7 @@ TerminalAgent: type {
   source?: String
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.25.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.26.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -2289,396 +2293,507 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.25.0", case = ca
 
 // The facet of the interface, described for those who list facets
 // (rookery.clients.views.forms_from_types).
+//
+// The host's pages are views of their own, each a node under the host's area in the navigation, so a host is a
+// workspace: an overview, its terminals, files, journal, units, processes, network, Docker engine, applies and
+// activity (rookery.clients.views.host_view_set).
 /// The host itself: its terminals and processes, files, units, logs, network, Docker engine and desktop.
 @display("Host")
 @icon("terminal")
-rookery_host: sparrow.facet("rookery.host", version = "1.25.0", case = camel, implements = rookery_host_v1) {
+rookery_host: sparrow.facet("rookery.host", version = "1.26.0", case = camel, implements = rookery_host_v1) {
+  annotation("sparrow.category", "Infrastructure")
+
+  // The host's overview: how it is doing and what to do with it. The host removes the link `desktop-link` where it has
+  // no desktop, and the node `docker` where docker/engine is not applied
+  // (rookery.clients.views.host_views_follow_features).
   view("", {
-    title = "Host",
-    summary = "This host: how it is doing, its terminals and processes, files, journal, units and ports, and the Docker engine where docker/engine is applied.",
-    rest = "More",
+    title = "Overview",
+    summary = "System health, resource usage and connection details.",
+    icon = "gauge",
+    width = wide,
     actions = [
-      {link = {view = "terminal", label = "Open a terminal", icon = "terminal"}},
-      {link = {view = "desktop", label = "Open the desktop", icon = "monitor"}},
+      {link = {id = "terminal-link", view = "terminal", label = "Open a terminal", icon = "terminal", emphasis = primary}},
+      {link = {id = "desktop-link", view = "desktop", label = "Open the desktop", icon = "monitor", emphasis = secondary}},
+      {form = {
+        id = "run", call = {method = exec}, label = "Run a command", icon = "play", emphasis = secondary, present = dialog, submit = "Run",
+        fields = [{path = [command], placeholder = "uname"}, {path = [cwd]}],
+        result = {fields = [[exit_code], [stdout_text], [stderr_text]]},
+      }},
+      {menu = {id = "update", label = "Update", icon = "package-check", items = [
+        {action = {
+          id = "upgrade", call = {method = host.update}, label = "Upgrade system packages", icon = "package-check",
+          confirm = "Upgrade this host's packages with apt, as root? It goes on in a terminal that stays after you leave.",
+          then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {form = {
+          id = "update-rookeryd", call = {method = update_rookeryd}, label = "Update rookeryd", icon = "download", present = dialog, submit = "Update",
+          confirm = "Replace rookeryd with the server's build? It restarts once the call is answered.",
+        }},
+        {form = {
+          id = "run-as", call = {method = exec_privileged}, label = "Run a command as another account", icon = "shield", present = dialog, submit = "Run",
+          result = {fields = [[exit_code], [stdout_text], [stderr_text]]},
+        }},
+      ]}},
+      {menu = {id = "power", label = "Power", icon = "power", emphasis = danger, items = [
+        {action = {
+          id = "reboot", call = {method = host.power, set = [{to = [verb], from = "reboot"}, {to = [force], from = false}]}, label = "Reboot", icon = "rotate-cw", emphasis = danger,
+          confirm = "Reboot this host? Sessions that run end.",
+        }},
+        {action = {
+          id = "poweroff", call = {method = host.power, set = [{to = [verb], from = "poweroff"}, {to = [force], from = false}]}, label = "Power off", icon = "power", emphasis = danger,
+          confirm = "Power off this host? Sessions that run end, and it stays off until something turns it on.",
+        }},
+        {action = {
+          id = "suspend", call = {method = host.power, set = [{to = [verb], from = "suspend"}, {to = [force], from = false}]}, label = "Suspend", icon = "moon", emphasis = danger,
+          confirm = "Suspend this host? Sessions that run end.",
+        }},
+        {form = {
+          id = "power-force", call = {method = host.power}, label = "Force a power change", icon = "zap", emphasis = danger, present = dialog, submit = "Change power",
+          confirm = "Change power while sessions are running? Unsaved work will be lost.",
+        }},
+      ]}},
     ],
     body = [
-      {tabs = {tabs = [
-        {title = "Overview", summary = "Who the host is, what runs on it and how loaded it is.", icon = "gauge", body = [
-          {record = {
-            call = {method = host.status},
-            item = {title = [hostname], subtitle = [type], time = [booted_at]},
-            groups = [
-              {title = "Host", fields = [[id], [hostname], [version], [os], [booted_at], [type], [sessions]]},
-              {title = "Features applied", fields = [[features]]},
-              {title = "Link to the hub", fields = [[link]]},
-              {title = "Room", fields = [[storage]]},
-              {title = "Last apply", fields = [[applied], [build]]},
-            ],
-            actions = [
-              {link = {view = "host", label = "Apply, rename, remove", icon = "server-cog", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}}},
-              {link = {view = "profile", label = "Profile and features", icon = "layers", facet = "rookery.profiles", input = {set = [{to = [], from = {item = [id]}}]}}},
-              {action = {
-                call = {method = host.update},
-                label = "Upgrade system packages",
-                icon = "package-check",
-                confirm = "Upgrade this host's packages with apt, as root? It goes on in a terminal that stays after you leave.",
-                then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
-              }},
-              {form = {call = {method = update_rookeryd}, label = "Update rookeryd", icon = "download", confirm = "Replace rookeryd with the server's build? It restarts once the call is answered."}},
-              {form = {call = {method = host.power}, label = "Reboot or power off", icon = "power", intent = destructive, confirm = "Reboot, power off or suspend this host? Sessions that run end, unless you force it."}},
-              {form = {call = {method = set_hub}, label = "Point at another hub", icon = "network", intent = destructive, confirm = "Point this host at another hub? The next dial after a drop tries the new address first."}},
-            ],
-          }},
-          {section = {title = "Load now", summary = "Read when you open this tab.", body = [
-            {record = {
-              call = {method = stats},
-              groups = [
-                {title = "CPU and load", fields = [[at], [cpus], [cpu], [load], [uptime_ms]]},
-                {title = "Memory", fields = [[memory], [swap]]},
-                {title = "Filesystems", fields = [[filesystems]]},
-                {title = "Network", fields = [[network]]},
-                {title = "Graphics cards", fields = [[gpus]]},
-                {title = "Units", fields = [[units]]},
-              ],
-            }},
+      {show = {id = "snapshot", call = {method = stats}, display = {each = [
+        {grid = {id = "load", columns = 3, tile = narrow, body = [
+          {metric = {id = "cpu", path = [cpu], label = "CPU"}},
+          {metric = {id = "memory", path = [memory, used], of = [memory, total], label = "Memory used"}},
+          {metric = {id = "uptime", path = [uptime_ms], label = "Uptime"}},
+        ]}},
+        {section = {id = "load-detail", title = "Resource details", collapsed = true, body = [
+          {show = {id = "load-fields", display = {fields = [[at], [cpus], [load], [memory], [swap], [filesystems], [network], [gpus], [units]]}}},
+        ]}},
+      ]}}},
+      {show = {id = "status", call = {method = host.status}, display = {each = [
+        {grid = {id = "cards", tile = medium, body = [
+          {card = {id = "system", title = "System", icon = "cpu", summary = "What it runs, and since when.",
+            actions = [{link = {id = "record", facet = "rookery.hosts", view = "host", label = "In Rookery", icon = "server-cog", emphasis = quiet, input = {set = [{to = [], from = {item = [id]}}]}}}],
+            body = [
+              {record = {id = "system-head", item = {title = [hostname], subtitle = [type], time = [booted_at]}, groups = [{fields = [[os], [version], [sessions]], columns = 3}]}},
+            ]}},
+          {card = {id = "hub-link", title = "Link to the hub", icon = "plug-zap", summary = "How this host reaches the server.",
+            actions = [{form = {
+              id = "set-hub", call = {method = set_hub}, label = "Point at another hub", icon = "network", emphasis = danger, present = dialog, submit = "Point it there",
+              confirm = "Point this host at another hub? The next dial after a drop tries the new address first.",
+            }}],
+            body = [{show = {id = "link-fields", from = {item = [link]}}}]}},
+          {card = {id = "features", title = "Features", icon = "layers", summary = "Applied from its profile.",
+            actions = [{link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Profile and features", icon = "layers", emphasis = quiet, input = {set = [{to = [], from = {item = [id]}}]}}}],
+            body = [{show = {id = "feature-list", display = {fields = [[features], [applied], [build]]}}}]}},
+          {card = {id = "room", title = "Storage", icon = "hard-drive", when = {holds = {item = [storage]}}, body = [
+            {metric = {id = "disk", path = [storage, free_bytes], of = [storage, total_bytes], label = "Disk free"}},
+            {metric = {id = "quota", path = [storage, quota, used_bytes], of = [storage, quota, limit_bytes], label = "Agent quota used", when = {holds = {item = [storage, quota]}}}},
           ]}},
-          {section = {title = "Warnings", summary = "Low disk space and the agent's quota, as they begin.", body = [
-            {collection = {
-              call = {method = watch_events},
-              item = {title = [kind], subtitle = [path], time = [at]},
-              columns = [[kind], [path], [free_bytes], [total_bytes], [at]],
-              layout = table,
-              empty = "No warning: the host has room.",
-            }},
-          ]}},
-        ]},
-        {title = "Terminals", summary = "Terminals and processes that run here, live. Open one to read it, type into it or end it.", icon = "square-terminal", body = [
-          {collection = {
-            call = {method = sessions.watch},
-            path = [sessions],
-            remove = [removed],
-            item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
-            columns = [[title], [kind], [account], [state], [started_at], [owner]],
-            layout = table,
-            open = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
-            actions = [
-              {action = {call = {method = adopt, set = [{to = [], from = {item = [id]}}]}, label = "Join it", icon = "user-plus"}},
-              {action = {call = {method = terminals.kill, set = [{to = [], from = {item = [id]}}]}, label = "End its program", icon = "square", intent = destructive, confirm = "End this terminal's program? The terminal stays, finished, with its screen."}},
-              {action = {call = {method = close, set = [{to = [], from = {item = [id]}}]}, label = "Close", icon = "x", intent = destructive, confirm = "Close this session and forget its output?"}},
-            ],
-            empty = "No terminal or process runs: open a terminal, or run a command.",
+        ]}},
+      ]}}},
+      {section = {id = "warnings", title = "Warnings", summary = "Low disk space and the agent's quota, as they begin.", collapsed = true, body = [{collection = {
+        id = "warning-list", call = {method = watch_events},
+        item = {title = [kind], subtitle = [path], time = [at]},
+        columns = [[kind], [path], [free_bytes], [total_bytes], [at]], layout = table,
+        empty = "No warning: the host has room.",
+      }}]}},
+    ],
+    rest = "Advanced",
+  })
+
+  // The terminals and processes that run on the host, live.
+  view("terminals", {
+    title = "Terminals",
+    summary = "Terminals and processes that run here, live. Open one to read it, type into it or end it.",
+    icon = "square-terminal",
+    width = wide,
+    actions = [
+      {link = {id = "terminal-link", view = "terminal", label = "Open a terminal", icon = "terminal", emphasis = primary}},
+      {form = {
+        id = "start", call = {method = sessions.open}, label = "Start a process", icon = "plus", emphasis = secondary, present = dialog, submit = "Start",
+        then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
+      }},
+      {form = {
+        id = "run", call = {method = terminals.run}, label = "Run in a terminal", icon = "play", emphasis = secondary, present = dialog, submit = "Run",
+        summary = "A program, or one of the host's templates, in a terminal that stays after you leave.",
+        then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
+      }},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {id = "exec", call = {method = exec}, label = "Run a command", icon = "terminal", present = dialog, submit = "Run", result = {fields = [[exit_code], [stdout_text], [stderr_text]]}}},
+        {form = {id = "exec-as", call = {method = exec_privileged}, label = "Run a command as another account", icon = "shield", present = dialog, submit = "Run", result = {fields = [[exit_code], [stdout_text], [stderr_text]]}}},
+      ]}},
+    ],
+    body = [
+      {collection = {
+        id = "sessions", call = {method = sessions.watch}, path = [sessions], remove = [removed], layout = table, search = true,
+        item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
+        columns = [[title], [kind], [account], [state], [started_at], [owner]],
+        sort = [{path = [started_at], label = "Newest", descending = true}, {path = [title], label = "Title"}],
+        open = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
+        actions = [
+          {action = {id = "join", call = {method = adopt, set = [{to = [], from = {item = [id]}}]}, label = "Join it", icon = "user-plus", emphasis = secondary}},
+          {action = {
+            id = "end", call = {method = terminals.kill, set = [{to = [], from = {item = [id]}}]}, label = "End its program", icon = "square", emphasis = danger, menu = true,
+            confirm = "End this terminal's program? The terminal stays, finished, with its screen.",
           }},
-          {form = {call = {method = sessions.open}, label = "Start a terminal or a process", icon = "plus", then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}}}},
-          {form = {call = {method = terminals.run}, label = "Run a program or a template in a terminal", icon = "play", then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}}}},
-          {form = {call = {method = exec}, label = "Run a command", icon = "terminal"}},
-          {form = {call = {method = exec_privileged}, label = "Run a command as another account", icon = "shield"}},
-          {section = {title = "Terminal programs", summary = "The holder that keeps terminals alive, and the templates a terminal can start as.", collapsed = true, body = [
-            {show = {call = {method = terminals.status}}},
-            {collection = {
-              call = {method = templates},
-              key = [name],
-              item = {title = [name], summary = [description]},
-              columns = [[name], [description], [command], [error]],
-              layout = table,
-              empty = "No template is set up.",
-            }},
-          ]}},
-        ]},
-        {title = "Files", summary = "The folders you may reach on this host, and what is in them.", icon = "folder-tree", body = [
-          {collection = {
-            call = {method = host.status},
-            path = [roots],
-            key = [path],
-            item = {title = [path], subtitle = [label]},
-            columns = [[path], [label], [writable]],
-            layout = table,
-            open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-            empty = "No folder is open to files.",
+          {action = {
+            id = "close", call = {method = close, set = [{to = [], from = {item = [id]}}]}, label = "Close", icon = "x", emphasis = danger, menu = true,
+            confirm = "Close this session and forget its output?",
           }},
-          {form = {
-            call = {method = files.list},
-            fields = [{path = [path], label = "Folder", help = "An absolute path inside the folders above."}],
-            label = "Go to a folder",
-            icon = "folder-open",
-            then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-          }},
-          {section = {title = "Accounts", summary = "The accounts the file calls may act as, with their folders.", collapsed = true, body = [
-            {collection = {
-              call = {method = accounts},
-              key = [name],
-              item = {title = [name], subtitle = [home]},
-              columns = [[name], [user], [uid], [home]],
-              layout = table,
-            }},
-          ]}},
-        ]},
-        {title = "Journal", summary = "What the host logged, newest at the bottom, as it is written.", icon = "scroll-text", body = [
-          {collection = {
-            call = {method = follow, set = [{to = [limit], from = {value = {int = 200}}}]},
-            key = [cursor],
-            item = {title = [message], subtitle = [unit], time = [at]},
-            layout = log,
-            empty = "The journal holds nothing yet.",
-          }},
-          {form = {
-            call = {method = logs.read},
-            label = "Find in the journal",
-            icon = "search",
-            result = {path = [entries], fields = [[at], [unit], [priority], [message]]},
-          }},
-        ]},
-        {title = "Units", summary = "The host's systemd units and their state.", icon = "cog", body = [
-          {collection = {
-            call = {method = units.list},
-            key = [name],
-            item = {title = [name], subtitle = [description], status = [active]},
-            columns = [[name], [description], [active], [sub], [enabled]],
-            layout = table,
-            actions = [
-              {action = {call = {method = units.get, set = [{to = [], from = {item = [name]}}]}, label = "Details", icon = "info"}},
-              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "start"}}}]}, label = "Start", icon = "play"}},
-              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "restart"}}}]}, label = "Restart", icon = "rotate-cw"}},
-              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "reload"}}}]}, label = "Reload", icon = "refresh-cw"}},
-              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "stop"}}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this unit?"}},
-              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "enable"}}}]}, label = "Enable", icon = "toggle-right"}},
-              {action = {call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = {value = {text = "disable"}}}]}, label = "Disable", icon = "toggle-left", intent = destructive, confirm = "Disable this unit? It no longer starts at boot."}},
-            ],
-            empty = "This host has no systemd.",
-          }},
-        ]},
-        {title = "Processes", summary = "What runs on the host, from /proc.", icon = "activity", body = [
-          {collection = {
-            call = {method = processes.list},
-            key = [pid],
-            item = {title = [name], subtitle = [user], status = [state], time = [started_at]},
-            columns = [[pid], [name], [user], [state], [cpu], [memory], [started_at]],
-            layout = table,
-            actions = [
-              {form = {call = {method = processes.signal, set = [{to = [pid], from = {item = [pid]}}]}, label = "Send a signal", icon = "zap", intent = destructive, confirm = "Send this signal to the process?"}},
-            ],
-          }},
-        ]},
-        {title = "Network", summary = "The ports the host's features forward, and the sockets that listen on it.", icon = "network", body = [
-          {text = "A forwarded port opens from VS Code's module or `rookery forward`, which carry its bytes: a view cannot draw a connection."},
-          {collection = {
-            call = {method = ports},
-            item = {title = [label], subtitle = [protocol]},
-            columns = [[label], [port], [name], [protocol], [feature]],
-            layout = table,
-            empty = "This host forwards no port.",
-          }},
-          {section = {title = "Listening sockets", collapsed = true, body = [
-            {collection = {
-              call = {method = listeners},
-              item = {title = [address], subtitle = [process]},
-              columns = [[address], [port], [protocol], [process]],
-              layout = table,
-              empty = "Nothing listens.",
-            }},
-          ]}},
-        ]},
-        {title = "Docker", summary = "The host's Docker engine: Compose projects and volumes. The tab is there where docker/engine is applied.", icon = "container", body = [
-          {notice = {tone = info, title = "The Docker engine", text = "Where the engine is not running, the lists below say so and nothing else here is affected. Services of rookery.services run on it."}},
-          {collection = {
-            call = {method = projects},
-            key = [project],
-            item = {title = [project], subtitle = [name], time = [deployed_at]},
-            columns = [[project], [deployed], [name], [revision], [deployed_at], [containers]],
-            layout = table,
-            actions = [
-              {action = {call = {method = docker.status, set = [{to = [], from = {item = [project]}}]}, label = "Containers", icon = "boxes"}},
-              {form = {call = {method = docker.logs, set = [{to = [project], from = {item = [project]}}]}, label = "Logs", icon = "scroll-text"}},
-              {action = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "start"}}}, {to = [remove_volumes], from = {value = {bool = false}}}]}, label = "Start", icon = "play"}},
-              {action = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "restart"}}}, {to = [remove_volumes], from = {value = {bool = false}}}]}, label = "Restart", icon = "rotate-cw"}},
-              {action = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "stop"}}}, {to = [remove_volumes], from = {value = {bool = false}}}]}, label = "Stop", icon = "square", intent = destructive, confirm = "Stop this project's containers?"}},
-              {form = {call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = {value = {text = "down"}}}]}, label = "Take down", icon = "trash-2", intent = destructive, confirm = "Take this project down? Its containers go; with the entry on, its volumes go too."}},
-            ],
-            empty = "No Compose project runs here.",
-          }},
-          {form = {call = {method = deploy}, label = "Deploy a Compose project", icon = "rocket"}},
-          {section = {title = "Volumes", body = [
-            {collection = {
-              call = {method = docker.volumes, set = [{to = [all], from = {value = {bool = true}}}, {to = [sizes], from = {value = {bool = false}}}]},
-              key = [name],
-              item = {title = [name], subtitle = [driver], time = [created_at]},
-              columns = [[name], [driver], [size_bytes], [containers], [projects], [created_at]],
-              layout = table,
-              actions = [
-                {action = {call = {method = volume, set = [{to = [], from = {item = [name]}}]}, label = "Measure", icon = "ruler"}},
-                {action = {call = {method = remove_volume, set = [{to = [], from = {item = [name]}}]}, label = "Remove", icon = "trash-2", intent = destructive, confirm = "Remove this volume and its data? Refused while a container mounts it."}},
-              ],
-              empty = "This host has no volume.",
-            }},
-            {form = {call = {method = create_volume}, label = "Make a volume", icon = "plus"}},
-          ]}},
-        ]},
-        {title = "Applies", summary = "What the last apply left on the host. Applying starts from the host's page in Hosts.", icon = "history", body = [
-          {record = {
-            call = {method = host.status},
-            item = {title = [hostname], subtitle = [type]},
-            groups = [{title = "Last apply", fields = [[applied], [build]]}, {title = "Features applied", fields = [[features]]}],
-            actions = [
-              {link = {view = "host", label = "Apply from the host's page", icon = "play", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}}},
-            ],
-          }},
-          {text = "The jobs of each apply, with their log, are in rookery.jobs: filter them by the host's subject. The profile's own revisions are in its profile."},
-        ]},
-        {title = "Activity", summary = "Heavy commands waiting their turn, links that programs asked to open, and windows on the desktop.", icon = "radar", body = [
-          {section = {title = "Queue", body = [
-            {collection = {
-              call = {method = queue.list},
-              path = [tiers],
-              key = [name],
-              item = {title = [name]},
-              columns = [[name], [limit], [running], [waiting]],
-              layout = table,
-              empty = "The queue has no tier.",
-            }},
-          ]}},
-          {section = {title = "Links waiting for you", body = [
-            {collection = {
-              call = {method = urls.watch},
-              key = [id],
-              item = {title = [url], subtitle = [program], time = [at], person = [account]},
-              columns = [[url], [program], [account], [at]],
-              layout = table,
-              actions = [
-                {action = {call = {method = dismiss, set = [{to = [], from = {item = [id]}}]}, label = "Dismiss", icon = "x"}},
-              ],
-              empty = "No program waits for you to open a link.",
-            }},
-          ]}},
-          {section = {title = "Windows", summary = "The last windows that opened on the desktop and what its policy did with them.", collapsed = true, body = [
-            {collection = {
-              call = {method = watch_windows},
-              item = {title = [title], subtitle = [program], status = [action], time = [at]},
-              columns = [[title], [class], [program], [action], [rule], [at]],
-              layout = table,
-              empty = "No window opened.",
-            }},
-          ]}},
-        ]},
+        ],
+        empty = "No terminal or process runs: open a terminal, or run a command.",
+      }},
+      {section = {id = "programs", title = "Terminal programs", summary = "The holder that keeps terminals alive, and the templates a terminal can start as.", collapsed = true, body = [
+        {show = {id = "holder", call = {method = terminals.status}}},
+        {collection = {
+          id = "templates", call = {method = templates}, key = [name], layout = table,
+          item = {title = [name], summary = [description]},
+          columns = [[name], [description], [command], [error]],
+          empty = "No template is set up.",
+        }},
       ]}},
     ],
   })
 
+  // The folders a person may reach on the host, and the accounts the file calls act as.
+  view("files", {
+    title = "Files",
+    summary = "The folders you may reach on this host, and what is in them.",
+    icon = "folder-tree",
+    width = wide,
+    actions = [{form = {
+      id = "go", call = {method = files.list}, label = "Go to a folder", icon = "folder-open", emphasis = primary, present = dialog, submit = "Go",
+      fields = [{path = [path], label = "Folder", help = "An absolute path inside the folders below."}],
+      then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+    }}],
+    body = [
+      {collection = {
+        id = "roots", call = {method = host.status}, path = [roots], key = [path], layout = grid,
+        item = {title = [path], subtitle = [label]},
+        open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+        empty = "No folder is open to files.",
+      }},
+      {section = {id = "accounts", title = "Accounts", summary = "The accounts the file calls may act as, with their folders.", collapsed = true, body = [{collection = {
+        id = "account-list", call = {method = accounts}, key = [name], layout = table,
+        item = {title = [name], subtitle = [home]},
+        columns = [[name], [user], [uid], [home]],
+      }}]}},
+    ],
+  })
+
+  // What the host logged, as it is written.
+  view("journal", {
+    title = "Journal",
+    summary = "What the host logged, newest at the bottom, as it is written.",
+    icon = "scroll-text",
+    width = wide,
+    fill = true,
+    actions = [{form = {
+      id = "find", call = {method = logs.read}, label = "Find in the journal", icon = "search", emphasis = secondary, present = sheet, submit = "Search",
+      result = {path = [entries], fields = [[at], [unit], [priority], [message]]},
+    }}],
+    body = [{collection = {
+      id = "journal", call = {method = follow, set = [{to = [limit], from = 200}]}, key = [cursor], layout = log,
+      item = {title = [message], subtitle = [unit], time = [at]},
+      empty = "The journal holds nothing yet.",
+    }}],
+  })
+
+  // The systemd units, each with the verbs that act on it.
+  view("units", {
+    title = "Units",
+    summary = "The host's systemd units and their state.",
+    icon = "cog",
+    width = wide,
+    state = [{name = "chosen", type = String, many = true}],
+    body = [{collection = {
+      id = "units", call = {method = units.list}, key = [name], layout = table, search = true,
+      item = {title = [name], subtitle = [description], status = [active]},
+      columns = [[name], [description], [active], [sub], [enabled]],
+      sort = [{path = [name], label = "Name"}, {path = [active], label = "State"}],
+      select = {state = "chosen", many = true},
+      actions = [
+        {action = {id = "restart", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "restart"}]}, label = "Restart", icon = "rotate-cw", emphasis = secondary}},
+        {action = {id = "start", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "start"}]}, label = "Start", icon = "play", menu = true}},
+        {action = {id = "reload", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "reload"}]}, label = "Reload", icon = "refresh-cw", menu = true}},
+        {action = {id = "enable", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "enable"}]}, label = "Enable", icon = "toggle-right", menu = true}},
+        {action = {
+          id = "stop", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "stop"}]}, label = "Stop", icon = "square", emphasis = danger, menu = true,
+          confirm = "Stop this unit?", undo = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "start"}]},
+        }},
+        {action = {
+          id = "disable", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "disable"}]}, label = "Disable", icon = "toggle-left", emphasis = danger, menu = true,
+          confirm = "Disable this unit? It no longer starts at boot.", undo = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "enable"}]},
+        }},
+        {action = {id = "details", call = {method = units.get, set = [{to = [], from = {item = [name]}}]}, label = "Details", icon = "info", menu = true}},
+      ],
+      bulk = [
+        {action = {id = "restart-chosen", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "restart"}]}, label = "Restart", icon = "rotate-cw"}},
+        {action = {
+          id = "stop-chosen", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "stop"}]}, label = "Stop", icon = "square", emphasis = danger,
+          confirm = "Stop the units you chose?",
+        }},
+      ],
+      empty = "This host has no systemd.",
+    }}],
+  })
+
+  // What runs on the host, from /proc.
+  view("processes", {
+    title = "Processes",
+    summary = "What runs on the host, from /proc.",
+    icon = "activity",
+    width = wide,
+    body = [{collection = {
+      id = "processes", call = {method = processes.list}, key = [pid], layout = table, search = true,
+      item = {title = [name], subtitle = [user], status = [state], time = [started_at]},
+      columns = [[pid], [name], [user], [state], [cpu], [memory], [started_at]],
+      sort = [{path = [cpu], label = "CPU", descending = true}, {path = [memory], label = "Memory", descending = true}, {path = [name], label = "Name"}],
+      actions = [{form = {
+        id = "signal", call = {method = processes.signal, set = [{to = [pid], from = {item = [pid]}}]}, label = "Send a signal", icon = "zap", emphasis = danger, menu = true, present = dialog,
+        submit = "Send", confirm = "Send this signal to the process?",
+      }}],
+    }}],
+  })
+
+  // The ports the host forwards and the sockets that listen on it.
+  view("network", {
+    title = "Network",
+    summary = "The ports the host's features forward, and the sockets that listen on it.",
+    icon = "network",
+    width = wide,
+    body = [
+      {notice = {id = "forward", tone = info, text = "A forwarded port opens from VS Code's module or `rookery forward`, which carry its bytes: a view cannot draw a connection."}},
+      {split = {id = "network", panes = [
+        {id = "ports", title = "Forwarded ports", body = [{collection = {
+          id = "port-list", call = {method = ports}, layout = table,
+          item = {title = [label], subtitle = [protocol]},
+          columns = [[label], [port], [name], [protocol], [feature]],
+          empty = "This host forwards no port.",
+        }}]},
+        {id = "listeners", title = "Listening sockets", body = [{collection = {
+          id = "listener-list", call = {method = listeners}, layout = table, search = true,
+          item = {title = [address], subtitle = [process]},
+          columns = [[address], [port], [protocol], [process]],
+          empty = "Nothing listens.",
+        }}]},
+      ]}},
+    ],
+  })
+
+  // The Docker engine: Compose projects and volumes.
+  view("docker", {
+    title = "Docker",
+    summary = "The host's Docker engine: Compose projects and volumes. The page is there where docker/engine is applied.",
+    icon = "container",
+    width = wide,
+    state = [{name = "tab", type = String, initial = "projects"}],
+    actions = [{form = {id = "deploy", call = {method = deploy}, label = "Deploy a Compose project", icon = "rocket", emphasis = primary, present = dialog, submit = "Deploy"}}],
+    body = [
+      {notice = {id = "engine", tone = info, title = "The Docker engine", text = "Where the engine is not running, the lists below say so and nothing else here is affected. Services of rookery.services run on it."}},
+      {tabs = {id = "tabs", state = "tab", tabs = [
+        {id = "projects", title = "Projects", icon = "boxes", body = [{collection = {
+          id = "project-list", call = {method = projects}, key = [project], layout = table, search = true,
+          item = {title = [project], subtitle = [name], time = [deployed_at]},
+          columns = [[project], [deployed], [name], [revision], [deployed_at], [containers]],
+          actions = [
+            {action = {id = "restart", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "restart"}, {to = [remove_volumes], from = false}]}, label = "Restart", icon = "rotate-cw", emphasis = secondary}},
+            {action = {id = "start", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "start"}, {to = [remove_volumes], from = false}]}, label = "Start", icon = "play", menu = true}},
+            {form = {id = "logs", call = {method = docker.logs, set = [{to = [project], from = {item = [project]}}]}, label = "Logs", icon = "scroll-text", menu = true, present = sheet}},
+            {action = {id = "containers", call = {method = docker.status, set = [{to = [], from = {item = [project]}}]}, label = "Containers", icon = "boxes", menu = true}},
+            {action = {
+              id = "stop", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "stop"}, {to = [remove_volumes], from = false}]}, label = "Stop", icon = "square", emphasis = danger, menu = true,
+              confirm = "Stop this project's containers?", undo = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "start"}, {to = [remove_volumes], from = false}]},
+            }},
+            {form = {
+              id = "down", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "down"}]}, label = "Take down", icon = "trash-2", emphasis = danger, menu = true, present = dialog,
+              confirm = "Take this project down? Its containers go; with the entry on, its volumes go too.",
+            }},
+          ],
+          empty = "No Compose project runs here.",
+        }}]},
+        {id = "volumes", title = "Volumes", icon = "database", body = [{collection = {
+          id = "volume-list", call = {method = docker.volumes, set = [{to = [all], from = true}, {to = [sizes], from = false}]}, key = [name], layout = table, search = true,
+          item = {title = [name], subtitle = [driver], time = [created_at]},
+          columns = [[name], [driver], [size_bytes], [containers], [projects], [created_at]],
+          actions = [
+            {action = {id = "measure", call = {method = volume, set = [{to = [], from = {item = [name]}}]}, label = "Measure", icon = "ruler"}},
+            {action = {
+              id = "remove", call = {method = remove_volume, set = [{to = [], from = {item = [name]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true,
+              confirm = "Remove this volume and its data? Refused while a container mounts it.",
+            }},
+          ],
+          commands = [{form = {id = "make-volume", call = {method = create_volume}, label = "Make a volume", icon = "plus", present = dialog, submit = "Make"}}],
+          empty = "This host has no volume.",
+        }}]},
+      ]}},
+    ],
+  })
+
+  // What the last apply left on the host.
+  view("applies", {
+    title = "Applies",
+    summary = "What the last apply left on the host. Applying starts from the host's page in Hosts.",
+    icon = "history",
+    width = medium,
+    body = [
+      {show = {id = "status", call = {method = host.status}, display = {each = [
+        {card = {id = "last-apply", title = "Last apply", icon = "history",
+          actions = [{link = {id = "apply", facet = "rookery.hosts", view = "host", label = "Apply from the host's page", icon = "play", emphasis = primary, input = {set = [{to = [], from = {item = [id]}}]}}}],
+          body = [{show = {id = "apply-fields", display = {fields = [[applied], [build]]}}}]}},
+        {card = {id = "applied-features", title = "Features applied", icon = "layers", body = [{show = {id = "feature-list", display = {fields = [[features]]}}}]}},
+      ]}}},
+      {text = {id = "where", text = "The jobs of each apply, with their log, are in rookery.jobs: open the host's page in Hosts and its Jobs tab. The profile's own revisions are in its profile.", role = caption}},
+    ],
+  })
+
+  // Heavy commands waiting their turn, links that programs asked to open, and windows on the desktop.
+  view("activity", {
+    title = "Activity",
+    summary = "Heavy commands waiting their turn, links that programs asked to open, and windows on the desktop.",
+    icon = "radar",
+    width = wide,
+    state = [{name = "tab", type = String, initial = "queue"}],
+    body = [{tabs = {id = "tabs", state = "tab", tabs = [
+      {id = "queue", title = "Queue", icon = "list-ordered", body = [{collection = {
+        id = "tiers", call = {method = queue.list}, path = [tiers], key = [name], layout = table,
+        item = {title = [name]}, columns = [[name], [limit], [running], [waiting]],
+        empty = "The queue has no tier.",
+      }}]},
+      {id = "links", title = "Links waiting for you", icon = "external-link", body = [{collection = {
+        id = "urls", call = {method = urls.watch}, key = [id], layout = table,
+        item = {title = [url], subtitle = [program], time = [at], person = [account]},
+        columns = [[url], [program], [account], [at]],
+        actions = [{action = {id = "dismiss", call = {method = dismiss, set = [{to = [], from = {item = [id]}}]}, label = "Dismiss", icon = "x"}}],
+        empty = "No program waits for you to open a link.",
+      }}]},
+      {id = "windows", title = "Windows", icon = "app-window", body = [{collection = {
+        id = "window-list", call = {method = watch_windows}, layout = table,
+        item = {title = [title], subtitle = [program], status = [action], time = [at]},
+        columns = [[title], [class], [program], [action], [rule], [at]],
+        empty = "No window opened.",
+      }}]},
+    ]}}],
+  })
+
+  // One terminal or process: its screen and output, and what to do with it.
   view("session", {
     title = "Session",
     summary = "One terminal or process: its screen and output, and what to do with it.",
+    icon = "square-terminal",
     input = SessionId,
+    width = wide,
+    state = [{name = "tab", type = String, initial = "screen"}],
     actions = [
-      {form = {call = {method = sessions.write, set = [{to = [session], from = {input = []}}]}, label = "Type into it", icon = "keyboard"}},
-      {form = {call = {method = terminals.send, set = [{to = [session], from = {input = []}}]}, label = "Paste text and press Enter", icon = "send"}},
-      {form = {call = {method = terminals.keys, set = [{to = [session], from = {input = []}}]}, label = "Press keys", icon = "command"}},
-      {form = {call = {method = terminals.wait, set = [{to = [session], from = {input = []}}]}, label = "Wait for it", icon = "hourglass"}},
-      {form = {call = {method = terminals.interrupt, set = [{to = [session], from = {input = []}}]}, label = "Press the stop key", icon = "octagon-x"}},
-      {form = {call = {method = terminals.put, set = [{to = [session], from = {input = []}}]}, label = "Put a file beside it", icon = "upload"}},
-      {form = {call = {method = resize, set = [{to = [session], from = {input = []}}]}, label = "Resize", icon = "move-diagonal"}},
-      {form = {call = {method = terminals.label, set = [{to = [session], from = {input = []}}]}, label = "Set labels", icon = "tags"}},
-      {form = {call = {method = terminals.keep, set = [{to = [session], from = {input = []}}]}, label = "Keep a shell when its program is lost", icon = "shield"}},
-      {action = {call = {method = adopt, set = [{to = [], from = {input = []}}]}, label = "Join it", icon = "user-plus"}},
-      {form = {call = {method = sessions.signal, set = [{to = [session], from = {input = []}}]}, label = "Send a signal", icon = "zap", intent = destructive, confirm = "Send this signal to the session's process group?"}},
-      {action = {call = {method = terminals.kill, set = [{to = [], from = {input = []}}]}, label = "End its program", icon = "square", intent = destructive, confirm = "End this terminal's program? The terminal stays, finished, with its screen."}},
-      {action = {call = {method = close, set = [{to = [], from = {input = []}}]}, label = "Close", icon = "x", intent = destructive, confirm = "Close this session and forget its output?", then = {view = ""}}},
-    ],
-    body = [
-      {record = {
-        call = {method = sessions.get, set = [{to = [], from = {input = []}}]},
-        item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
-        groups = [
-          {title = "Session", fields = [[id], [kind], [command], [cwd], [account], [owner], [participants], [started_at], [ended_at], [exit_code], [size], [output_bytes]]},
-          {title = "Terminal", fields = [[template], [keep], [lasting], [labels], [agent]]},
-        ],
-      }},
-      {section = {title = "Screen", summary = "A terminal's screen as text, read when you open this view.", body = [
-        {collection = {
-          call = {method = screen, set = [{to = [session], from = {input = []}}, {to = [ansi], from = {value = {bool = false}}}]},
-          path = [lines],
-          item = {title = []},
-          layout = log,
-          empty = "This session has no screen: it is a process, or it has not drawn anything.",
+      {form = {id = "type", call = {method = sessions.write, set = [{to = [session], from = {input = []}}]}, label = "Type into it", icon = "keyboard", emphasis = primary, present = dialog, submit = "Send"}},
+      {menu = {id = "send", label = "Send", icon = "send", items = [
+        {form = {id = "paste", call = {method = terminals.send, set = [{to = [session], from = {input = []}}]}, label = "Paste text and press Enter", icon = "send", present = dialog, submit = "Send"}},
+        {form = {id = "keys", call = {method = terminals.keys, set = [{to = [session], from = {input = []}}]}, label = "Press keys", icon = "command", present = dialog, submit = "Press"}},
+        {form = {id = "interrupt", call = {method = terminals.interrupt, set = [{to = [session], from = {input = []}}]}, label = "Press the stop key", icon = "octagon-x", present = dialog, submit = "Press"}},
+        {form = {id = "wait", call = {method = terminals.wait, set = [{to = [session], from = {input = []}}]}, label = "Wait for it", icon = "hourglass", present = dialog, submit = "Wait"}},
+        {form = {id = "put", call = {method = terminals.put, set = [{to = [session], from = {input = []}}]}, label = "Put a file beside it", icon = "upload", present = dialog, submit = "Put"}},
+      ]}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {action = {id = "join", call = {method = adopt, set = [{to = [], from = {input = []}}]}, label = "Join it", icon = "user-plus"}},
+        {form = {id = "resize", call = {method = resize, set = [{to = [session], from = {input = []}}]}, label = "Resize", icon = "move-diagonal", present = dialog}},
+        {form = {id = "labels", call = {method = terminals.label, set = [{to = [session], from = {input = []}}]}, label = "Set labels", icon = "tags", present = dialog}},
+        {form = {id = "keep", call = {method = terminals.keep, set = [{to = [session], from = {input = []}}]}, label = "Keep a shell when its program is lost", icon = "shield", present = dialog}},
+        {form = {
+          id = "signal", call = {method = sessions.signal, set = [{to = [session], from = {input = []}}]}, label = "Send a signal", icon = "zap", emphasis = danger, present = dialog,
+          confirm = "Send this signal to the session's process group?",
+        }},
+        {action = {
+          id = "end", call = {method = terminals.kill, set = [{to = [], from = {input = []}}]}, label = "End its program", icon = "square", emphasis = danger,
+          confirm = "End this terminal's program? The terminal stays, finished, with its screen.",
+        }},
+        {action = {
+          id = "close", call = {method = close, set = [{to = [], from = {input = []}}]}, label = "Close", icon = "x", emphasis = danger,
+          confirm = "Close this session and forget its output?", then = {view = "terminals"},
         }},
       ]}},
-      {section = {title = "Output", summary = "What the session wrote, from its start.", collapsed = true, body = [
-        {content = {call = {method = output, set = [{to = [session], from = {input = []}}]}, path = [text], media_type = "text/plain"}},
+    ],
+    body = [
+      {record = {id = "head", call = {method = sessions.get, set = [{to = [], from = {input = []}}]}, item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
+        groups = [{fields = [[kind], [command], [cwd], [participants], [exit_code], [size]], columns = 3}]}},
+      {tabs = {id = "tabs", state = "tab", tabs = [
+        {id = "screen", title = "Screen", icon = "monitor", body = [{collection = {
+          id = "lines", call = {method = screen, set = [{to = [session], from = {input = []}}, {to = [ansi], from = false}]}, path = [lines], layout = log,
+          item = {title = []},
+          empty = "This session has no screen: it is a process, or it has not drawn anything.",
+        }}]},
+        {id = "output", title = "Output", icon = "file-output", body = [{content = {id = "output-text", call = {method = output, set = [{to = [session], from = {input = []}}]}, path = [text], media_type = "text/plain"}}]},
+        {id = "details", title = "Details", icon = "info", body = [{show = {id = "details-fields", call = {method = sessions.get, set = [{to = [], from = {input = []}}]}, display = {fields = [[id], [started_at], [ended_at], [output_bytes], [template], [keep], [lasting], [labels], [agent]]}}}]},
       ]}},
     ],
   })
 
+  // A path on the host: what it is, and what a folder holds.
   view("path", {
     title = "Folder or file",
     summary = "A path on the host: what it is, and what a folder holds.",
+    icon = "folder",
     input = ListRequest,
+    width = wide,
     actions = [
-      {action = {call = {method = files.read, set = [{to = [path], from = {input = [path]}}]}, label = "Download", icon = "download"}},
-      {form = {
-        call = {method = rename},
-        initial = [{to = [from], from = {input = [path]}}],
-        label = "Rename or move",
-        icon = "pencil",
-        then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-      }},
-      {form = {
-        call = {method = files.write},
-        initial = [{to = [path], from = {input = [path]}}],
-        label = "Upload a file",
-        icon = "upload",
-      }},
-      {action = {
-        call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = {value = {bool = false}}}]},
-        label = "Remove",
-        icon = "trash-2",
-        intent = destructive,
-        confirm = "Remove this file, or this empty folder?",
-        then = {view = ""},
-      }},
-      {action = {
-        call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = {value = {bool = true}}}]},
-        label = "Remove with everything in it",
-        icon = "trash",
-        intent = destructive,
-        confirm = "Remove this folder and everything in it?",
-        then = {view = ""},
-      }},
-    ],
-    body = [
-      {record = {
-        call = {method = stat, set = [{to = [], from = {input = [path]}}]},
-        item = {title = [path], subtitle = [kind], time = [modified_at]},
-        groups = [{title = "Path", fields = [[kind], [size], [mode], [modified_at], [target]]}],
-      }},
-      {section = {title = "What it holds", summary = "For a folder.", body = [
-        {collection = {
-          call = {method = files.list, set = [{to = [], from = {input = []}}]},
-          path = [entries],
-          key = [path],
-          item = {title = [path], subtitle = [kind], time = [modified_at]},
-          columns = [[path], [kind], [size], [modified_at], [mode]],
-          layout = table,
-          open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-          empty = "Nothing in it: it is empty, or it is a file.",
+      {action = {id = "download", call = {method = files.read, set = [{to = [path], from = {input = [path]}}]}, label = "Download", icon = "download", emphasis = secondary}},
+      {form = {id = "upload", call = {method = files.write}, initial = [{to = [path], from = {input = [path]}}], label = "Upload a file", icon = "upload", emphasis = secondary, present = dialog, submit = "Upload"}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {
+          id = "rename", call = {method = rename}, initial = [{to = [from], from = {input = [path]}}], label = "Rename or move", icon = "pencil", present = dialog, submit = "Move",
+          then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+        }},
+        {action = {
+          id = "remove", call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = false}]}, label = "Remove", icon = "trash-2", emphasis = danger,
+          confirm = "Remove this file, or this empty folder?", then = {view = "files"},
+        }},
+        {action = {
+          id = "remove-all", call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = true}]}, label = "Remove with everything in it", icon = "trash", emphasis = danger,
+          confirm = "Remove this folder and everything in it?", then = {view = "files"},
         }},
       ]}},
     ],
+    body = [
+      {record = {id = "head", call = {method = stat, set = [{to = [], from = {input = [path]}}]}, item = {title = [path], subtitle = [kind], time = [modified_at]}, groups = [{fields = [[size], [mode], [target]], columns = 3}]}},
+      {collection = {
+        id = "entries", call = {method = files.list, set = [{to = [], from = {input = []}}]}, path = [entries], key = [path], layout = table, search = true,
+        item = {title = [path], subtitle = [kind], time = [modified_at]},
+        columns = [[path], [kind], [size], [modified_at], [mode]],
+        sort = [{path = [path], label = "Name"}, {path = [modified_at], label = "Changed", descending = true}, {path = [size], label = "Size", descending = true}],
+        open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
+        empty = "Nothing in it: it is empty, or it is a file.",
+      }},
+    ],
   })
 
+  // The host's shared desktop, drawn by the asset the host brings.
   view("desktop", {
     title = "Desktop",
     summary = "The host's shared desktop, drawn in a frame.",
     icon = "monitor",
-    body = [{embed = {web = "desktop", height = 640, fallback = [
+    fill = true,
+    body = [{embed = {id = "desktop", web = "desktop", height = 640, fallback = [
       {text = "The desktop is drawn by the host's own viewer, which this client does not run. Its ports are listed here: `rookery desktop` opens it in a remote desktop client, and `rookery forward` reaches a port."},
-      {collection = {call = {method = ports}, item = {title = [label], subtitle = [protocol]}, columns = [[port], [name], [protocol], [feature]], layout = table, empty = "This host forwards no port: add workstation/desktop to its profile."}},
+      {collection = {id = "ports", call = {method = ports}, item = {title = [label], subtitle = [protocol]}, columns = [[port], [name], [protocol], [feature]], layout = table, empty = "This host forwards no port: add workstation/desktop to its profile."}},
     ]}}],
   })
 
+  // A terminal on the host, drawn by the asset the host brings.
   view("terminal", {
     title = "Terminal",
     summary = "A terminal on the host, as the agent account.",
     icon = "terminal",
-    body = [{embed = {web = "terminal", height = 480, fallback = [
+    fill = true,
+    body = [{embed = {id = "terminal", web = "terminal", height = 480, fallback = [
       {text = "The terminal is drawn by the host's own viewer, which this client does not run. The terminals that run here are listed; `rookery session attach` joins one."},
-      {collection = {call = {method = sessions.list}, item = {title = [title], subtitle = [state]}, columns = [[title], [kind], [state], [started_at]], layout = table, empty = "No terminal runs on this host."}},
+      {collection = {id = "sessions", call = {method = sessions.list}, item = {title = [title], subtitle = [state]}, columns = [[title], [kind], [state], [started_at]], layout = table, empty = "No terminal runs on this host."}},
     ]}}],
   })
+
+  // The host is a workspace: one area, named by the facet's title, which is the host's name, under the Hosts of the hub.
+  nav("host", {kind = area, in = {node = "hosts", facet = "rookery.hosts"}, icon = "server", purpose = browse, keywords = ["host", "machine", "server"], open = {}})
+  nav("overview", {kind = page, in = {node = "host"}, title = "Overview", icon = "gauge", purpose = home, order = 0, open = {}})
+  nav("terminals", {kind = page, in = {node = "host"}, title = "Terminals", icon = "square-terminal", purpose = browse, order = 10, keywords = ["shell", "sessions"], open = {view = "terminals"}})
+  nav("files", {kind = page, in = {node = "host"}, title = "Files", icon = "folder-tree", purpose = browse, order = 20, keywords = ["folders", "download", "upload"], open = {view = "files"}})
+  nav("journal", {kind = page, in = {node = "host"}, title = "Journal", icon = "scroll-text", purpose = browse, order = 30, keywords = ["logs", "journalctl"], open = {view = "journal"}})
+  nav("units", {kind = page, in = {node = "host"}, title = "Units", icon = "cog", purpose = browse, order = 40, keywords = ["systemd", "services"], open = {view = "units"}})
+  nav("processes", {kind = page, in = {node = "host"}, title = "Processes", icon = "activity", purpose = browse, order = 50, keywords = ["top", "kill"], open = {view = "processes"}})
+  nav("network", {kind = page, in = {node = "host"}, title = "Network", icon = "network", purpose = browse, order = 60, keywords = ["ports", "listeners"], open = {view = "network"}})
+  nav("docker", {kind = page, in = {node = "host"}, title = "Docker", icon = "container", purpose = operate, order = 70, keywords = ["compose", "containers", "volumes"], open = {view = "docker"}})
+  nav("applies", {kind = page, in = {node = "host"}, title = "Applies", icon = "history", purpose = operate, order = 80, open = {view = "applies"}})
+  nav("activity", {kind = page, in = {node = "host"}, title = "Activity", icon = "radar", purpose = operate, order = 90, keywords = ["queue", "windows", "links"], open = {view = "activity"}})
 }

@@ -312,3 +312,45 @@ func TestDocumentsFacet(t *testing.T) {
 		}
 	})
 }
+
+// A project is a folder of the standard files facet. Calls through it and
+// Documents see the same pages and enforce the same grants.
+func TestProjectFolder(t *testing.T) {
+	const facet = "rookery.documents.files"
+	e := newPagesEnv(t)
+	e.grant(mo, e.project, api.LevelUse)
+	space, err := e.data.Space(e.ctx, api.Actor{Principal: mo}, data.SpaceRef{ID: &e.project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := "/" + space.Slug
+	p := root + "/Overview.md"
+	_, err = e.call(eve, facet, "Files.stat", value.Struct{0: root})
+	wantCode(t, "private project", err, status.NotFound)
+	cc := e.open(mo, facet, "Files.write", value.Struct{0: p, 1: value.Token(1), 2: true})
+	w := cc.Writer(e.ctx, 1)
+	if _, err := io.WriteString(w, "# Garden"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cc.Response(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	pages, err := e.docs.List(e.ctx, facets.SpaceURI(e.project))
+	if err != nil || len(pages) != 1 || pages[0].Title != "Overview" || pages[0].MediaType != documents.Markdown {
+		t.Fatalf("project pages: %+v %v", pages, err)
+	}
+	if _, err := e.docs.Edit(e.ctx, pages[0].ID, pages[0].Revision, documents.Content{Data: strings.NewReader("new")}, ada); err != nil {
+		t.Fatal(err)
+	}
+	cc = e.open(mo, facet, "Files.read", value.Struct{0: p})
+	b, err := io.ReadAll(readCtx{e.ctx, cc.Reader(0)})
+	if err != nil || string(b) != "new" {
+		t.Fatalf("read: %q %v", b, err)
+	}
+	if err := cc.Wait(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+}

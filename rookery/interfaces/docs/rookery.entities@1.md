@@ -4,9 +4,9 @@
 
 The things apps register by URI so others can resolve, search, read and reference them.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.entities on node rookery
-- Hash: `013d410ec2c7b4c9042fd4774e48f9dfb732e20a6ca4a7343cc22eae474ddacd3c`
+- Hash: `015f83f9cd7c3a7e00ac59f2913770299029449fba0506dc29320050a73a10a89a`
 - Vectors: [vectors/rookery.entities@1.json](../vectors/rookery.entities@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

@@ -4,9 +4,9 @@
 
 The record of what was done, by whom, to what.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.audit on node rookery
-- Hash: `01e767a3925191c54155b45d2e018e60957c80d9df176983293bb9dca4b4597c81`
+- Hash: `01735702a69e0ece3851a6303725686c49b75780de919700ecb1dda069052c94fd`
 - Vectors: `rookery/interfaces/vectors/rookery.audit@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

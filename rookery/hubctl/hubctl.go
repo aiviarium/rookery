@@ -27,6 +27,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/filesiface"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -305,7 +306,7 @@ func (c *Controller) dialNode(ctx context.Context, link rk.HubLink) (*node.Node,
 		Session: c.o.Session, Logger: c.log,
 		// The hub's document holds no interface documents: the node brings
 		// those of the facets it publishes.
-		Interfaces: interfaces.Docs(append(interfaces.Rookery(), interfaces.Platform()...)...)})
+		Interfaces: append(interfaces.Docs(append(interfaces.Rookery(), interfaces.Platform()...)...), filesiface.Interface())})
 	for _, f := range c.o.Facets {
 		if _, err := n.Add(ctx, f); err != nil {
 			return nil, err

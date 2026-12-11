@@ -3,14 +3,14 @@
 // desktop and its files in the explorer, over the calls of the hosts' facets.
 import type * as vscode from 'vscode'
 import { messageOf, type Calls } from './common'
-import { HostFiles, SCHEME } from './files'
 import { forward, type Forward } from './forward'
-import { homeOf, listHosts, portsOf, type Host } from './hosts'
+import { listHosts, portsOf, type Host } from './hosts'
 import { pseudoterminal } from './pty'
 import { terminals } from './session'
 
 /** What a module is given as its bridge: the calls, and the views it may open. */
 export interface ModuleBridge extends Calls {
+  context: { hub: string }
   open(target: { facet?: string; view?: string; input?: unknown }): Promise<void>
 }
 
@@ -53,8 +53,6 @@ export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.D
     const items: Entry<Host>[] = online.map((h) => ({ label: h.name, description: h.sessions ? `${h.sessions} sessions` : '', value: h }))
     return (await api.window.showQuickPick(items, { placeHolder }))?.value
   }
-
-  const hostUri = (host: Host, path: string) => api.Uri.from({ scheme: SCHEME, authority: host.name, path })
 
   command(commands.terminal, async () => {
     const host = await pickHost('Open a terminal on which host?')
@@ -128,21 +126,19 @@ export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.D
     if (host) await bridge.open({ facet: host.facet, view: 'desktop' })
   })
 
-  const files = new HostFiles(api, bridge, async (name) => {
-    const host = (await bridge.call('getByName', name)) as Host
-    return host.facet
-  })
-  subscriptions.push(api.workspace.registerFileSystemProvider(SCHEME, files, { isCaseSensitive: true }))
-  // A window that keeps a host's folder resolves it before the module is back; show it once the provider is.
-  if (api.workspace.workspaceFolders?.some((f: { uri: { scheme: string } }) => f.uri.scheme === SCHEME)) {
-    void api.commands.executeCommand('workbench.files.action.refreshFilesExplorer')
-  }
-
   command(commands.addFolder, async () => {
     const host = await pickHost('Add the files of which host?')
     if (!host) return
-    const home = await homeOf(bridge, host)
-    api.workspace.updateWorkspaceFolders(api.workspace.workspaceFolders?.length ?? 0, 0, { uri: hostUri(host, home), name: host.name })
+    const { home, filesFacet } = host.home && host.filesFacet ? host : await bridge.call('Host.status', undefined, host.facet) as Host
+    if (!home || !filesFacet) throw new Error('This host does not offer a files folder. Update its agent and try again.')
+    const uri = api.Uri.from({ scheme: 'sparrow', authority: new URL(bridge.context.hub).host.toLowerCase(), path: `/${filesFacet}${home}` })
+    if (api.workspace.workspaceFolders?.some((folder) => folder.uri.toString() === uri.toString())) {
+      await api.commands.executeCommand('workbench.view.explorer')
+      return
+    }
+    if (!api.workspace.updateWorkspaceFolders(api.workspace.workspaceFolders?.length ?? 0, 0, { uri, name: host.name })) {
+      throw new Error('Could not add the folder to this workspace.')
+    }
   })
 
   const menu: [string, string][] = [

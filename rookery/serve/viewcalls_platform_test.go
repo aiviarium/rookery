@@ -35,6 +35,7 @@ var platformEntered = map[string]map[string]any{
 	"rookery.settings.set":                {"scope": "global", "value": map[string]any{"text": "Lab"}},
 	"rookery.settings.reset":              {"scope": "global"},
 	"rookery.audit.list":                  {"failedOnly": false, "actions": []any{}},
+	"rookery.audit.record":                {"action": "test.updated", "details": map[string]any{}},
 	"rookery.audit.follow":                {},
 	"rookery.notify.answer":               {"action": "ok"},
 	"rookery.notify.setPreference":        {"kind": "test.note", "muted": false, "native": false},
@@ -137,6 +138,8 @@ func TestPlatformViewCallsReachTheirFacets(t *testing.T) {
 		t.Fatalf("a space states its uri, got %v", space)
 	}
 	entered["rookery.documents.createText"]["parent"] = uri
+	entered["rookery.spaces.link"] = map[string]any{"space": space["id"], "uri": uri}
+	r.state = map[string]any{"rookery.documents.place": uri, "rookery.access.resource": uri, "rookery.events.names": []any{"test.*"}}
 	entered["rookery.access.grant"]["resource"] = uri
 	entered["rookery.access.grants"][""] = uri
 	entered["rookery.documents.list"][""] = uri
@@ -150,10 +153,11 @@ func TestPlatformViewCallsReachTheirFacets(t *testing.T) {
 	for _, f := range facets {
 		r.open(f, "", nil)
 	}
+	r.open("rookery.spaces", "home", nil)
 	r.press()
 	t.Logf("the calls:\n%s", strings.Join(r.calls, "\n"))
 	for _, v := range []string{"rookery.users user", "rookery.groups group", "rookery.groups principal", "rookery.access give", "rookery.access resource",
-		"rookery.settings namespace", "rookery.settings setting", "rookery.spaces space", "rookery.documents of", "rookery.documents document",
+		"rookery.settings namespace", "rookery.settings setting", "rookery.spaces space", "rookery.messages of-space", "rookery.machines glance", "rookery.hosts glance", "rookery.jobs glance", "rookery.documents of", "rookery.documents document",
 		"rookery.messages new-channel", "rookery.messages conversation", "rookery.messages message", "rookery.messages thread", "rookery.data rows"} {
 		if !r.openedView(v) {
 			t.Errorf("no link opened the view %s", v)

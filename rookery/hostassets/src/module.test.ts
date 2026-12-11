@@ -26,7 +26,7 @@ async function setup(listed = hosts) {
         list: (i: { after?: unknown }) => (i.after === undefined ? { hosts: listed.slice(0, 2), next: 'p2' } : { hosts: listed.slice(2) }),
         getByName: (n: string) => listed.find((h) => h.name === n) ?? (() => { throw problem('Not Found', 404) })(),
         ports: () => [port(5901, 'vnc', 'vnc'), port(6080, 'novnc', 'http')],
-        'Host.status': () => ({ roots: [{ path: '/home/agent', writable: true }] }),
+        'Host.status': () => ({ home: '/home/agent', filesFacet: STUDIO + '.files' }),
         'Sessions.list': () => [{ id: 'old', kind: 'terminal', state: 'running', title: 'Build', startedAt: '2026-01-01T00:00:00Z' }],
         'Sessions.open': () => ({ id: 'new-1', kind: 'terminal', state: 'running' }),
       },
@@ -39,10 +39,10 @@ async function setup(listed = hosts) {
   return { bridge, v, log: v.log, remotes, attached, disposable, run }
 }
 
-test('registers its commands, a file system for host files and a status bar item, and removes them again', async () => {
+test('registers its commands and a status bar item, and removes them again', async () => {
   const { log, disposable } = await setup()
   assert.deepEqual([...log.commands.keys()].sort(), Object.values(commands).sort())
-  assert.ok(log.providers.has('rookery-host'))
+  assert.equal(log.providers.size, 0)
   assert.deepEqual([log.bar.text, log.bar.command, log.bar.shown], ['$(remote) Rookery hosts', commands.menu, true])
   disposable.dispose()
   assert.equal(log.commands.size, 0)
@@ -109,12 +109,17 @@ test('opens the host desktop view on the hub', async () => {
   assert.deepEqual(bridge.opened, [{ facet: STUDIO, view: 'desktop' }])
 })
 
-test('adds the home of a host to the workspace as a rookery-host folder', async () => {
-  const { log, run } = await setup()
+test('adds the home of a host to the workspace as a Sparrow folder', async () => {
+  const { log, run, v } = await setup()
   log.answers.push('studio')
   await run(commands.addFolder)
   const [at, remove, folder] = log.folders[0] as [number, number, { uri: { toString(): string }; name: string }]
-  assert.deepEqual([at, remove, folder.uri.toString(), folder.name], [0, 0, 'rookery-host://studio/home/agent', 'studio'])
+  assert.deepEqual([at, remove, folder.uri.toString(), folder.name], [0, 0, `sparrow://hub.test/${STUDIO}.files/home/agent`, 'studio'])
+  v.raw.workspace.workspaceFolders = [folder]
+  log.answers.push('studio')
+  await run(commands.addFolder)
+  assert.equal(log.folders.length, 1, 'a workspace never holds the same home twice')
+  assert.deepEqual(log.errors, [])
 })
 
 test('offers the commands from the status bar menu', async () => {

@@ -4,9 +4,9 @@
 
 An engine adapter on the nest's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: host.<id>.prov.<plugin>.<type>, published by a node's rookeryd for each provisioner type its features offer
-- Hash: `01b2c3d8b2a2394569ce2ec86e7e1b5cf2c4e3d3980b98fa339b6f903837d798bf`
+- Hash: `017fd2e320ea5fc3fb3eb99b61878a29f15ded5d1d6a53effc66fa9739eb16f449`
 - Vectors: [vectors/rookery.provisioner@1.json](../vectors/rookery.provisioner@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

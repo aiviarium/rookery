@@ -4,9 +4,9 @@
 
 An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply, its actions' availability and the last account result). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: host.&lt;id>.f2.&lt;plugin>.&lt;feature>, published by rookeryd for each feature its last apply applied
-- Hash: `01b65ec38bd29978ba8bca7c70a5442d34130a8acd2cab6d54dba5e04a910d8569`
+- Hash: `01cd3abc24c3b95085293d94e19b907a17dbba108be6550cbfa810cbc251fe6908`
 - Vectors: `rookery/interfaces/vectors/rookery.feature@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

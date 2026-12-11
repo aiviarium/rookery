@@ -4,9 +4,9 @@
 
 Values by key with revisions, for a namespace's own state, globally, per space or per person.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.storage on node rookery
-- Hash: `010f8120a999c5c8470cda13d435f1c6db258113702ee12af9433b680af1ef39c9`
+- Hash: `018ff00c80e57990f113854eee0cad1807d4c7b9049c59b69bb9e950d00b87c6fa`
 - Vectors: [vectors/rookery.storage@1.json](../vectors/rookery.storage@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

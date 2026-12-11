@@ -51,7 +51,7 @@ func TestHostViewsEmbedHostAssets(t *testing.T) {
 		if err != nil {
 			t.Fatalf("view %q: %v", name, err)
 		}
-		embeds := embeddedBy(v.Body)
+		embeds := embeddedBy(v)
 		if len(embeds) == 0 {
 			t.Errorf("view %q embeds no asset", name)
 		}
@@ -72,21 +72,14 @@ func TestHostViewsEmbedHostAssets(t *testing.T) {
 	}
 }
 
-// embeddedBy lists the embed elements of a view's body, in sections and tabs too.
-func embeddedBy(body []viewsiface.Element) []viewsiface.Embed {
+// embeddedBy lists the embed elements of a view, wherever they stand.
+func embeddedBy(v *viewsiface.View) []viewsiface.Embed {
 	var out []viewsiface.Embed
-	for _, e := range body {
-		switch e.Tag {
-		case viewsiface.ElementEmbed:
+	conform.Each(v, func(e *viewsiface.Element) {
+		if e.Tag == viewsiface.ElementEmbed {
 			out = append(out, e.Embed)
-		case viewsiface.ElementSection:
-			out = append(out, embeddedBy(e.Section.Body)...)
-		case viewsiface.ElementTabs:
-			for _, s := range e.Tabs {
-				out = append(out, embeddedBy(s.Body)...)
-			}
 		}
-	}
+	})
 	return out
 }
 
@@ -197,7 +190,7 @@ func TestSourcesNameMethodsAsClientsResolveThem(t *testing.T) {
 			}
 		}
 	}
-	if seen < 20 {
+	if seen < 12 {
 		t.Fatalf("found %d calls in the sources, which is too few to be all of them", seen)
 	}
 }

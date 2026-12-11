@@ -4,9 +4,9 @@
 
 The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.
 
-- Version: 1.4.0
+- Version: 1.5.0
 - Implemented by: rookery.machines on node rookery
-- Hash: `01e34084dcc8ba4801a2683a89a68d8d4646bb21d4964dee78af0ebe1898051fd8`
+- Hash: `011e97dbe0afd55136371943be5d572b6c710ad5c9bc046044542f23999ae135a9`
 - Vectors: `rookery/interfaces/vectors/rookery.machines@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -273,6 +273,7 @@ struct 128. A machine a provisioner made.
 | 11 | `problem` | [Failure](#rookery_machines_v1_failure), optional | What went wrong last, until it is fixed, with Rookery's error detail. A failed machine keeps its engine machine (external_id) and its host for its log and a retry, until it is destroyed. |
 | 12 | `level` | [Level](#rookery_machines_v1_level) | The caller's level on it. |
 | 13 | `spaces` | list&lt;[SpaceId](#rookery_machines_v1_spaceid)>, optional | The spaces it is linked to that the caller may view (rookery.spaces link), by id. |
+| 14 | `uri` | [Uri](#rookery_machines_v1_uri), optional | Its address for access, jobs and the audit record, machine://&lt;32 hex digits>. |
 
 ### MachineQuery {#rookery_machines_v1_machinequery}
 

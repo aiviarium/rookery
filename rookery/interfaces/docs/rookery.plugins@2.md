@@ -4,9 +4,9 @@
 
 Plugin sources pinned by commit, which follow a ref or published releases, take their plugins from a release's archive or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.
 
-- Version: 2.10.0
+- Version: 2.11.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `018bbbb6a4216665b6b77654b8e64f51cb196a99fb521af5df77ab4c4f01d5abd6`
+- Hash: `011a052face4d76fc79c03826b7d6782131ad976ffecbd670d2a12d562669beb3a`
 - Vectors: [vectors/rookery.plugins@2.json](../vectors/rookery.plugins@2.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

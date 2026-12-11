@@ -4,9 +4,9 @@
 
 Rows of the collections apps declare, queried with structured filters, aggregates, history and batches; live queries and change feeds as streams.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.data on node rookery
-- Hash: `01106cccea942349228dbf19e53126b8b67bdc3d505c03e5d6bbc2798d4c8afe5e`
+- Hash: `010beb4e2dd71f1e4c87fbe64a0a7367ba4943b5fc71d6a2cbd402dc03943ab887`
 - Vectors: [vectors/rookery.data@1.json](../vectors/rookery.data@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.

@@ -167,7 +167,7 @@ Reference: type {
   dangling: Bool
 }
 
-rookery_entities_v1: sparrow.interface("rookery.entities", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_entities_v1: sparrow.interface("rookery.entities", version = "1.1.0", case = camel, doc_key = "doc") {
   service(entities, id = 0, name = "Entities") {
     register = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "permission_denied"])
@@ -220,23 +220,26 @@ rookery_entities_v1: sparrow.interface("rookery.entities", version = "1.0.0", ca
 /// Entities that apps register, each of a scheme its app declares.
 @display("Entities")
 @icon("tag")
-rookery_entities: sparrow.facet("rookery.entities", version = "1.0.0", case = camel, implements = rookery_entities_v1) {
+rookery_entities: sparrow.facet("rookery.entities", version = "1.1.0", case = camel, implements = rookery_entities_v1) {
+  annotation("sparrow.category", "Data")
+
   // Things of every app, found by words, as far as the caller may view them.
   view("", {
     title = "Search",
     summary = "Find documents, conversations, people and whatever else apps register, by what they are called or hold.",
-    body = [
-      {collection = {
-        call = {method = search},
-        path = [hits],
-        key = [entity, uri],
-        filters = [{path = [text], label = "Words", help = "What the things are called or hold."}],
-        item = {title = [entity, title], subtitle = [entity, subtitle], time = [entity, updated_at]},
-        columns = [[entity, title], [entity, scheme], [entity, subtitle], [entity, space], [entity, updated_at], [snippet]],
-        layout = table,
-        empty = "Nothing matches. Try other words.",
-      }},
-    ],
+    icon = "search",
+    width = wide,
+    body = [{collection = {
+      id = "hits", call = {method = search}, path = [hits], key = [entity, uri], layout = table, density = compact,
+      page = {token = [after], next = [next]},
+      filters = [{path = [text], label = "Words", help = "What the things are called or hold."}, {path = [schemes], help = "Narrow to kinds of things, such as space or doc."}],
+      item = {title = [entity, title], subtitle = [entity, subtitle], time = [entity, updated_at]},
+      columns = [[entity, title], [entity, scheme], [entity, subtitle], [entity, space], [entity, updated_at], [snippet]],
+      empty = "Nothing matches. Try other words.",
+    }}],
     rest = "More",
   })
+
+  nav("search", {kind = page, title = "Search", icon = "search", purpose = browse, group = "Data", order = 500, keywords = ["find", "entities"],
+    summary = "Find anything registered, by words.", open = {view = ""}})
 }

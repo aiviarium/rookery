@@ -8,6 +8,8 @@ export interface Host {
   facet: string
   state: string
   sessions?: number
+  home?: string
+  filesFacet?: string
 }
 
 export interface ForwardPort {
@@ -42,12 +44,4 @@ export async function listHosts(bridge: Calls): Promise<Host[]> {
 /** The ports a host's features forward, which `ports` lists. */
 export async function portsOf(bridge: Calls, host: Host): Promise<ForwardPort[]> {
   return ((await bridge.call('ports', undefined, host.facet)) as ForwardPort[] | null) ?? []
-}
-
-/** The agent's home on the host, where its first file root starts. */
-export async function homeOf(bridge: Calls, host: Pick<Host, 'facet'>): Promise<string> {
-  const status = (await bridge.call('Host.status', undefined, host.facet)) as { roots?: { path: string }[] }
-  const home = status.roots?.[0]?.path
-  if (!home) throw new Error('the host offers no files')
-  return home
 }

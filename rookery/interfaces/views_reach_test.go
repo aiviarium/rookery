@@ -24,61 +24,10 @@ import (
 // allowed is a caller who may call every method.
 func allowed(*schema.Method) bool { return true }
 
-// walk calls f for each element of es and of the elements it holds.
+// walkElements calls f for each element of es and of the elements they hold.
 func walkElements(es []viewsiface.Element, f func(*viewsiface.Element)) {
-	for i := range es {
-		e := &es[i]
-		f(e)
-		switch e.Tag {
-		case viewsiface.ElementShow:
-			walkDisplay(e.Show.Display, f)
-		case viewsiface.ElementForm:
-			walkForm(&e.Form, f)
-		case viewsiface.ElementAction:
-			walkDisplay(e.Action.Result, f)
-		case viewsiface.ElementSection:
-			walkElements(e.Section.Body, f)
-		case viewsiface.ElementTabs:
-			for _, s := range e.Tabs {
-				walkElements(s.Body, f)
-			}
-		case viewsiface.ElementCollection:
-			walkCollection(&e.Collection, f)
-		case viewsiface.ElementRecord:
-			walkElements(e.Record.Actions, f)
-		case viewsiface.ElementContent:
-			walkElements(e.Content.Actions, f)
-		case viewsiface.ElementEmbed:
-			walkElements(e.Embed.Fallback, f)
-		}
-	}
-}
-
-func walkDisplay(d *viewsiface.Display, f func(*viewsiface.Element)) {
-	if d != nil {
-		walkElements(d.Each, f)
-	}
-}
-
-func walkForm(x *viewsiface.Form, f func(*viewsiface.Element)) {
-	walkDisplay(x.Result, f)
-	for _, fd := range x.Fields {
-		if fd.Options != nil {
-			walkCollection(fd.Options, f)
-		}
-	}
-}
-
-func walkCollection(c *viewsiface.Collection, f func(*viewsiface.Element)) {
-	walkElements(c.Actions, f)
-	if c.Add != nil {
-		walkForm(c.Add, f)
-	}
-	for _, fd := range c.Filters {
-		if fd.Options != nil {
-			walkCollection(fd.Options, f)
-		}
-	}
+	v := &viewsiface.View{Body: es}
+	conform.Each(v, f)
 }
 
 // reached is what a person can get to from the main view of one facet.
@@ -139,12 +88,19 @@ func (fv *facetViews) methodName(id uint64) string {
 	return fmt.Sprint(id)
 }
 
-// reach follows the links of the main view, as far as they stay in the facet.
+// reach follows the links of the navigation and the main view, as far as they stay in the facet.
 func (fv *facetViews) reach(t *testing.T) reached {
 	t.Helper()
 	out := reached{methods: map[string]bool{}}
 	seen := map[string]bool{}
 	queue := []string{""}
+	for _, n := range viewsiface.AuthoredNodes(fv.f.Annotations) {
+		conform.Each(&n, func(l *viewsiface.ViewLink) {
+			if l.Facet == nil {
+				queue = append(queue, l.View)
+			}
+		})
+	}
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
@@ -158,59 +114,14 @@ func (fv *facetViews) reach(t *testing.T) reached {
 			continue
 		}
 		out.views = append(out.views, name)
-		visit := func(e *viewsiface.Element) {
-			var calls []*viewsiface.Call
-			var links []*viewsiface.ViewLink
-			switch e.Tag {
-			case viewsiface.ElementShow:
-				calls = append(calls, e.Show.Call)
-			case viewsiface.ElementForm:
-				calls = append(calls, &e.Form.Call, e.Form.Load)
-				links = append(links, e.Form.Then)
-				for _, fd := range e.Form.Fields {
-					if fd.Options != nil {
-						calls = append(calls, fd.Options.Call)
-						links = append(links, fd.Options.Open)
-					}
-				}
-			case viewsiface.ElementAction:
-				calls = append(calls, &e.Action.Call)
-				links = append(links, e.Action.Then)
-			case viewsiface.ElementLink:
-				links = append(links, &e.Link)
-			case viewsiface.ElementCollection:
-				calls = append(calls, e.Collection.Call)
-				links = append(links, e.Collection.Open)
-				if e.Collection.Add != nil {
-					calls = append(calls, &e.Collection.Add.Call, e.Collection.Add.Load)
-					links = append(links, e.Collection.Add.Then)
-				}
-				for _, fd := range e.Collection.Filters {
-					if fd.Options != nil {
-						calls = append(calls, fd.Options.Call)
-						links = append(links, fd.Options.Open)
-					}
-				}
-			case viewsiface.ElementRecord:
-				calls = append(calls, e.Record.Call)
-			case viewsiface.ElementContent:
-				calls = append(calls, e.Content.Call)
-			case viewsiface.ElementMetric:
-				calls = append(calls, e.Metric.Call)
-			}
-			for _, c := range calls {
-				if c != nil {
-					out.methods[fv.methodName(c.Method)] = true
-				}
-			}
-			for _, l := range links {
-				if l != nil && l.Facet == nil {
-					queue = append(queue, l.View)
-				}
+		for _, c := range callsOf(v) {
+			out.methods[fv.methodName(c.Method)] = true
+		}
+		for _, l := range linksOf(v) {
+			if l.Facet == nil {
+				queue = append(queue, l.View)
 			}
 		}
-		walkElements(v.Actions, visit)
-		walkElements(v.Body, visit)
 	}
 	sort.Strings(out.views)
 	return out
@@ -415,35 +326,14 @@ var notOffered = map[string][]string{
 func drawnBy(t *testing.T, fv *facetViews) map[string]bool {
 	t.Helper()
 	out := map[string]bool{}
-	visit := func(e *viewsiface.Element) {
-		var calls []*viewsiface.Call
-		switch e.Tag {
-		case viewsiface.ElementShow:
-			calls = append(calls, e.Show.Call)
-		case viewsiface.ElementForm:
-			calls = append(calls, &e.Form.Call, e.Form.Load)
-		case viewsiface.ElementAction:
-			calls = append(calls, &e.Action.Call)
-		case viewsiface.ElementCollection:
-			calls = append(calls, e.Collection.Call)
-			if e.Collection.Add != nil {
-				calls = append(calls, &e.Collection.Add.Call)
-			}
-		case viewsiface.ElementRecord:
-			calls = append(calls, e.Record.Call)
-		}
-		for _, c := range calls {
-			if c != nil {
-				out[fv.methodName(c.Method)] = true
-			}
+	add := func(v *viewsiface.View) {
+		for _, c := range callsOf(v) {
+			out[fv.methodName(c.Method)] = true
 		}
 	}
-	main := viewsiface.Derive(fv.f, nil, allowed)
-	walkElements(main.Body, visit)
+	add(viewsiface.Derive(fv.f, nil, allowed))
 	for _, n := range viewsiface.ThingViews(fv.f, allowed) {
-		v := viewsiface.DeriveThing(fv.f, n, allowed)
-		walkElements(v.Actions, visit)
-		walkElements(v.Body, visit)
+		add(viewsiface.DeriveThing(fv.f, n, allowed))
 	}
 	return out
 }
@@ -467,12 +357,12 @@ func TestEveryDrawnMethodIsReachable(t *testing.T) {
 				}
 			}
 			if len(missing) > 0 {
-				t.Errorf("no view of %s that its main view leads to names %s", d.Name, strings.Join(missing, ", "))
+				t.Errorf("no view of %s reached from its navigation or main view names %s", d.Name, strings.Join(missing, ", "))
 			}
 			// Every view the facet authors can be reached.
 			for n := range fv.authored {
 				if !slices.Contains(reach.views, n) && !crossTargets()[d.Name+" "+n] {
-					t.Errorf("the view %q of %s is linked from no view that its main view leads to, nor from another facet's", n, d.Name)
+					t.Errorf("the view %q of %s is unreachable through navigation, the main view or another facet", n, d.Name)
 				}
 			}
 			// What a client cannot draw is what this file says, no more and no less.
@@ -497,32 +387,17 @@ func TestEveryDrawnMethodIsReachable(t *testing.T) {
 // crossTargets are the views, as "facet view", that a view of another facet links to.
 var crossTargets = sync.OnceValue(func() map[string]bool {
 	out := map[string]bool{}
-	for _, a := range authoredFacets() {
-		for _, raw := range viewsiface.Authored(conform.Facet(a.def, "").Annotations) {
+	for _, d := range interfaces.All() {
+		for _, raw := range viewsiface.Authored(conform.Facet(d, "").Annotations) {
 			v, err := viewsiface.Decode(raw)
 			if err != nil {
 				continue
 			}
-			visit := func(e *viewsiface.Element) {
-				var links []*viewsiface.ViewLink
-				switch e.Tag {
-				case viewsiface.ElementLink:
-					links = append(links, &e.Link)
-				case viewsiface.ElementAction:
-					links = append(links, e.Action.Then)
-				case viewsiface.ElementForm:
-					links = append(links, e.Form.Then)
-				case viewsiface.ElementCollection:
-					links = append(links, e.Collection.Open)
-				}
-				for _, l := range links {
-					if l != nil && l.Facet != nil && l.Facet.Tag == viewsiface.SourceValue {
-						out[l.Facet.Value.Text+" "+l.View] = true
-					}
+			for _, l := range linksOf(v) {
+				if l.Facet != nil && l.Facet.Tag == viewsiface.SourceValue {
+					out[l.Facet.Value.Text+" "+l.View] = true
 				}
 			}
-			walkElements(v.Actions, visit)
-			walkElements(v.Body, visit)
 		}
 	}
 	return out

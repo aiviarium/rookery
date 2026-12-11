@@ -4,9 +4,9 @@
 
 The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.
 
-- Version: 1.10.0
+- Version: 1.11.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `01194f4012f019fc203408a542b8e0ec77ef7f793d43c3d42fde1cd791acfc1283`
+- Hash: `013b24f7123ee4e2f329bff5c1da7f89b95591933e2c8b0425f7e5f1688d0a4a18`
 - Vectors: `rookery/interfaces/vectors/rookery.hosts@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -186,6 +186,9 @@ struct 130. A host as Rookery knows it.
 | 19 | `quarantined` | list&lt;[QuarantinedFacet](#rookery_hosts_v1_quarantinedfacet)>, optional | Facets of the host the hub quarantined rather than admitting, each with why. |
 | 20 | `capabilities` | list&lt;[HostCapability](#rookery_hosts_v1_hostcapability)>, optional | What a client can offer on it, each with whether the hub serves it now. Read from the hub's live schema, never from Rookery's records alone. |
 | 21 | `spaces` | list&lt;[SpaceId](#rookery_hosts_v1_spaceid)>, optional | The spaces it is linked to that the caller may view (rookery.spaces link), by id. A project carries its hosts this way. |
+| 22 | `uri` | [Uri](#rookery_hosts_v1_uri), optional | Its address for access, jobs and the audit record, host://&lt;32 hex digits>. |
+| 23 | `filesFacet` | string, optional | The facet that serves its files as sparrow.files, host.&lt;32 hex digits>.files, whose paths are the host's own. |
+| 24 | `home` | string, optional | The agent account's home folder, in that facet, where its files open. Absent until Rookery has read the host's status. |
 
 ### HostQuery {#rookery_hosts_v1_hostquery}
 

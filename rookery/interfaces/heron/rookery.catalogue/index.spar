@@ -76,7 +76,7 @@ SearchResult: type {
   note?: String
 }
 
-rookery_catalogue_v1: sparrow.interface("rookery.catalogue", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_catalogue_v1: sparrow.interface("rookery.catalogue", version = "1.1.0", case = camel, doc_key = "doc") {
   service(catalogue, id = 0, name = "Catalogue") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument"])
@@ -100,34 +100,31 @@ rookery_catalogue_v1: sparrow.interface("rookery.catalogue", version = "1.0.0", 
 /// The curated package catalogue, and a search across it and a host.
 @display("Catalogue")
 @icon("library")
-rookery_catalogue: sparrow.facet("rookery.catalogue", version = "1.0.0", case = camel, implements = rookery_catalogue_v1) {
+rookery_catalogue: sparrow.facet("rookery.catalogue", version = "1.1.0", case = camel, implements = rookery_catalogue_v1) {
+  annotation("sparrow.category", "Operations")
+
   view("", {
     title = "Catalogue",
     summary = "The packages Rookery offers to put on a host, and a search of a package source on a host.",
+    icon = "library",
+    width = wide,
     rest = "More",
-    actions = [
-      {form = {
-        call = {method = search},
-        label = "Search a package source",
-        icon = "search",
-      }},
-    ],
-    body = [
-      {collection = {
-        call = {method = list},
-        path = [items],
-        key = [id],
-        query = [text],
-        filters = [
-          {path = [group], label = "Group", help = "Only this group, such as office or cli."},
-          {path = [sources], label = "Sources", help = "Only these sources, such as apt or npm. Empty: every source."},
-        ],
-        page = {token = [cursor], next = [next]},
-        item = {title = [label], subtitle = [id], summary = [description], badges = [[group]]},
-        columns = [[label], [id], [group], [description], [size], [curated]],
-        layout = table,
-        empty = "The catalogue has no entry that matches.",
-      }},
-    ],
+    actions = [{form = {
+      id = "search", call = {method = search}, label = "Search a package source", icon = "search", emphasis = secondary, present = sheet, submit = "Search", result = {path = [items], fields = [[label], [id], [description], [installed]]},
+    }}],
+    body = [{collection = {
+      id = "entries", call = {method = list}, path = [items], key = [id], layout = table, density = compact, query = [text],
+      page = {token = [cursor], next = [next]},
+      filters = [
+        {path = [group], label = "Group", help = "Only this group, such as office or cli."},
+        {path = [sources], label = "Sources", help = "Only these sources, such as apt or npm. Empty: every source."},
+      ],
+      item = {title = [label], subtitle = [id], summary = [description], badges = [[group]]},
+      columns = [[label], [id], [group], [description], [size], [curated]],
+      empty = "The catalogue has no entry that matches.",
+    }}],
   })
+
+  nav("catalogue", {kind = page, title = "Catalogue", icon = "library", purpose = configure, group = "Operations", order = 730, keywords = ["packages", "apt", "npm"],
+    summary = "The packages offered to hosts.", open = {view = ""}})
 }

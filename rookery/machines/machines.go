@@ -118,7 +118,7 @@ func (f *machinesFacet) info(ctx context.Context, c rk.Actor, r store.Machine, l
 	m := map[string]any{"id": value.UUID(r.ID), "name": r.Name, "provisioner": r.Provisioner,
 		"state": f.t.Enum("MachineState." + orUnknown(state)), "endpoints": machine.EndpointsOut(f.t, r.Endpoints),
 		"arguments": args, "createdAt": r.CreatedAt,
-		"level": f.t.Enum("Level." + level.String())}
+		"level": f.t.Enum("Level." + level.String()), "uri": store.URI(r.ID)}
 	if r.Host != nil {
 		m["host"] = value.UUID(*r.Host)
 	}

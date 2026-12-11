@@ -58,6 +58,7 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 	}
 	f := map[string]any{"id": id, "hostname": hostname(), "version": d.o.Version, "os": d.osInfo(), "bootedAt": bootedAt(),
 		"type": d.t.Enum("HostType." + typ), "features": features, "roots": roots, "sessions": uint64(d.sessions.running() + d.terms.running(ctx))}
+	f["filesFacet"], f["home"] = FilesFacet(d.Node()), d.filesHome()
 	if a := d.lastApplied(); a != nil {
 		f["applied"] = a
 	}

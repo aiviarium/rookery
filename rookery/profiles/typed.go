@@ -60,8 +60,9 @@ func Definition(cat provision.Catalogue) (*schema.Facet, map[string]string, erro
 		return nil, nil, fmt.Errorf("profiles: the interface has no HostId or put")
 	}
 	def := &schema.Facet{Name: ConfigName, Version: firstVersion, Annotations: schema.Annotations{
-		"sparrow.title": cbor.AppendText(nil, "Feature config"),
-		"sparrow.doc":   cbor.AppendText(nil, "Sets one plugin feature's config in a host's profile, typed as the feature's own. The facet follows the installed plugins."),
+		"sparrow.title":    cbor.AppendText(nil, "Feature config"),
+		"sparrow.category": cbor.AppendText(nil, "Operations"),
+		"sparrow.doc":      cbor.AppendText(nil, "Sets one plugin feature's config in a host's profile, typed as the feature's own. The facet follows the installed plugins."),
 	}}
 	b := &builder{nextType: copiedBase, nextSigil: copiedBase, names: map[string]bool{host.Name: true}, lib: map[uint64]bool{host.ID: true}}
 	variants := map[string]string{}

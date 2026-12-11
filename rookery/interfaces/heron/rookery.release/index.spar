@@ -55,7 +55,7 @@ Download: type {
   data: sparrow.ByteStream
 }
 
-rookery_release_v1: sparrow.interface("rookery.release", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_release_v1: sparrow.interface("rookery.release", version = "1.1.0", case = camel, doc_key = "doc") {
   service(release, id = 0, name = "Release") {
     current = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -80,36 +80,42 @@ rookery_release_v1: sparrow.interface("rookery.release", version = "1.0.0", case
 /// The server's rookery program, for each system.
 @display("Release")
 @icon("milestone")
-rookery_release: sparrow.facet("rookery.release", version = "1.0.0", case = camel, implements = rookery_release_v1) {
+rookery_release: sparrow.facet("rookery.release", version = "1.1.0", case = camel, implements = rookery_release_v1) {
+  annotation("sparrow.category", "Operations")
+
   view("", {
     title = "Release",
     summary = "The version of Rookery this server offers its hosts, and the programs it holds for each system.",
+    icon = "package-check",
+    width = wide,
     rest = "More",
     body = [
-      {record = {
-        call = {method = current},
-        item = {title = [version]},
-        groups = [
-          {title = "Offered", fields = [[version], [auto_update]]},
-        ],
-        actions = [
-          {action = {call = {method = set_auto_update, set = [{to = [], from = {value = {bool = true}}}]}, label = "Update hosts as they link", icon = "toggle-right"}},
-          {action = {call = {method = set_auto_update, set = [{to = [], from = {value = {bool = false}}}]}, label = "Stop updating hosts as they link", icon = "toggle-left"}},
-        ],
-      }},
-      {section = {title = "Programs", summary = "One for each system the server holds. Check a download against its SHA-256 before running it.", body = [
-        {collection = {
-          call = {method = current},
-          path = [builds],
-          item = {title = [os], subtitle = [arch]},
-          columns = [[os], [arch], [size], [sha256]],
-          layout = table,
-          actions = [
-            {action = {call = {method = download, set = [{to = [os], from = {item = [os]}}, {to = [arch], from = {item = [arch]}}]}, label = "Download", icon = "download"}},
-          ],
-          empty = "The server holds no program.",
-        }},
-      ]}},
+      {show = {id = "offered", call = {method = current}, display = {each = [
+        {grid = {id = "glance", tile = narrow, body = [
+          {metric = {id = "offered-version", label = "Offered to hosts", path = [version]}},
+          {metric = {id = "auto", label = "Updates hosts as they link", path = [auto_update]}},
+        ]}},
+        {stack = {id = "toggle", axis = horizontal, body = [
+          {action = {
+            id = "auto-on", call = {method = set_auto_update, set = [{to = [], from = true}]}, label = "Update hosts as they link", icon = "toggle-right", emphasis = primary,
+            when = {not = {compare = {source = {item = [auto_update]}, value = true}}},
+          }},
+          {action = {
+            id = "auto-off", call = {method = set_auto_update, set = [{to = [], from = false}]}, label = "Stop updating hosts as they link", icon = "toggle-left", emphasis = secondary,
+            when = {compare = {source = {item = [auto_update]}, value = true}},
+          }},
+        ]}},
+      ]}}},
+      {section = {id = "programs-section", title = "Programs", summary = "One for each system the server holds. Check a download against its SHA-256 before running it.", body = [{collection = {
+        id = "programs", call = {method = current}, path = [builds], layout = table, density = compact,
+        item = {title = [os], subtitle = [arch]},
+        columns = [[os], [arch], [size], [sha256]],
+        actions = [{action = {id = "download", call = {method = download, set = [{to = [os], from = {item = [os]}}, {to = [arch], from = {item = [arch]}}]}, label = "Download", icon = "download"}}],
+        empty = "The server holds no program.",
+      }}]}},
     ],
   })
+
+  nav("release", {kind = page, title = "Release", icon = "package-check", purpose = configure, group = "Operations", order = 720, keywords = ["version", "programs", "downloads"],
+    summary = "The Rookery version offered to hosts.", open = {view = ""}})
 }

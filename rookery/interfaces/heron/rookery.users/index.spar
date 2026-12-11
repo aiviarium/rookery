@@ -127,7 +127,7 @@ EnsureUser: type {
   email?: String
 }
 
-rookery_users_v1: sparrow.interface("rookery.users", version = "1.2.0", case = camel, doc_key = "doc") {
+rookery_users_v1: sparrow.interface("rookery.users", version = "1.3.0", case = camel, doc_key = "doc") {
   service(users, id = 0, name = "Users") {
     me = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -180,83 +180,78 @@ rookery_users_v1: sparrow.interface("rookery.users", version = "1.2.0", case = c
 /// The people who sign in.
 @display("People")
 @icon("user")
-rookery_users: sparrow.facet("rookery.users", version = "1.2.0", case = camel, implements = rookery_users_v1) {
+rookery_users: sparrow.facet("rookery.users", version = "1.3.0", case = camel, implements = rookery_users_v1) {
+  annotation("sparrow.category", "People and access")
+
   // The people, each by the principal that grants and groups name them by (key), so a form that asks
-  // for a person offers them; the view of one is by that principal too.
+  // for a person offers them; the view of one is by that principal too. The person picked is drawn
+  // beside the list.
   view("", {
     title = "People",
     summary = "Everyone who signs in to Rookery. Open a person for their groups and what they may do.",
+    icon = "users",
+    width = wide,
+    state = [{name = "picked", type = Principal}],
     actions = [
       {form = {
-        call = {method = update_me},
-        load = {method = me},
+        id = "edit-me", call = {method = update_me}, load = {method = me},
         initial = [{to = [name], from = {item = [user, name]}}, {to = [handle], from = {item = [user, handle]}}, {to = [pronouns], from = {item = [user, pronouns]}}],
-        fields = [{path = [name]}, {path = [handle]}, {path = [pronouns]}],
-        label = "Edit my profile",
-        icon = "user-pen",
+        label = "Edit my profile", icon = "user-pen", emphasis = secondary, present = dialog, submit = "Save", fields = [{path = [name]}, {path = [handle]}, {path = [pronouns]}],
       }},
-      {form = {call = {method = ensure}, label = "Record a person", icon = "user-plus"}},
-      {link = {facet = "rookery.accounts", view = "", label = "Invite someone, or change a role", icon = "key-round"}},
+      {link = {id = "invite", facet = "rookery.accounts", view = "", label = "Invite someone", icon = "user-plus", emphasis = primary}},
+      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+        {form = {id = "record", call = {method = ensure}, label = "Record a person", icon = "user-plus", present = dialog, submit = "Record"}},
+      ]}},
     ],
-    body = [
-      {collection = {
-        call = {method = list, set = [{to = [include_disabled], from = {value = {bool = true}}}]},
-        path = [users],
-        key = [principal],
-        item = {title = [name], subtitle = [email], time = [last_seen_at]},
-        columns = [[name], [handle], [email], [disabled], [last_seen_at]],
-        layout = table,
+    body = [{split = {id = "people", panes = [
+      {id = "list", title = "People", width = narrow, body = [{collection = {
+        id = "all", call = {method = list, set = [{to = [include_disabled], from = true}]}, path = [users], key = [principal], search = true, density = compact, select = {state = "picked"},
         open = {view = "user", input = {type = Principal, set = [{to = [], from = {item = [principal]}}]}},
-        empty = "No one has signed in yet. Invite someone from Accounts, and they appear here when they first sign in.",
-      }},
-      {section = {title = "Find a person", summary = "By name, handle or email address.", body = [
-        {form = {
-          call = {method = search},
-          label = "Find",
-          icon = "search",
-          result = {each = [{link = {view = "user", label = "Open", input = {type = Principal, set = [{to = [], from = {item = [principal]}}]}}}]},
-        }},
-      ]}},
-      {section = {title = "You", body = [
-        {record = {
-          call = {method = me},
-          path = [user],
-          groups = [{title = "You", fields = [[name], [handle], [pronouns], [email], [principal]]}],
-        }},
-        {show = {call = {method = me}, display = {fields = [[admin], [personal_space]]}}},
-      ]}},
-    ],
+        actions = [{action = {id = "identity", call = {method = get, set = [{to = [], from = {item = [id]}}]}, label = "Sign-in details", icon = "id-card", menu = true, result = {fields = [[login], [principal], [created_at], [last_seen_at]]}}}],
+        page = {token = [after], next = [next]},
+        item = {title = [name], subtitle = [email], time = [last_seen_at], status = [disabled]},
+        sort = [{path = [name], label = "Name"}, {path = [last_seen_at], label = "Last seen", descending = true}],
+        empty = "No one has signed in yet. Invite someone, and they appear here when they first sign in.",
+      }}]},
+      {id = "person", body = [
+        {notice = {id = "pick", tone = info, title = "Pick a person", text = "Their groups and access show here.", when = {not = {holds = {state = {name = "picked"}}}}}},
+        {link = {id = "open", view = "user", present = inline, when = {holds = {state = {name = "picked"}}}, input = {type = Principal, set = [{to = [], from = {state = {name = "picked"}}}]}}},
+      ]},
+    ]}}],
     rest = "More",
   })
 
   view("user", {
     title = "Person",
+    icon = "user",
     input = Principal,
+    width = wide,
     body = [
-      {record = {
-        call = {method = by_principal, set = [{to = [], from = {input = []}}]},
-        item = {subtitle = [email], time = [last_seen_at]},
-        groups = [
-          {title = "Person", fields = [[handle], [pronouns], [email], [login], [hub]]},
-          {title = "Sign-in", fields = [[disabled], [created_at], [last_seen_at], [principal], [id]]},
-        ],
-        actions = [
-          {action = {
-            call = {method = set_disabled, set = [{to = [id], from = {item = [id]}}, {to = [disabled], from = {value = {bool = true}}}]},
-            label = "Stop sign-in",
-            icon = "user-x",
-            intent = destructive,
-            confirm = "Stop this person from signing in, and end their sessions?",
-          }},
-          {action = {
-            call = {method = set_disabled, set = [{to = [id], from = {item = [id]}}, {to = [disabled], from = {value = {bool = false}}}]},
-            label = "Allow sign-in",
-            icon = "user-check",
-          }},
-          {link = {facet = "rookery.groups", view = "principal", label = "Groups", icon = "users", input = {set = [{to = [], from = {item = [principal]}}]}}},
-          {link = {facet = "rookery.access", view = "give", label = "Give access", icon = "lock", input = {set = [{to = [], from = {item = [principal]}}]}}},
-        ],
-      }},
+      {show = {id = "person", call = {method = by_principal, set = [{to = [], from = {input = []}}]}, display = {each = [
+        {notice = {id = "stopped", tone = caution, title = "Sign-in is stopped", text = "This person can't sign in until you allow it.", when = {compare = {source = {item = [disabled]}, value = true}}}},
+        {record = {
+          id = "head", item = {title = [name], subtitle = [email], time = [last_seen_at]},
+          groups = [{fields = [[handle], [pronouns], [login], [hub], [created_at], [last_seen_at]], columns = 3}],
+          actions = [
+            {link = {id = "give", facet = "rookery.access", view = "give", label = "Give access", icon = "lock", emphasis = primary, input = {set = [{to = [], from = {item = [principal]}}]}}},
+            {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+              {action = {
+                id = "stop", call = {method = set_disabled, set = [{to = [id], from = {item = [id]}}, {to = [disabled], from = true}]}, label = "Stop sign-in", icon = "user-x", emphasis = danger,
+                confirm = "Stop this person from signing in, and end their sessions?", when = {not = {compare = {source = {item = [disabled]}, value = true}}},
+                undo = {method = set_disabled, set = [{to = [id], from = {item = [id]}}, {to = [disabled], from = false}]},
+              }},
+              {action = {
+                id = "allow", call = {method = set_disabled, set = [{to = [id], from = {item = [id]}}, {to = [disabled], from = false}]}, label = "Allow sign-in", icon = "user-check",
+                when = {compare = {source = {item = [disabled]}, value = true}},
+              }},
+            ]}},
+          ],
+        }},
+        {link = {id = "groups", facet = "rookery.groups", view = "principal", present = inline, input = {set = [{to = [], from = {item = [principal]}}]}}},
+      ]}}},
     ],
   })
+
+  nav("people", {kind = page, title = "People", icon = "users", purpose = browse, group = "People and access", order = 300, keywords = ["users", "accounts", "profile"],
+    summary = "Everyone who signs in.", open = {view = ""}})
 }

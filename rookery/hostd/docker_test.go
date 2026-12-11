@@ -20,6 +20,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/machine"
 )
@@ -67,12 +68,52 @@ func (h *host) stream(t *testing.T, method string, in any) ([]string, error) {
 	return out, cc.Wait(ctx)
 }
 
-// dockerTab says whether the host's main view, as the hub lists it, has the Docker tab.
-func (h *host) dockerTab(t *testing.T) bool {
+// dockerPages says whether the navigation of the host's facet, as the hub lists it, has the Docker pages.
+func (h *host) dockerPages(t *testing.T) bool {
 	t.Helper()
 	f := h.ada.Session().PeerFacet(h.name)
 	if f == nil {
 		t.Fatalf("the hub lists no facet %s", h.name)
+	}
+	var ids []string
+	for _, n := range viewsiface.AuthoredNodes(f.Annotations) {
+		ids = append(ids, n.ID)
+	}
+	if len(ids) < 5 {
+		t.Fatalf("the workspace has the pages %v", ids)
+	}
+	return slices.Contains(ids, "docker")
+}
+
+// The host's workspace has the Docker pages where docker/engine is applied,
+// and not where it is not, since every call on them fails there.
+func TestHostWorkspaceHasDockerOnlyWithTheFeature(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		t.Run(fmt.Sprint("docker/engine applied ", applied), func(t *testing.T) {
+			h, _ := dockerHost(t, applied)
+			if got := h.dockerPages(t); got != applied {
+				t.Fatalf("the Docker pages are there: %v", got)
+			}
+		})
+	}
+}
+
+// The host's workspace opens the files of the host's own facet at the agent's home, and offers the desktop only where
+// workstation/desktop is applied.
+func TestHostWorkspaceFilesAndDesktop(t *testing.T) {
+	h, _ := dockerHost(t, false)
+	f := h.ada.Session().PeerFacet(h.name)
+	if f == nil {
+		t.Fatalf("the hub lists no facet %s", h.name)
+	}
+	var root *viewsiface.FileRoot
+	for _, n := range viewsiface.AuthoredNodes(f.Annotations) {
+		if n.ID == "host" && len(n.Files) == 1 {
+			root = &n.Files[0]
+		}
+	}
+	if root == nil || root.Facet == nil || root.Facet.Value.Text != h.name+".files" || root.Path == nil || !strings.HasPrefix(root.Path.Value.Text, "/") {
+		t.Fatalf("the host's workspace opens its files at %+v", root)
 	}
 	raw, ok := viewsiface.Authored(f.Annotations)[""]
 	if !ok {
@@ -82,29 +123,11 @@ func (h *host) dockerTab(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var titles []string
-	for _, e := range v.Body {
-		for _, tab := range e.Tabs {
-			titles = append(titles, tab.Title)
+	conform.Each(v, func(e *viewsiface.Element) {
+		if c := e.Common(); c != nil && c.ID == "desktop-link" {
+			t.Errorf("the main view links to the desktop of a host with none")
 		}
-	}
-	if len(titles) < 5 {
-		t.Fatalf("the main view has the tabs %v", titles)
-	}
-	return slices.Contains(titles, "Docker")
-}
-
-// The host's main view has the Docker tab where docker/engine is applied,
-// and not where it is not, since every call on it fails there.
-func TestHostViewHasDockerOnlyWithTheFeature(t *testing.T) {
-	for _, applied := range []bool{false, true} {
-		t.Run(fmt.Sprint("docker/engine applied ", applied), func(t *testing.T) {
-			h, _ := dockerHost(t, applied)
-			if got := h.dockerTab(t); got != applied {
-				t.Fatalf("the Docker tab is there: %v", got)
-			}
-		})
-	}
+	})
 }
 
 func TestDockerNeedsTheFeature(t *testing.T) {
