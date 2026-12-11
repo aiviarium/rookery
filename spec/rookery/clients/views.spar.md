@@ -125,6 +125,10 @@ Code](#hosts.host_clients).
 <then>a person picks several hosts from the list of hosts, and none means all as the call says</then>
 </rule>
 
+<rule id="collection_directory" refs="system.server">
+<must>group the Collections view of `rookery.data` by namespace. Show the namespace once as the group heading and open the rows of each collection from its name. Keep the fields available in the table</must>
+</rule>
+
 <rule id="lists_filtered_in_place" refs="system.server">
 <must>narrow a list a view shows by the `filters` of its collection, as the audit record by actor, action, subject and time, the jobs by state, kind, subject, who made them and what started them, and the catalogue by group and source, and not by a form that makes the same call a second time</must>
 <then>the list is filled once, the filters sit above it, and the person sees the entries change as they set one</then>
@@ -143,7 +147,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="workspaces" refs="system.server">
-<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
+<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Keep each page of a space in its own tab when the client supports tabs. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
 <then>an editor opening a space as a window starts in that project's documents. A host window starts in the agent's home or at the root where the agent has no home</then>
 </rule>
 

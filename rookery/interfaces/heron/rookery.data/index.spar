@@ -727,14 +727,14 @@ rookery_data: sparrow.facet("rookery.data", version = "1.2.0", case = camel, imp
 
   // The collections apps declare; each opens to its rows and its trash.
   view("", {
-    title = "Data",
-    summary = "The collections apps keep, with their fields. Open one to browse, add, change and delete its rows.",
+    title = "Collections",
+    summary = "Open a collection to browse its rows or expand its fields to see the schema.",
     icon = "database",
     width = wide,
     body = [{collection = {
       id = "collections", call = {method = collections}, layout = table, density = compact, search = true, group = [collection, namespace],
       item = {title = [collection, name], subtitle = [collection, namespace]},
-      columns = [[collection, namespace], [collection, name], [kind], [scope], [trash], [fields]],
+      columns = [[collection, name], [kind], [scope], [trash], [fields]],
       open = {view = "rows", input = {type = CollectionRef, set = [{to = [namespace], from = {item = [collection, namespace]}}, {to = [name], from = {item = [collection, name]}}]}},
       empty = "No app has declared a collection.",
     }}],

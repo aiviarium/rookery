@@ -470,6 +470,6 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.5.0", case = ca
     collection = {call = {method = list}, path = [machines], key = [id], search = true, item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
       page = {token = [after], next = [next]},
       open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}}}})
-  nav("space-machines", {kind = page, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Machines", icon = "box", purpose = browse, order = 40,
+  nav("space-machines", {kind = page, opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Machines", icon = "box", purpose = browse, order = 40,
     open = {view = "of-space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

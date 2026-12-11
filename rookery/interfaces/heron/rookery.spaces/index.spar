@@ -491,18 +491,18 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
     collection = {call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
       item = {title = [name], subtitle = [description], status = [level]},
       open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}}}})
-  nav("overview", {kind = page, for = {kind = "space-info"}, title = "Overview", icon = "layout-dashboard", purpose = home, order = 0,
+  nav("overview", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Overview", icon = "layout-dashboard", purpose = home, order = 0,
     open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("documents", {kind = page, for = {kind = "space-info"}, title = "Documents", icon = "file-text", purpose = browse, order = 10,
+  nav("documents", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Documents", icon = "file-text", purpose = browse, order = 10,
     open = {view = "documents", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("access", {kind = page, for = {kind = "space-info"}, title = "Members", icon = "lock", purpose = browse, order = 50, keywords = ["access", "grants", "people"],
+  nav("access", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Members", icon = "lock", purpose = browse, order = 50, keywords = ["access", "grants", "people"],
     open = {view = "access", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("jobs", {kind = page, for = {kind = "space-info"}, title = "Jobs", icon = "workflow", purpose = operate, order = 60,
+  nav("jobs", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Jobs", icon = "workflow", purpose = operate, order = 60,
     open = {view = "jobs", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("activity", {kind = page, for = {kind = "space-info"}, title = "Activity", icon = "history", purpose = operate, order = 70, keywords = ["audit"],
+  nav("activity", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Activity", icon = "history", purpose = operate, order = 70, keywords = ["audit"],
     open = {view = "activity", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("settings", {kind = page, for = {kind = "space-info"}, title = "Settings", icon = "settings", purpose = configure, order = 80,
+  nav("settings", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Settings", icon = "settings", purpose = configure, order = 80,
     open = {view = "settings", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("links", {kind = page, for = {kind = "space-info"}, title = "Links", icon = "link", purpose = configure, order = 90,
+  nav("links", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Links", icon = "link", purpose = configure, order = 90,
     open = {view = "links", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }
