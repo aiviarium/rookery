@@ -30,7 +30,7 @@ the volumes Rookery makes have `rookery.volume=NAME`.
 ## Machines
 
 After the apply Rookery registers the nest's offer as
-`NEST-docker-container`. A machine is a privileged container with systemd,
+`NEST-docker-container`. A machine is a container with systemd,
 started from the machine image, that joins Rookery as a host:
 
     rookery machine create build1 --provisioner NEST-docker-container --type managed
@@ -52,8 +52,14 @@ The feature's config gives new machines their defaults:
 
 A machine's own argument overrides them.
 
-Root in such a container is root on the Docker host, so give
-`docker/container` machines only to people you would give the nest.
+Use trusted workloads only. The default runtime needs cgroup v2,
+SYS_ADMIN and NET_ADMIN for systemd and nested Docker. It relaxes the
+seccomp and AppArmor profiles and uses the SELinux container runtime
+type. Docker still restricts devices. Sysbox handles nesting itself.
+
+For older privileged machines, disable automatic restarts on the nest,
+stop the machines, back up their data and recreate them. Updating the
+provisioner alone cannot change Docker's stored restart policy.
 
 `rookery machine start|stop|exec|logs|delete NAME` act on the machine through
 the nest. Deleting a machine removes its host.

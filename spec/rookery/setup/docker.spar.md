@@ -81,6 +81,10 @@ A server runs as one container of one published image, on a machine that has onl
 
 ## The local host {#docker_local}
 
+<rule id="docker_local_console" refs="system.host_daemon">
+<must>keep the local host and its nested machines away from the physical console by retaining Docker's device restrictions, with no privileged mode or host device mounts even when nested Docker cannot start</must>
+</rule>
+
 <rule id="docker_local_host" refs="system.host_daemon">
 <must>offer, with `--local-host`, a host container of the machine image beside a Docker install, which joins it as a host by itself, and leave it out otherwise</must>
 </rule>

@@ -20,6 +20,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	machineimage "github.com/aiviarium/rookery/rookery/machine/image"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/supervise"
 )
@@ -163,7 +164,9 @@ services:
 {{end}}{{if .LocalHost}}  host:
     image: ` + DockerMachineImageRepo + `:{{.Tag}}
     restart: unless-stopped
-    privileged: true
+    cap_add: {{.Caps}}
+    security_opt: {{.Security}}
+    command: {{.Boot}}
     cgroup: private
     hostname: local
     stop_signal: SIGRTMIN+3
@@ -1047,7 +1050,15 @@ func Compose(c DockerCompose) (string, error) {
 		c.Name = dockerProjectName("")
 	}
 	var b strings.Builder
-	if err := dockerComposeTemplate.Execute(&b, c); err != nil {
+	// JSON arrays are also YAML sequences. Keep both engine paths identical.
+	profile := machineimage.DockerProfile()
+	caps, _ := json.Marshal(profile.CapAdd)
+	security, _ := json.Marshal(profile.SecurityOpt)
+	boot, _ := json.Marshal(profile.Cmd)
+	if err := dockerComposeTemplate.Execute(&b, struct {
+		DockerCompose
+		Caps, Security, Boot string
+	}{c, string(caps), string(security), string(boot)}); err != nil {
 		return "", err
 	}
 	return b.String(), nil

@@ -3,6 +3,7 @@ package docker_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
+func TestMachineIsAHeadlessSystemdContainer(t *testing.T) {
 	f := fakedocker.New(t.TempDir())
 	f.Images = []string{docker.DefaultImage}
 	p := docker.New()
@@ -30,7 +31,7 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 		t.Fatalf("made %+v", got)
 	}
 	n := f.Made["dock"]
-	if !n.Privileged || !n.CgroupnsPrivate || n.StopSignal != "SIGRTMIN+3" || n.Memory != 512<<20 || n.Labels[machine.LabelMachine] != "01" || n.Hostname != "dock" ||
+	if len(n.Devices) != 0 || strings.Join(n.CapAdd, ",") != "SYS_ADMIN,NET_ADMIN" || !n.CgroupnsPrivate || n.StopSignal != "SIGRTMIN+3" || n.Memory != 512<<20 || n.Labels[machine.LabelMachine] != "01" || n.Hostname != "dock" ||
 		n.Restart != "unless-stopped" {
 		t.Fatalf("asked for %+v", n)
 	}
@@ -54,9 +55,45 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	}
 }
 
-// TestSysboxMakesTheContainerUnprivileged: sysbox-runc gives systemd and
-// nested Docker without privilege, and Docker's default runtime needs it.
-func TestSysboxMakesTheContainerUnprivileged(t *testing.T) {
+type legacy struct{ docker.Engine }
+
+func (l legacy) Inspect(ctx context.Context, id string) (docker.Container, error) {
+	c, err := l.Engine.Inspect(ctx, id)
+	c.Privileged = true
+	return c, err
+}
+
+func TestRefuseLegacyMachine(t *testing.T) {
+	ctx := context.Background()
+	f := fakedocker.New(t.TempDir())
+	p := docker.New()
+	p.Connect = func() (docker.Engine, error) { return legacy{f}, nil }
+	req := machine.CreateRequest{Name: "old", Token: [16]byte{1}}
+	c, err := p.Create(ctx, req, machine.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := machine.Target{ID: c.ID}
+	if _, err = p.SetPower(ctx, target, false, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.SetPower(ctx, target, true, machine.Discard); err == nil {
+		t.Fatal("started privileged machine")
+	}
+	if _, err = p.Create(ctx, req, machine.Discard); err == nil {
+		t.Fatal("adopted privileged machine")
+	}
+	if got, err := f.Inspect(ctx, c.ID); err != nil || got.Running() {
+		t.Fatalf("machine restarted: %+v %v", got, err)
+	}
+	for _, network := range []string{"host", "container:other"} {
+		if _, err = p.Create(ctx, machine.CreateRequest{Name: "other", Arguments: rk.Values{"network": network}}, machine.Discard); err == nil {
+			t.Fatal(network)
+		}
+	}
+}
+
+func TestSysboxNeedsNoExtraCapabilities(t *testing.T) {
 	f := fakedocker.New(t.TempDir())
 	f.Images = []string{docker.DefaultImage}
 	p := docker.New()
@@ -66,14 +103,14 @@ func TestSysboxMakesTheContainerUnprivileged(t *testing.T) {
 	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{9}, Name: "runc", Arguments: rk.Values{}}, machine.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.Made["runc"]; !n.Privileged || n.Runtime != "" {
+	if n := f.Made["runc"]; len(n.Cmd) != 3 || n.Runtime != "" {
 		t.Fatalf("the default runtime: %+v", n)
 	}
 	p.Config = map[string]any{"sysbox": true}
 	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{10}, Name: "sysbox", Arguments: rk.Values{}}, machine.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.Made["sysbox"]; n.Privileged || n.Runtime != "sysbox-runc" {
+	if n := f.Made["sysbox"]; len(n.CapAdd)+len(n.Cmd)+len(n.SecurityOpt) != 0 || n.Runtime != "sysbox-runc" {
 		t.Fatalf("the sysbox runtime: %+v", n)
 	}
 }

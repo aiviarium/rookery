@@ -4,7 +4,7 @@ import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 /// laptop's power and lid on a physical machine, and the Cockpit web console.
 host: plugin(
   name = "Host",
-  version = "0.9.0",
+  version = "0.9.1",
   icon = "server",
   license = "MIT OR Apache-2.0",
   requires = Requires(rookery = "^2.0.0"),

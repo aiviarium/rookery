@@ -35,8 +35,7 @@ const labelToken = "rookery-token"
 
 // Provisioner makes Docker containers that become hosts: systemd as PID
 // 1, with a cgroup tree of its own, so the host runs rookeryd as a
-// service. It is privileged unless its runtime is sysbox-runc, because
-// systemd and nested Docker need it. It uses the nest's own Docker.
+// service. It uses the nest's own Docker.
 type Provisioner struct {
 	// Connect makes the engine; nil: the local socket.
 	Connect func() (Engine, error)
@@ -110,7 +109,7 @@ func (p *Provisioner) networks() []string {
 // About says what the provisioner is.
 func (p *Provisioner) About() machine.About {
 	return machine.About{Label: "Docker container", Version: p.Version,
-		Description: "Containers with systemd on the nest's Docker, which join as hosts with no SSH. They are privileged unless the runtime is sysbox-runc, because of systemd and nested Docker; root in a privileged one is root on the nest."}
+		Description: "Containers with systemd on the nest's Docker, which join as hosts with no SSH. Unless using Sysbox, systemd and nested Docker need SYS_ADMIN and NET_ADMIN and relaxed security profiles. Use trusted workloads only."}
 }
 
 func (p *Provisioner) engine() (Engine, error) {
@@ -168,6 +167,10 @@ func Size(s string) (int64, error) { return machine.ParseSize(s) }
 // same container.
 func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev machine.Events) (machine.Provisioned, error) {
 	args := machine.Defaults(p.Arguments(), r.Arguments)
+	network := machine.TextOf(args, "network")
+	if network == "host" || strings.HasPrefix(network, "container:") {
+		return machine.Provisioned{}, machine.Invalid([]string{"arguments", "network"}, "a machine needs its own network namespace")
+	}
 	nano, err := cpus(machine.TextOf(args, "cpus"))
 	if err != nil {
 		return machine.Provisioned{}, machine.Invalid([]string{"arguments", "cpus"}, "%v", err)
@@ -186,6 +189,9 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 			return machine.Provisioned{}, machine.Precondition("machine.name_taken", "choose another name",
 				"Docker has a container %s already that Rookery did not make for this resource", r.Name)
 		}
+		if err := safeMachine(c); err != nil {
+			return machine.Provisioned{}, err
+		}
 		ev.Log("info", "the container "+r.Name+" is there already")
 		if !c.Running() {
 			if err := e.Start(ctx, c.ID); err != nil {
@@ -198,8 +204,10 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	}
 	image := machine.TextOf(args, "image")
 	runtime := ""
+	profile := machineimage.DockerProfile()
 	if machine.BoolOf(p.Config, "sysbox") {
 		runtime = "sysbox-runc"
+		profile = machineimage.Profile{}
 	}
 	if ok, err := e.HasImage(ctx, image); err != nil {
 		return machine.Provisioned{}, unavailable(err)
@@ -216,8 +224,8 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 		labels[k] = v
 	}
 	ev.Log("info", fmt.Sprintf("making the container %s from %s", r.Name, image))
-	id, err := e.Create(ctx, NewContainer{Name: r.Name, Image: image, Hostname: r.Name, Labels: labels, Privileged: runtime != "sysbox-runc", CgroupnsPrivate: true,
-		Tmpfs: []string{"/run", "/run/lock"}, StopSignal: "SIGRTMIN+3", Network: machine.TextOf(args, "network"), NanoCPUs: nano, Memory: mem,
+	id, err := e.Create(ctx, NewContainer{Name: r.Name, Image: image, Hostname: r.Name, Labels: labels, CapAdd: profile.CapAdd, SecurityOpt: profile.SecurityOpt, Cmd: profile.Cmd, CgroupnsPrivate: true,
+		Tmpfs: []string{"/run", "/run/lock"}, StopSignal: "SIGRTMIN+3", Network: network, NanoCPUs: nano, Memory: mem,
 		Runtime: runtime, Restart: "unless-stopped"}) // rookery.machines.machine_power_kept
 	if err != nil {
 		return machine.Provisioned{}, unavailable(err)
@@ -319,6 +327,15 @@ func (p *Provisioner) Destroy(ctx context.Context, t machine.Target, ev machine.
 	return machine.Provisioned{ID: t.ID, State: machine.StateGone}, nil
 }
 
+// Old containers retain their device permissions across restarts. Allow
+// stopping and removing them, but never start them again.
+func safeMachine(c Container) error {
+	if c.Privileged {
+		return machine.Precondition("machine.privileged", "back up its data and recreate the machine", "%s has unrestricted access to the host devices", c.Name)
+	}
+	return nil
+}
+
 // SetPower starts or stops a container.
 func (p *Provisioner) SetPower(ctx context.Context, t machine.Target, running bool, ev machine.Events) (machine.Provisioned, error) {
 	e, err := p.engine()
@@ -332,6 +349,9 @@ func (p *Provisioner) SetPower(ctx context.Context, t machine.Target, running bo
 		return machine.Provisioned{}, unavailable(err)
 	}
 	if running {
+		if err := safeMachine(c); err != nil {
+			return machine.Provisioned{}, err
+		}
 		ev.Log("info", "starting "+c.Name)
 		err = e.Start(ctx, c.ID)
 	} else {

@@ -26,6 +26,8 @@ RUN apt-get update \
  && apt-get clean && rm -rf /var/lib/apt/lists/* \
  && systemctl mask systemd-udevd.service systemd-udev-trigger.service getty.target console-getty.service \
       systemd-modules-load.service systemd-networkd-wait-online.service \
+ && systemctl set-default multi-user.target \
+ && systemctl mask display-manager.service lightdm.service gdm.service gdm3.service sddm.service \
  && rm -f /etc/machine-id /var/lib/dbus/machine-id && touch /etc/machine-id \
  && useradd -m -s /bin/bash agent \
  && systemctl enable systemd-networkd.service

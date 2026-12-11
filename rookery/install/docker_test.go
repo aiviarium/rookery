@@ -76,6 +76,8 @@ type composeService struct {
 	Ports       []string              `yaml:"ports"`
 	Volumes     []string              `yaml:"volumes"`
 	Profiles    []string              `yaml:"profiles"`
+	Devices     []string              `yaml:"devices"`
+	CapAdd      []string              `yaml:"cap_add"`
 	Privileged  bool                  `yaml:"privileged"`
 	Cgroup      string                `yaml:"cgroup"`
 	Hostname    string                `yaml:"hostname"`
@@ -163,11 +165,11 @@ func TestComposeLocalHost(t *testing.T) {
 	if !ok {
 		t.Fatalf("the project has no host:\n%s", text)
 	}
-	if !h.Privileged || h.Cgroup != "private" || h.Hostname != "local" || h.StopSignal != "SIGRTMIN+3" {
+	if h.Privileged || len(h.Devices) != 0 || strings.Join(h.CapAdd, ",") != "SYS_ADMIN,NET_ADMIN" || h.Cgroup != "private" || h.Hostname != "local" || h.StopSignal != "SIGRTMIN+3" {
 		t.Errorf("host is %+v", h)
 	}
-	if len(h.Command) != 0 {
-		t.Errorf("host has a command: %v", h.Command)
+	if len(h.Command) != 3 || !strings.Contains(h.Command[2], "--unit=multi-user.target") {
+		t.Errorf("unexpected boot command: %v", h.Command)
 	}
 	if !containsString(h.Tmpfs, "/run") || !containsString(h.Tmpfs, "/run/lock") {
 		t.Errorf("host's tmpfs is %v", h.Tmpfs)

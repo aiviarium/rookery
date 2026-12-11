@@ -29,6 +29,11 @@ The [resource](#storage.access.resource) a machine's grants, jobs and space link
 <must>give a new machine the nest's own program and a one-time invite through the engine's API, have it join, and apply its profile</must>
 </rule>
 
+<rule id="machine_console" refs="system.host_daemon">
+<must>run Docker machines without privileged mode or physical devices, with private network and cgroup namespaces, and refuse to start or adopt an old privileged container</must>
+<then>the machine image boots to the multi-user target with graphical login disabled, and a workstation serves its desktop on a virtual display</then>
+</rule>
+
 <rule id="machine_link_unprivileged" refs="system.host_daemon">
 <must>ask the engine for no TUN device, no added capability and no privileged mode for a machine to link to the hub, which it does over its ordinary outbound network</must>
 <then>a provisioner asks for privileges only where the machine kind needs them for something else, and says so in its description</then>

@@ -11,7 +11,7 @@
     msg: This host runs on {{ rookery_physical_virt.stdout | trim }}, not on its own hardware, so host/physical changes nothing.
   when: rookery_physical_virt.rc == 0
 - name: Set up the physical machine
-  when: rookery_physical_virt.rc != 0
+  when: rookery_physical_virt.rc == 1 and (rookery_physical_virt.stdout | trim) == "none"
   block:
     # Chassis types 8-10, 14 and 30-32 are portables, notebooks, laptops,
     # sub-notebooks, tablets, convertibles and detachables (SMBIOS 3.x).

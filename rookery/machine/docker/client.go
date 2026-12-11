@@ -36,11 +36,12 @@ var ErrNotFound = errors.New("not found")
 
 // Container is a container as the engine lists it.
 type Container struct {
-	ID     string
-	Name   string
-	Image  string
-	State  string // created, running, exited, …
-	Labels map[string]string
+	Privileged bool // from Inspect
+	ID         string
+	Name       string
+	Image      string
+	State      string // created, running, exited, …
+	Labels     map[string]string
 	// Addresses are its IPv4 addresses on its networks.
 	Addresses []string
 	// Ports are its published ports: container port to host port.
@@ -60,13 +61,13 @@ func (c Container) Running() bool { return c.State == "running" }
 
 // NewContainer is a container to make.
 type NewContainer struct {
-	Name       string
-	Image      string
-	Cmd        []string
-	Env        []string
-	Labels     map[string]string
-	Hostname   string
-	Privileged bool
+	Name        string
+	Image       string
+	Cmd         []string
+	Env         []string
+	Labels      map[string]string
+	Hostname    string
+	SecurityOpt []string
 	// CgroupnsPrivate gives it a cgroup tree of its own, for systemd.
 	CgroupnsPrivate bool
 	Tmpfs           []string
@@ -285,9 +286,10 @@ func (c *Client) Containers(ctx context.Context, labels map[string]string) ([]Co
 // Inspect is one container, by name or id.
 func (c *Client) Inspect(ctx context.Context, name string) (Container, error) {
 	var raw struct {
-		ID     string `json:"Id"`
-		Name   string `json:"Name"`
-		Config struct {
+		ID         string `json:"Id"`
+		Name       string `json:"Name"`
+		HostConfig struct{ Privileged bool }
+		Config     struct {
 			Image  string            `json:"Image"`
 			Labels map[string]string `json:"Labels"`
 		} `json:"Config"`
@@ -307,7 +309,7 @@ func (c *Client) Inspect(ctx context.Context, name string) (Container, error) {
 	if err := c.call(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil, nil, &raw); err != nil {
 		return Container{}, err
 	}
-	out := Container{ID: raw.ID, Name: strings.TrimPrefix(raw.Name, "/"), Image: raw.Config.Image, State: raw.State.Status, Labels: raw.Config.Labels}
+	out := Container{Privileged: raw.HostConfig.Privileged, ID: raw.ID, Name: strings.TrimPrefix(raw.Name, "/"), Image: raw.Config.Image, State: raw.State.Status, Labels: raw.Config.Labels}
 	for _, n := range sortedKeys(raw.NetworkSettings.Networks) {
 		if a := raw.NetworkSettings.Networks[n].IPAddress; a != "" {
 			out.Addresses = append(out.Addresses, a)
@@ -328,7 +330,10 @@ func (c *Client) Inspect(ctx context.Context, name string) (Container, error) {
 
 // Create makes a container, not started, and answers its id.
 func (c *Client) Create(ctx context.Context, n NewContainer) (string, error) {
-	hc := map[string]any{"Privileged": n.Privileged, "Init": false}
+	hc := map[string]any{"Init": false}
+	if len(n.SecurityOpt) > 0 {
+		hc["SecurityOpt"] = n.SecurityOpt
+	}
 	if n.CgroupnsPrivate {
 		hc["CgroupnsMode"] = "private"
 	}
