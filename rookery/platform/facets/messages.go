@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -40,6 +41,7 @@ func buildMessages(d Deps) (*node.Facet, error) {
 		"Conversations.removeMembers":      f.removeMembers,
 		"Conversations.markRead":           f.markRead,
 		"Conversations.deleteConversation": f.deleteConversation,
+		"Conversations.channelAccess":      f.channelAccess,
 		"Messages.post":                    f.post,
 		"Messages.editMessage":             f.editMessage,
 		"Messages.deleteMessage":           f.deleteMessage,
@@ -140,18 +142,32 @@ func (f *messagesFacet) msg(ctx context.Context, c caller, v any, need api.Level
 
 // ---- values
 
-func (f *messagesFacet) convOut(conv messages.Conversation, seen messages.Seen, l api.Level) value.Struct {
+func (f *messagesFacet) convOut(conv messages.Conversation, seen messages.Seen, l api.Level, me string) value.Struct {
 	members := make([]any, len(conv.Members))
+	var others []string
 	for n, p := range conv.Members {
 		members[n] = p
+		if p != me {
+			others = append(others, p)
+		}
+	}
+	label := conv.Name
+	if label == "" {
+		label = strings.Join(others, ", ")
+		if label == "" {
+			label = me
+		}
 	}
 	m := map[string]any{"id": value.UUID(conv.ID), "uri": conv.URI(), "kind": f.t.Enum("ConversationKind." + conv.Kind),
-		"name": conv.Name, "topic": conv.Topic, "members": members, "archived": conv.Archived, "createdAt": conv.CreatedAt,
+		"name": conv.Name, "label": label, "topic": conv.Topic, "members": members, "archived": conv.Archived, "createdAt": conv.CreatedAt,
 		"createdBy": conv.CreatedBy, "lastMessageAt": optTime(conv.LastAt), "lastSeq": uint64(conv.LastSeq),
 		"readSeq": uint64(seen.ReadSeq), "unread": uint64(seen.Unread), "mentions": uint64(seen.Mentions),
 		"version": uint64(conv.Version), "level": f.levelOut(l)}
 	if conv.Space != nil {
 		m["space"] = value.UUID(*conv.Space)
+	}
+	if conv.Kind == messages.KindGroup && conv.Member(me) {
+		m["myMembership"] = me
 	}
 	return f.mustStruct("Conversation", m)
 }
@@ -162,13 +178,23 @@ func (f *messagesFacet) out(ctx context.Context, c caller, conv messages.Convers
 	if err != nil {
 		return value.Struct{}, err
 	}
-	return f.convOut(conv, seen[conv.ID], l), nil
+	return f.convOut(conv, seen[conv.ID], l, c.by()), nil
 }
 
 // shownReactors is how many of those who reacted a Reaction names.
 const shownReactors = 20
 
-func (f *messagesFacet) messageOut(x messages.Message, me string) value.Struct {
+// The watch checks these together on each wake (rookery.projects.messages.message_commands).
+type messageAccess struct {
+	level    api.Level
+	archived bool
+}
+
+func mayDeleteMessage(level api.Level, author, me string) bool {
+	return level >= api.LevelManage || level >= api.LevelUse && author == me
+}
+
+func (f *messagesFacet) messageOut(x messages.Message, me string, access messageAccess) value.Struct {
 	att := make([]any, len(x.Attachments))
 	for n, a := range x.Attachments {
 		att[n] = f.mustStruct("Attachment", map[string]any{"blob": value.UUID(a.Blob), "name": a.Name, "contentType": a.ContentType,
@@ -187,10 +213,12 @@ func (f *messagesFacet) messageOut(x messages.Message, me string) value.Struct {
 	for n, u := range x.Mentions {
 		mentions[n] = u
 	}
+	write := !x.Deleted && !access.archived && access.level >= api.LevelUse
 	m := map[string]any{"id": value.UUID(x.ID), "uri": x.URI(), "conversation": value.UUID(x.Conversation), "seq": uint64(x.Seq),
 		"author": x.Author, "body": x.Body, "attachments": att, "reactions": reactions, "mentions": mentions,
 		"replies": uint64(x.Replies), "lastReplyAt": optTime(x.LastReplyAt), "createdAt": x.CreatedAt, "editedAt": optTime(x.EditedAt),
-		"deleted": x.Deleted, "version": uint64(x.Version)}
+		"deleted": x.Deleted, "version": uint64(x.Version), "canEdit": write && x.Author == me, "canReact": write,
+		"canDelete": !x.Deleted && mayDeleteMessage(access.level, x.Author, me), "canReply": write && x.Thread == nil}
 	if x.Thread != nil {
 		m["thread"] = value.UUID(*x.Thread)
 	}
@@ -218,25 +246,61 @@ func optString(m map[string]any, k string) *string {
 
 // ---- Conversations
 
+// A space's level governs its first channel as well as later ones.
+func (f *messagesFacet) channelSpace(ctx context.Context, c caller, in any) ([16]byte, api.Level, error) {
+	space, ok := uuidIn(in)
+	if !ok {
+		return space, 0, invalid("a space id is a UUID")
+	}
+	l, err := f.level(ctx, c, messages.SpaceURI(space))
+	if err == nil && l < api.LevelView {
+		err = f.t.NotFound("space", ids.Hex(space))
+	}
+	return space, l, err
+}
+
+func (f *messagesFacet) channelAccess(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
+	in, err := f.input(call, "ChannelQuery")
+	if err != nil {
+		return nil, err
+	}
+	space, l, err := f.channelSpace(ctx, c, in["space"])
+	if err != nil {
+		return nil, err
+	}
+	active, err := f.d.Messages.ActiveSpace(ctx, space)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"canCreate": active && l >= api.LevelUse}
+	picked, err := optUUID(in["picked"])
+	if err != nil {
+		return nil, err
+	}
+	// A restored selection need not have come from this space's list.
+	if picked != nil {
+		conv, _, err := f.conv(ctx, c, *picked, api.LevelView)
+		if err != nil && !isNotFound(err) {
+			return nil, err
+		}
+		if err == nil && conv.Kind == messages.KindChannel && conv.Space != nil && *conv.Space == space {
+			out["selected"] = value.UUID(conv.ID)
+		}
+	}
+	return f.mustStruct("ChannelAccess", out), nil
+}
+
 func (f *messagesFacet) createChannel(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
 	in, err := f.input(call, "CreateChannel")
 	if err != nil {
 		return nil, err
 	}
-	space, ok := uuidIn(in["space"])
-	if !ok {
-		return nil, invalid("a space id is a UUID")
-	}
-	uri := messages.SpaceURI(space)
-	l, err := f.level(ctx, c, uri)
+	space, l, err := f.channelSpace(ctx, c, in["space"])
 	if err != nil {
 		return nil, err
 	}
-	if l < api.LevelView {
-		return nil, f.t.NotFound("space", ids.Hex(space))
-	}
 	if l < api.LevelUse {
-		return nil, f.denied(uri, api.LevelUse)
+		return nil, f.denied(messages.SpaceURI(space), api.LevelUse)
 	}
 	conv, err := f.d.Messages.CreateChannel(ctx, space, sval.String(in, "name"), sval.String(in, "topic"), c.by())
 	if err != nil {
@@ -277,15 +341,15 @@ func (f *messagesFacet) conversation(ctx context.Context, call *session.ServerCa
 	return f.out(ctx, c, conv, l)
 }
 
-// viewable are the spaces with channels among want (all of them, when
-// want is empty) that the caller may view.
+// Check the requested spaces directly. Only the general list needs to
+// discover all the spaces with channels.
 func (f *messagesFacet) viewable(ctx context.Context, c caller, want [][16]byte) ([][16]byte, error) {
-	all, err := f.d.Messages.ChannelSpaces(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(want) > 0 {
-		all = slices.DeleteFunc(all, func(id [16]byte) bool { return !slices.Contains(want, id) })
+	all := want
+	if len(all) == 0 {
+		var err error
+		if all, err = f.d.Messages.ChannelSpaces(ctx); err != nil {
+			return nil, err
+		}
 	}
 	if c.admin || len(all) == 0 {
 		return all, nil
@@ -349,7 +413,9 @@ func (f *messagesFacet) conversations(ctx context.Context, call *session.ServerC
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, f.convOut(conv, seen[conv.ID], l))
+		if l >= api.LevelView {
+			out = append(out, f.convOut(conv, seen[conv.ID], l, c.by()))
+		}
 	}
 	return out, nil
 }
@@ -463,7 +529,7 @@ func (f *messagesFacet) post(ctx context.Context, call *session.ServerCall, c ca
 	if err != nil {
 		return nil, err
 	}
-	conv, _, err := f.convIn(ctx, c, in["conversation"], api.LevelUse)
+	conv, l, err := f.convIn(ctx, c, in["conversation"], api.LevelUse)
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +563,7 @@ func (f *messagesFacet) post(ctx context.Context, call *session.ServerCall, c ca
 	if err != nil {
 		return nil, err
 	}
-	return f.messageOut(x, c.by()), nil
+	return f.messageOut(x, c.by(), messageAccess{l, conv.Archived}), nil
 }
 
 func (f *messagesFacet) editMessage(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
@@ -505,7 +571,7 @@ func (f *messagesFacet) editMessage(ctx context.Context, call *session.ServerCal
 	if err != nil {
 		return nil, err
 	}
-	x, _, _, err := f.msg(ctx, c, in["id"], api.LevelUse)
+	x, conv, l, err := f.msg(ctx, c, in["id"], api.LevelUse)
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +581,7 @@ func (f *messagesFacet) editMessage(ctx context.Context, call *session.ServerCal
 	if x, err = f.d.Messages.Edit(ctx, x.ID, sval.String(in, "body"), c.by()); err != nil {
 		return nil, err
 	}
-	return f.messageOut(x, c.by()), nil
+	return f.messageOut(x, c.by(), messageAccess{l, conv.Archived}), nil
 }
 
 func (f *messagesFacet) deleteMessage(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
@@ -530,7 +596,7 @@ func (f *messagesFacet) deleteMessage(ctx context.Context, call *session.ServerC
 	if err != nil {
 		return nil, err
 	}
-	if (x.Author != c.by() || l < api.LevelUse) && l < api.LevelManage {
+	if !mayDeleteMessage(l, x.Author, c.by()) {
 		return nil, f.denied(conv.URI(), api.LevelManage)
 	}
 	return nil, f.d.Messages.DeleteMessage(ctx, x.ID, c.by())
@@ -545,14 +611,14 @@ func (f *messagesFacet) react(ctx context.Context, call *session.ServerCall, c c
 	if add {
 		need = api.LevelUse
 	}
-	x, _, _, err := f.msg(ctx, c, in["message"], need)
+	x, conv, l, err := f.msg(ctx, c, in["message"], need)
 	if err != nil {
 		return nil, err
 	}
 	if x, err = f.d.Messages.React(ctx, x.ID, sval.String(in, "emoji"), c.by(), add); err != nil {
 		return nil, err
 	}
-	return f.messageOut(x, c.by()), nil
+	return f.messageOut(x, c.by(), messageAccess{l, conv.Archived}), nil
 }
 
 func (f *messagesFacet) messages(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
@@ -560,7 +626,7 @@ func (f *messagesFacet) messages(ctx context.Context, call *session.ServerCall, 
 	if err != nil {
 		return nil, err
 	}
-	conv, _, err := f.convIn(ctx, c, in["conversation"], api.LevelView)
+	conv, l, err := f.convIn(ctx, c, in["conversation"], api.LevelView)
 	if err != nil {
 		return nil, err
 	}
@@ -579,7 +645,7 @@ func (f *messagesFacet) messages(ctx context.Context, call *session.ServerCall, 
 	}
 	out := make([]any, len(list))
 	for n, x := range list {
-		out[n] = f.messageOut(x, c.by())
+		out[n] = f.messageOut(x, c.by(), messageAccess{l, conv.Archived})
 	}
 	page := map[string]any{"messages": out, "more": more, "version": uint64(version)}
 	if more && q.After == 0 {
@@ -593,11 +659,11 @@ func (f *messagesFacet) message(ctx context.Context, call *session.ServerCall, c
 	if err != nil {
 		return nil, err
 	}
-	x, _, _, err := f.msg(ctx, c, in, api.LevelView)
+	x, conv, l, err := f.msg(ctx, c, in, api.LevelView)
 	if err != nil {
 		return nil, err
 	}
-	return f.messageOut(x, c.by()), nil
+	return f.messageOut(x, c.by(), messageAccess{l, conv.Archived}), nil
 }
 
 func (f *messagesFacet) watch(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
@@ -629,25 +695,25 @@ func (f *messagesFacet) watch(ctx context.Context, call *session.ServerCall, c c
 	}
 	// Each wake checks that the caller may still read each of them. One they may not is gone for the watch, and
 	// only for it.
-	levels := make(map[[16]byte]api.Level, len(cursors))
+	access := make(map[[16]byte]messageAccess, len(cursors))
 	check := func(ctx context.Context, id [16]byte) error {
-		_, l, err := f.conv(ctx, c, id, api.LevelView)
+		conv, l, err := f.conv(ctx, c, id, api.LevelView)
 		if code(err) == status.NotFound {
 			return messages.ErrGone
 		}
 		if err != nil {
 			return err
 		}
-		levels[id] = l
+		access[id] = messageAccess{l, conv.Archived}
 		return nil
 	}
 	err = f.d.Messages.Watch(ctx, cursors, c.by(), check, func(ev messages.Event) error {
 		var out value.Union
 		switch {
 		case ev.Message != nil:
-			out = f.t.MustUnion("ConversationEvent", "message", f.messageOut(*ev.Message, c.by()))
+			out = f.t.MustUnion("ConversationEvent", "message", f.messageOut(*ev.Message, c.by(), access[ev.Message.Conversation]))
 		case ev.Conversation != nil:
-			conv, err := f.out(ctx, c, *ev.Conversation, levels[ev.Conversation.ID])
+			conv, err := f.out(ctx, c, *ev.Conversation, access[ev.Conversation.ID].level)
 			if err != nil {
 				return err
 			}
@@ -676,11 +742,11 @@ func (f *messagesFacet) inbox(ctx context.Context, call *session.ServerCall, c c
 		case ev.Snapshot != nil:
 			list := make([]any, len(ev.Snapshot))
 			for n, ic := range ev.Snapshot {
-				list[n] = f.convOut(ic.Conversation, ic.Seen, ic.Level)
+				list[n] = f.convOut(ic.Conversation, ic.Seen, ic.Level, c.by())
 			}
 			out = f.t.MustUnion("InboxEvent", "snapshot", list)
 		case ev.Changed != nil:
-			out = f.t.MustUnion("InboxEvent", "changed", f.convOut(ev.Changed.Conversation, ev.Changed.Seen, ev.Changed.Level))
+			out = f.t.MustUnion("InboxEvent", "changed", f.convOut(ev.Changed.Conversation, ev.Changed.Seen, ev.Changed.Level, c.by()))
 		default:
 			out = f.t.MustUnion("InboxEvent", "removed", value.UUID(*ev.Removed))
 		}

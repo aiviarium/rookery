@@ -26,7 +26,7 @@ var (
 	Documents = define("rookery.documents", "2.3.0", "rookery.documents on node rookery",
 		"Documents of any media type, with metadata, a preview and a search text: records, content as a byte stream or as text with its revision, edits at the revision they read, texts that workers give later, and saved versions.")
 	// Messages is channels and conversations.
-	Messages = define("rookery.messages", "1.1.0", "rookery.messages on node rookery",
+	Messages = define("rookery.messages", "1.2.0", "rookery.messages on node rookery",
 		"Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.")
 	// Storage is stored values by key.
 	Storage = define("rookery.storage", "1.1.0", "rookery.storage on node rookery",

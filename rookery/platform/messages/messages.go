@@ -221,6 +221,12 @@ func (m *Messages) channelNameFree(ctx context.Context, space [16]byte, name str
 
 var errStop = errors.New("stop")
 
+// ActiveSpace says whether a space the caller can see still takes new channels.
+func (m *Messages) ActiveSpace(ctx context.Context, id [16]byte) (bool, error) {
+	sp, err := m.o.Data.Space(ctx, actor, data.SpaceRef{ID: &id})
+	return err == nil && !sp.Archived, err
+}
+
 // CreateChannel makes a channel in a space.
 func (m *Messages) CreateChannel(ctx context.Context, space [16]byte, name, topic, by string) (Conversation, error) {
 	name, err := checkText("name", strings.TrimPrefix(strings.TrimSpace(name), "#"), MaxName)
@@ -233,11 +239,11 @@ func (m *Messages) CreateChannel(ctx context.Context, space [16]byte, name, topi
 	if topic, err = checkText("topic", topic, MaxTopic); err != nil {
 		return Conversation{}, err
 	}
-	sp, err := m.o.Data.Space(ctx, actor, data.SpaceRef{ID: &space})
+	active, err := m.ActiveSpace(ctx, space)
 	if err != nil {
 		return Conversation{}, err
 	}
-	if sp.Archived {
+	if !active {
 		return Conversation{}, fmt.Errorf("the space is archived: %w", api.ErrPrecondition)
 	}
 	if err := m.channelNameFree(ctx, space, name, [16]byte{}); err != nil {

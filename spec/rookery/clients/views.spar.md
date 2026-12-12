@@ -156,7 +156,29 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="people_and_groups" refs="system.server">
-<must>show the selected person or group beside the list and offer each entry's own view by principal, so a form can pick one. Open access for a conversation by its URI. Show active channels in a space and mark a conversation read through its last message</must>
+<must>show the selected person or group beside the list and offer each entry's own view by principal, so a form can pick one. Open access for a conversation by its URI</must>
+</rule>
+
+<rule id="channel_choices" refs="system.server">
+<should>keep the choice to the channel name and outstanding counts. Show the topic with the selected channel. Offer New channel, Mark read, access and the menu as quiet commands with icons</should>
+</rule>
+
+<rule id="space_channels" refs="system.server">
+<must>list only the active channels of the selected space, with unread messages and mentions. Use the same `ConversationId` for the selection, its address and the conversation beside the list. Check that the selected channel belongs to that space before opening it, including on a restored link. Read the conversation before its messages. Mark it read only on the person's command, through the last sequence the conversation showed</must>
+<then>listing, opening, following a link, restoring a selection and refreshing a badge never move the read position. Offer creation in a space only where the person can create a channel there, even when the list is empty</then>
+</rule>
+
+<rule id="conversation_commands" refs="system.server">
+<must>offer the conversation's commands for its kind and the caller's level. Offer posting and replying only with use or manage in an active conversation. Offer editing, reacting and deletion when the message says the caller can do each. Let callers remove their own reactions. Keep archived conversations and threads readable</must>
+<then>a direct conversation has a topic and no name. Only a group offers membership changes. A member can leave, and the creator can remove others</then>
+</rule>
+
+<rule id="message_entry" refs="system.server">
+<should>give the message and reply fields short prompts and a visible send command. Keep instructions about Markdown available on request</should>
+</rule>
+
+<rule id="conversation_timeline" refs="system.server">
+<must>show messages and replies in time order, with the author, Markdown text and a way to open the message. Keep the place of a deleted message and its thread. Open replies by the root message, including from a reply, and offer the reply form only when the root still accepts replies. Open an attachment by its blob id</must>
 </rule>
 
 <rule id="hosts_views" refs="system.server">

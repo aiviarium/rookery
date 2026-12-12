@@ -26,8 +26,13 @@ Replies attached to one top-level message of a conversation, one level deep.
 | `use`                      | Creating channels, posting, replying in threads and reacting                |
 | `manage`                   | Renaming, setting topic, archiving and deleting channels, and deleting any message |
 
+<rule id="conversation_label" refs="system.server">
+<must>label a conversation by its name when it has one. For a direct conversation or an unnamed group, use the other members in joining order, falling back to the caller for a conversation with oneself. Leave the actual name unchanged</must>
+</rule>
+
 <rule id="channel_access" refs="system.server">
 <must>scope every [channel](#projects.messages.channel) to a space, keep channel names unique within a space regardless of case, and govern channel access strictly by the space's grants</must>
+<then>`Conversations.channel_access` at `use` answers whether the caller can create a channel in one space, including its first channel. This requires use or manage on an active space. A space the caller cannot see is missing. Given a selection, return its id only for a channel of that space, including an archived channel. Omit the selection for missing channels, channels elsewhere and private conversations</then>
 </rule>
 
 <rule id="private_conversations" refs="system.server">
@@ -45,6 +50,11 @@ Replies attached to one top-level message of a conversation, one level deep.
 
 <rule id="messages_and_threads" refs="system.server">
 <must>accept Markdown messages up to 40,000 bytes, assign each message a monotonic sequence number within its conversation, keep [threads](#projects.messages.thread) one level deep by folding a reply to a reply into the root message's thread, let only the author edit a message, and leave a deleted message in place with an empty body marked deleted so its thread stays readable</must>
+</rule>
+
+<rule id="message_commands" refs="system.server">
+<must>say on each message, on a page and on a watch too, whether the caller can edit, add a reaction or delete it. Allow reactions with use or manage on an active conversation and edits by the author with that same access. Allow deletion by the author with use or by a manager, including in an archived conversation. A deleted message offers none of the three. Check the caller's access again on each command</must>
+<then>only an undeleted top-level message in a conversation the person can post in accepts a new reply as a thread root. Say so on the message. A deleted root's existing replies are still readable</then>
 </rule>
 
 <rule id="reactions" refs="system.server">

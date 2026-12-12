@@ -4,9 +4,9 @@
 
 Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.messages on node rookery
-- Hash: `0112dc94807801d5fcd106bc378014ff31410db925dd07d2cd34da7d73e1b5122d`
+- Hash: `01a071b894304e4d8d4985d0b7ba473b812fb6da4cda9898f94a08b34c60848ef1`
 - Vectors: [vectors/rookery.messages@1.json](../vectors/rookery.messages@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -26,6 +26,7 @@ Channels, and direct and group conversations.
 | 6 | `removeMembers` | [Members](#members) | [Conversation](#conversation) | use | invalid_argument, not_found, permission_denied, failed_precondition | Takes people out of a group: oneself, or anyone for who made it. |
 | 7 | `markRead` | [MarkRead](#markread) | [Conversation](#conversation) | use | not_found | Records how far the caller has read. (idempotent) |
 | 8 | `deleteConversation` | [ConversationId](#conversationid) | unit | use | permission_denied | Deletes a channel or a group with its messages: manage on a channel's space, or who made a group. (idempotent) |
+| 9 | `channelAccess` | [ChannelQuery](#channelquery) | [ChannelAccess](#channelaccess) | use | not_found | Whether the caller can make a channel and which selected channel belongs here. (idempotent) |
 
 ## Service 1: Messages
 
@@ -124,6 +125,8 @@ struct 131. A conversation, as the caller sees it.
 | 14 | `mentions` | uint | Messages after readSeq, in threads too, that mention the caller. |
 | 15 | `version` | uint | Its latest change, for Messages.watch. |
 | 16 | `level` | [Level](#level), optional | The caller's level on it; absent once they have left it. |
+| 17 | `myMembership` | [Principal](#principal), optional | The caller among the members of a group. Absent outside a group or once they leave. |
+| 18 | `label` | string, optional | The name, or the other members of an unnamed conversation. |
 
 ### CreateChannel
 
@@ -218,6 +221,10 @@ struct 139. A message.
 | 13 | `editedAt` | timestamp, optional | When it was last edited. |
 | 14 | `deleted` | bool | Whether it was deleted: its place stays, for its thread. |
 | 15 | `version` | uint | Its latest change. |
+| 16 | `canEdit` | bool, optional | The caller may edit the text. |
+| 17 | `canReact` | bool, optional | The caller may add a reaction. |
+| 18 | `canDelete` | bool, optional | The caller may delete the message. |
+| 19 | `canReply` | bool, optional | The message heads a thread the caller may reply to. |
 
 ### PostMessage
 
@@ -226,7 +233,7 @@ struct 140. A message to post.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `conversation` | [ConversationId](#conversationid) | Where. |
-| 1 | `body` | string | Its text, Markdown: a link to an entity, such as [Ada](user://<id>), mentions it. |
+| 1 | `body` | string | Markdown. Mention someone with a link to their user URI. |
 | 2 | `thread` | [MessageId](#messageid), optional | A message to answer in its thread. An answer to an answer joins the same thread. |
 | 3 | `attachments` | list<[BlobId](#blobid)> | Blobs the caller put, to attach. |
 
@@ -309,4 +316,22 @@ union 148. A change in the caller's conversations.
 | 0 | `snapshot` | list<[Conversation](#conversation)> | Every conversation the caller may read when the stream starts. |
 | 1 | `changed` | [Conversation](#conversation) | A conversation that changed, is new, or whose read state moved. |
 | 2 | `removed` | [ConversationId](#conversationid) | A conversation that was deleted, or that the caller may no longer read. |
+
+### ChannelAccess
+
+struct 149. Access to the channels of one space.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `canCreate` | bool | The caller has use or manage and the space is active. |
+| 1 | `selected` | [ConversationId](#conversationid), optional | The given selection if it is a channel of this space, including an archived channel. |
+
+### ChannelQuery
+
+struct 150. A space and an optional channel selection to check before opening it.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `space` | [SpaceId](#spaceid) |  |
+| 1 | `picked` | [ConversationId](#conversationid), optional |  |
 

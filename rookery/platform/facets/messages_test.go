@@ -274,6 +274,110 @@ func (e *messageEnv) names(as string, q map[string]any) []string {
 	return out
 }
 
+func TestMessagesChannelCommands(t *testing.T) {
+	e := newMessageEnv(t)
+	mt := e.mt
+	space := value.UUID(e.project)
+	query := mt.MustStruct("ChannelQuery", map[string]any{"space": space})
+	create := func(as string, want bool) {
+		t.Helper()
+		out := e.must(as, "rookery.messages", "Conversations.channelAccess", query)
+		if got := e.fields("rookery.messages", "ChannelAccess", out)["canCreate"]; got != want {
+			t.Errorf("%s can create a channel: %v, want %v", as, got, want)
+		}
+	}
+	// No channel exists yet. The permission is the space's, and no
+	// conversation or inbox has to be opened to know it.
+	create(mo, true)
+	_, err := e.call(kit, "rookery.messages", "Conversations.channelAccess", query)
+	wantCode(t, "a hidden space", err, status.NotFound)
+	uri := messages.SpaceURI(e.project)
+	if _, err := e.st.Access().Grant(e.ctx, api.ResourceGrant{Resource: uri, Principal: kit, Level: api.LevelView, CreatedBy: ada}); err != nil {
+		t.Fatal(err)
+	}
+	create(kit, false)
+	in := mt.MustStruct("CreateChannel", map[string]any{"space": space, "name": "survey"})
+	_, err = e.call(kit, "rookery.messages", "Conversations.createChannel", in)
+	wantCode(t, "a reader creating a channel", err, status.PermissionDenied)
+	id := e.conv(e.must(mo, "rookery.messages", "Conversations.createChannel", in))["id"]
+	// A restored link can name another conversation the same caller can read.
+	selected := func(picked, want any) {
+		t.Helper()
+		q := mt.MustStruct("ChannelQuery", map[string]any{"space": space, "picked": picked})
+		out := e.must(ada, "rookery.messages", "Conversations.channelAccess", q)
+		if got := e.fields("rookery.messages", "ChannelAccess", out)["selected"]; got != want {
+			t.Errorf("selected %v for %v, want %v", got, picked, want)
+		}
+	}
+	other := e.fields("rookery.spaces", "SpaceInfo", e.must(ada, "rookery.spaces", "Spaces.create",
+		e.ty("rookery.spaces").MustStruct("CreateSpace", map[string]any{"name": "Other", "kind": "project", "key": "OTHER"})))
+	foreign := e.conv(e.must(ada, "rookery.messages", "Conversations.createChannel",
+		mt.MustStruct("CreateChannel", map[string]any{"space": other["id"], "name": "survey"})))
+	selected(id, id)
+	selected(foreign["id"], nil)
+	selected(e.open(ada, "", kit)["id"], nil)
+	selected(value.UUID{}, nil)
+	check := func(m map[string]any, edit, react, del bool) {
+		t.Helper()
+		if m["canEdit"] != edit || m["canReact"] != react || m["canReply"] != react || m["canDelete"] != del {
+			t.Errorf("root message commands: edit %v, react %v, reply %v, delete %v, want %v %v %v %v", m["canEdit"], m["canReact"], m["canReply"], m["canDelete"], edit, react, react, del)
+		}
+	}
+	first := e.mustPost(mo, id, "The north row", nil)
+	check(first, true, true, true)
+	read := func(as string) map[string]any {
+		t.Helper()
+		return e.msg(e.must(as, "rookery.messages", "Messages.message", first["id"]))
+	}
+	check(read(ada), false, true, true)
+	check(read(kit), false, false, false)
+	check(e.msg(e.page(kit, id, nil)["messages"].([]any)[0]), false, false, false)
+	group := e.open(mo, "Private", kit)
+	if group["myMembership"] != mo {
+		t.Fatalf("the creator in the group: %v", group)
+	}
+	member, err := e.get(kit, group["id"])
+	if err != nil || member["myMembership"] != kit {
+		t.Fatalf("the member in the group: %v, %v", member, err)
+	}
+	filters := map[string]any{"spaces": []any{space}}
+	if names := e.names(kit, filters); !slices.Equal(names, []string{"survey"}) {
+		t.Fatalf("a scoped list included another conversation: %v", names)
+	}
+	seen, err := e.get(kit, id)
+	if err != nil || seen["myMembership"] != nil || seen["readSeq"] != uint64(0) || seen["unread"] != uint64(1) {
+		t.Fatalf("opening the channel changed the read position: %v, %v", seen, err)
+	}
+	second := e.mustPost(ada, id, "Another row", nil)
+	check(e.msg(e.must(mo, "rookery.messages", "Messages.message", second["id"])), false, true, false)
+	mark := mt.MustStruct("MarkRead", map[string]any{"conversation": id, "seq": seen["lastSeq"]})
+	if got := e.conv(e.must(kit, "rookery.messages", "Conversations.markRead", mark)); got["readSeq"] != first["seq"] || got["unread"] != uint64(1) {
+		t.Fatalf("the later message should still be unread: %v", got)
+	}
+	e.must(ada, "rookery.messages", "Conversations.updateConversation", mt.MustStruct("UpdateConversation", map[string]any{"id": id, "archived": true}))
+	selected(id, id)
+	check(read(mo), false, false, true)
+	check(read(ada), false, false, true)
+	if names := e.names(kit, filters); len(names) != 0 {
+		t.Fatalf("an archived channel appeared in the space: %v", names)
+	}
+	e.must(mo, "rookery.messages", "Messages.deleteMessage", first["id"])
+	check(read(mo), false, false, false)
+	if err := e.st.Access().Revoke(e.ctx, uri, kit); err != nil {
+		t.Fatal(err)
+	}
+	filters["archived"] = true
+	if names := e.names(kit, filters); len(names) != 0 {
+		t.Fatalf("a lost space fell back to the caller's conversations: %v", names)
+	}
+	_, err = e.call(kit, "rookery.messages", "Conversations.markRead", mark)
+	wantCode(t, "a read after losing the space", err, status.NotFound)
+	e.must(ada, "rookery.spaces", "Spaces.update", e.ty("rookery.spaces").MustStruct("UpdateSpace", map[string]any{"id": space, "archived": true}))
+	create(mo, false)
+	_, err = e.call(mo, "rookery.messages", "Conversations.createChannel", in)
+	wantCode(t, "an archived space", err, status.FailedPrecondition)
+}
+
 func TestMessagesChannels(t *testing.T) {
 	e := newMessageEnv(t)
 	mt := e.mt
@@ -343,6 +447,9 @@ func TestMessagesChannels(t *testing.T) {
 	// Threads: an answer to an answer joins the thread.
 	r1 := e.mustPost(mo, id, "An answer", map[string]any{"thread": second["id"]})
 	r2 := e.mustPost(ada, id, "Another", map[string]any{"thread": r1["id"]})
+	if r1["canReply"] != false || r2["canReply"] != false || r1["canReact"] != true {
+		t.Fatal("only a thread's root offers the reply form")
+	}
 	if r2["thread"] != second["id"] {
 		t.Fatalf("an answer to an answer: %v", r2)
 	}
@@ -492,14 +599,14 @@ func TestMessagesDirect(t *testing.T) {
 	e := newMessageEnv(t)
 	mt := e.mt
 	dm := e.open(mo, "", kit)
-	if dm["kind"] != mt.Enum("ConversationKind.direct") || len(dm["members"].([]any)) != 2 {
+	if dm["kind"] != mt.Enum("ConversationKind.direct") || len(dm["members"].([]any)) != 2 || dm["label"] != kit || dm["name"] != "" {
 		t.Fatalf("the direct conversation: %v", dm)
 	}
-	if again := e.open(kit, "", mo); again["id"] != dm["id"] {
+	if again := e.open(kit, "", mo); again["id"] != dm["id"] || again["label"] != mo {
 		t.Fatalf("a second direct conversation: %v", again)
 	}
 	self := e.open(mo, "")
-	if self["id"] == dm["id"] || len(self["members"].([]any)) != 1 {
+	if self["id"] == dm["id"] || len(self["members"].([]any)) != 1 || self["label"] != mo {
 		t.Fatalf("one's own: %v", self)
 	}
 	// Not even an administrator reads it.
@@ -548,13 +655,13 @@ func TestMessagesDirect(t *testing.T) {
 	// Groups: the unnamed one of the same people is the same; a name makes
 	// a new one.
 	g := e.open(mo, "", kit, lu)
-	if g["kind"] != mt.Enum("ConversationKind.group") {
+	if g["kind"] != mt.Enum("ConversationKind.group") || g["label"] != kit+", "+lu {
 		t.Fatalf("the group: %v", g)
 	}
 	if again := e.open(lu, "", mo, kit); again["id"] != g["id"] {
 		t.Fatalf("the same people's group: %v", again)
 	}
-	if named := e.open(mo, "Plans", kit, lu); named["id"] == g["id"] || named["name"] != "Plans" {
+	if named := e.open(mo, "Plans", kit, lu); named["id"] == g["id"] || named["name"] != "Plans" || named["label"] != "Plans" {
 		t.Fatalf("a named group: %v", named)
 	}
 	rm := func(as string, people ...any) (any, error) {
@@ -620,6 +727,8 @@ func TestMessagesWatch(t *testing.T) {
 	x := e.mustPost(ada, id, "While watched", nil)
 	if kind, v := next(); kind != "message" || e.msg(v)["body"] != "While watched" {
 		t.Fatalf("after a post: %s %v", kind, v)
+	} else if m := e.msg(v); m["canEdit"] != false || m["canReact"] != true || m["canDelete"] != false {
+		t.Fatalf("the watch should give mo's commands for ada's message: %v", m)
 	}
 	e.must(mo, "rookery.messages", "Conversations.markRead", mt.MustStruct("MarkRead", map[string]any{"conversation": id, "seq": x["seq"]}))
 	if kind, v := next(); kind != "conversation" || e.conv(v)["readSeq"] != x["seq"] {

@@ -496,6 +496,64 @@ func TestPlatformViewsConfirmWhatTheyDestroy(t *testing.T) {
 	}
 }
 
+// The list, the selected conversation and an explicit acknowledgement
+// share the same keys (rookery.clients.views.space_channels).
+func TestSpaceChannels(t *testing.T) {
+	f := conform.Facet(interfaces.Messages, "")
+	views := authoredOf(t, f)
+	list := views["of-space"]
+	c := newChecker(t, f, "of-space", list)
+	c.check(list)
+	want := []string{
+		"channelAccess(space<-input[])", "createChannel(space<-input[])",
+		"conversations(spaces<-input[], archived<-false)", "channelAccess(space<-input[], picked<-state[picked])",
+	}
+	if !slices.Equal(c.calls, want) {
+		t.Fatalf("the space must not open the inbox or mark anything read: %v", c.calls)
+	}
+	cols := collectionsOf(list)
+	if len(cols) != 1 || cols[0].Select == nil || cols[0].Select.Many {
+		t.Fatal("a space selects one channel")
+	}
+	selected := cols[0].Select.State
+	links := linksOf(list)
+	if len(links) != 1 || links[0].View != "conversation" || links[0].Input == nil ||
+		links[0].Input.Type != c.states[selected].ID || len(links[0].Input.Set) != 1 {
+		t.Fatal("the selected channel must open by ConversationId")
+	}
+	set := links[0].Input.Set[0]
+	if set.From.Tag != viewsiface.SourceItem || c.names(schema.Named(c.typeNamed("ChannelAccess")), set.From.Item) != "selected" || len(set.To) != 0 {
+		t.Fatal("the conversation must open by the selection checked against the space")
+	}
+	denied := viewsiface.Served(f, list, func(m *schema.Method) bool { return m.Name != "channelAccess" })
+	if len(linksOf(denied)) != 0 || len(collectionsOf(denied)) != 1 {
+		t.Fatal("without the space check keep the list but never open the unchecked selection")
+	}
+	v := views["conversation"]
+	c = newChecker(t, f, "conversation", v)
+	c.check(v)
+	if !slices.Contains(c.calls, "markRead(conversation<-input[], seq<-item[lastSeq])") {
+		t.Fatalf("mark read must stop at the last sequence shown: %v", c.calls)
+	}
+	pressed := 0
+	conform.Each(v, func(a *viewsiface.Action) {
+		if a.Call != nil {
+			if m, _ := f.Method(a.Call.Method); m.Name == "markRead" {
+				pressed++
+			}
+		}
+	})
+	if pressed != 1 {
+		t.Fatalf("%d mark read actions", pressed)
+	}
+	for name, read := range map[string]string{"conversation": "conversation", "thread": "message"} {
+		denied := viewsiface.Served(f, views[name], func(m *schema.Method) bool { return m.Name != read })
+		if calls := callsOf(denied); len(calls) != 0 {
+			t.Errorf("%s reads or writes after losing its conversation: %v", name, calls)
+		}
+	}
+}
+
 // A document that cannot be read as text still has its ordinary byte
 // download and versions. Neither a content block nor a form loads it as text.
 func TestDocumentContent(t *testing.T) {

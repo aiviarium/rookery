@@ -324,7 +324,6 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
         fields = [{path = [name]}, {path = [kind], options = {call = {method = kinds}, key = [kind], item = {title = [label], subtitle = [description]}}}, {path = [description], control = multiline}, {path = [key]}],
         then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
       }},
-      {link = {id = "new-channel", facet = "rookery.messages", view = "new-channel", label = "New channel", icon = "message-square-plus", present = dialog, input = {set = [{to = [], from = {input = []}}]}}},
       {menu = {id = "more", label = "More", icon = "ellipsis", items = [
         {link = {id = "settings", view = "settings", label = "Settings", icon = "settings", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}},
         {action = {
@@ -339,6 +338,15 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
         {notice = {id = "archived", tone = caution, title = "Archived", text = "Restore this space in Settings.", when = {compare = {source = {item = [archived]}, value = true}}}},
         {record = {id = "facts", item = {title = [name], subtitle = [description], status = [level]}, groups = [
           {fields = [[kind], [key], [owner], [created_at]], columns = 4},
+        ], actions = [
+          {link = {
+            id = "new-channel", facet = "rookery.messages", view = "new-channel", label = "New channel", icon = "message-square-plus", present = dialog,
+            when = {all = [
+              {not = {holds = {item = [archived]}}},
+              {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
+            ]},
+            input = {set = [{to = [], from = {input = []}}]},
+          }},
         ]}},
       ]}}},
       {divider = {id = "pages", label = "Pages"}},
