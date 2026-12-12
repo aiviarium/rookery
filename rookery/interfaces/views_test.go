@@ -733,7 +733,7 @@ func TestSpaceWorkspace(t *testing.T) {
 	if home == nil || home.Open == nil || home.Open.View != "home" {
 		t.Fatal("the hub does not open Home")
 	}
-	if list == nil || list.Kind != viewsiface.NodeCollection || list.Collection == nil || list.Collection.Call == nil {
+	if list == nil || list.Destination != "project" || list.Kind != viewsiface.NodeCollection || list.Collection == nil || list.Collection.Call == nil {
 		t.Fatal("no collection of spaces in the navigation")
 	}
 	c := newChecker(t, spaces, "Spaces", &viewsiface.View{})
@@ -764,6 +764,38 @@ func TestSpaceWorkspace(t *testing.T) {
 		v := authoredOf(t, f)[n.Open.View]
 		if v == nil || v.Input == 0 || f.Type(v.Input).Name != "SpaceId" || len(set.To) != 0 || set.From.Tag != viewsiface.SourceItem || len(set.From.Item) != 0 {
 			t.Errorf("page %q does not pass the space id to its view", n.ID)
+		}
+		if role := map[string]string{"space-hosts": "resource", "space-machines": "resource", "space-messages": "channel"}[n.ID]; role != "" {
+			if n.Destination != role || n.Entries == "" {
+				t.Fatalf("missing destination on %s", n.ID)
+			}
+			find := func(allow func(*schema.Method) bool) *viewsiface.Collection {
+				page := viewsiface.Served(f, authoredOf(t, f)[n.Open.View], allow)
+				for _, col := range collectionsOf(page) {
+					if col.ID == n.Entries {
+						return &col
+					}
+				}
+				return nil
+			}
+			col := find(allowed)
+			if col == nil || col.Call == nil || len(col.Key) == 0 || !slices.ContainsFunc(col.Call.Set, func(a viewsiface.Assign) bool {
+				return a.From.Tag == viewsiface.SourceInput && len(a.From.Input) == 0
+			}) {
+				t.Fatalf("%s needs keyed entries bound to the space", n.ID)
+			}
+			if role == "resource" && (col.Page == nil || col.Open == nil) || role == "channel" && col.Select == nil {
+				t.Fatalf("missing paging, open or selection on %s", n.ID)
+			}
+			if find(func(m *schema.Method) bool { return m.ID != col.Call.Method }) != nil {
+				t.Fatalf("%s still lists after losing access", n.ID)
+			}
+			if n.ID == "space-hosts" {
+				restricted := find(func(m *schema.Method) bool { return m.Name != "apply" })
+				if len(col.Actions) == 0 || restricted == nil || len(restricted.Actions) != 0 {
+					t.Fatal("host actions must follow the caller's permission to apply")
+				}
+			}
 		}
 		pages = append(pages, n.Title)
 	}

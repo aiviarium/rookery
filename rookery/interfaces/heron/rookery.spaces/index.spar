@@ -485,7 +485,7 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
 
   // Where each page of a space stands, and where the spaces are among the places.
   nav("home", {kind = page, title = "Home", icon = "layout-dashboard", purpose = home, order = -100, open = {view = "home"}, keywords = ["start", "dashboard", "overview"]})
-  nav("spaces", {kind = collection, title = "Spaces", icon = "folder-kanban", purpose = browse, group = "Projects", order = 100,
+  nav("spaces", {kind = collection, destination = "project", title = "Spaces", icon = "folder-kanban", purpose = browse, group = "Projects", order = 100,
     open = {view = ""}, summary = "Projects and shared spaces.", keywords = ["projects", "workspaces", "teams"],
     files = [{facet = "rookery.documents.files", path = {item = [files_path]}, label = "Documents"}],
     collection = {call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
