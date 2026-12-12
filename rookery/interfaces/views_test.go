@@ -805,3 +805,44 @@ func TestSpaceWorkspace(t *testing.T) {
 		t.Errorf("the space has pages %q, want %q", pages, want)
 	}
 }
+
+// The record remains readable when a host is offline. All ways to start
+// an apply, including bulk commands, use the same per-host conditions.
+func TestHostActions(t *testing.T) {
+	f := conform.Facet(interfaces.Hosts, "")
+	views := authoredOf(t, f)
+	for _, name := range []string{"", "of-space", "host"} {
+		v := views[name]
+		c := newChecker(t, f, name, v)
+		host := schema.Named(c.typeNamed("HostInfo"))
+		is := func(w viewsiface.Condition, field, value string) bool {
+			s := w.Compare.Source
+			return w.Tag == viewsiface.ConditionCompare && s.Tag == viewsiface.SourceItem && c.names(host, s.Item) == field &&
+				w.Compare.Value.Text == value && (w.Compare.Op == 0 || w.Compare.Op == viewsiface.OpEquals)
+		}
+		count := 0
+		conform.Each(v, func(a *viewsiface.Command) {
+			if a.Call == nil {
+				return
+			}
+			m, _ := f.Method(a.Call.Method)
+			if m.Name != "apply" && m.Name != "runAction" {
+				return
+			}
+			count++
+			if a.When == nil || a.When.Tag != viewsiface.ConditionAll || len(a.When.All) != 2 || !is(a.When.All[0], "state", "online") {
+				t.Fatalf("%s/%s must need an online host", name, a.ID)
+			}
+			level := a.When.All[1]
+			if m.Name == "apply" && !is(level, "level", "manage") {
+				t.Errorf("%s/%s must need manage", name, a.ID)
+			}
+			if m.Name == "runAction" && (len(level.Any) != 2 || !is(level.Any[0], "level", "use") || !is(level.Any[1], "level", "manage")) {
+				t.Errorf("%s/%s must need use or manage", name, a.ID)
+			}
+		})
+		if count == 0 {
+			t.Errorf("%s: expected live commands", name)
+		}
+	}
+}

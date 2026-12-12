@@ -161,6 +161,7 @@ Code](#hosts.host_clients).
 
 <rule id="hosts_views" refs="system.server">
 <must>author in `rookery.hosts` a main view whose commands are a link to the view `add`, and forms of `invite`, `rollout` and `update_rookeryd`, and whose body is a collection of `watch`, drawn as a table of each host's name, state, type, version and last contact, keyed by its id, dropping a removed host, opening the view `host` and offering `apply` as each entry's primary command; a view `host`, whose input is a `HostId`, that is a record of `get` in groups, with the commands `apply` as the primary one, a check by `apply`, a form of `run_action`, a form of `update` that starts from the host as `get` gives it, `remove`, destructive, confirmed and back to the main view, each with the host set from the input, and links to the host's own facet and its profile; and views `add` and `confirm`, by which a person probes an address, reads the host's key and adds it with that key, then follows the job</must>
+<then>in the fleet, in a project and on a host record, offer apply and check for online hosts the caller manages. Offer live actions and the link to the host's own workspace only while the host is online and the caller can use it. Keep the record and its links to jobs, activity and access when the host is offline</then>
 </rule>
 
 <rule id="host_view_set" refs="system.server">

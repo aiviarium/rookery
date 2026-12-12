@@ -7,9 +7,17 @@ export interface Host {
   /** The host's facet, `host.<id>`. */
   facet: string
   state: string
+  level: string
+  capabilities?: { name: string; ready: boolean }[]
   sessions?: number
   home?: string
   filesFacet?: string
+}
+
+/** The caller needs use, and the host must still serve the capability when it reports them. */
+export function usable(host: Host, capability?: 'terminals' | 'files'): boolean {
+  if (host?.state !== 'online' || !host.facet || (host.level !== 'use' && host.level !== 'manage')) return false
+  return !capability || !host.capabilities || host.capabilities.some((c) => c.name === capability && c.ready)
 }
 
 export interface ForwardPort {

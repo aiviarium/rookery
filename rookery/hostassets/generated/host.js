@@ -72,6 +72,10 @@ async function forward(bridge, o, changed = () => {
 }
 
 // src/hosts.ts
+function usable(host, capability) {
+  if (host?.state !== "online" || !host.facet || host.level !== "use" && host.level !== "manage") return false;
+  return !capability || !host.capabilities || host.capabilities.some((c) => c.name === capability && c.ready);
+}
 var MAX_PAGES = 50;
 async function listHosts(bridge) {
   const hosts = [];
@@ -156,6 +160,35 @@ function pseudoterminal(api, bridge, facet, session) {
   };
 }
 
+// src/registrations.ts
+var legacy = /* @__PURE__ */ new WeakMap();
+function registerShared(api, hub, id, run) {
+  let ids = legacy.get(api);
+  if (!ids) legacy.set(api, ids = /* @__PURE__ */ new Map());
+  let r = ids.get(id);
+  if (!r) {
+    const hubs = /* @__PURE__ */ new Map();
+    const command = api.commands.registerCommand(id, async (target) => {
+      if (target !== void 0) return target && hubs.get(target.hub)?.(target);
+      const choices = [...hubs].map(([label, handler]) => ({ label, handler }));
+      const choice = choices.length === 1 ? choices[0] : await api.window.showQuickPick(choices, { placeHolder: "Choose a hub" });
+      if (choice && hubs.get(choice.label) === choice.handler) return choice.handler({ hub: choice.label });
+    });
+    ids.set(id, r = { command, hubs });
+  }
+  r.hubs.set(hub, run);
+  return {
+    dispose() {
+      if (r.hubs.get(hub) !== run) return;
+      r.hubs.delete(hub);
+      if (!r.hubs.size) {
+        ids.delete(id);
+        r.command.dispose();
+      }
+    }
+  };
+}
+
 // src/module.ts
 var commands = {
   menu: "rookery.host.menu",
@@ -166,28 +199,55 @@ var commands = {
   addFolder: "rookery.host.addFolder"
 };
 async function activate(bridge, api) {
+  const { hub, facet } = bridge.context();
   const forwards = /* @__PURE__ */ new Set();
   const subscriptions = [];
+  let disposed = false;
   const bar = api.window.createStatusBarItem(api.StatusBarAlignment.Left, 0);
-  bar.command = commands.menu;
+  bar.command = { command: commands.forwards, title: "Forwarded ports", arguments: [{ hub, facet }] };
+  bar.tooltip = `Forwarded ports on ${hub}`;
   const drawBar = () => {
-    bar.text = forwards.size === 0 ? "$(remote) Rookery hosts" : `$(remote) Rookery hosts: ${forwards.size} forwarded`;
-    bar.tooltip = "Terminals, ports, desktops and files of Rookery hosts";
+    if (disposed) return;
+    if (!forwards.size) return bar.hide();
+    bar.text = `$(plug) ${forwards.size} forwarded port${forwards.size === 1 ? "" : "s"}`;
+    bar.show();
   };
-  drawBar();
-  bar.show();
-  const fail = (e) => void api.window.showErrorMessage(`Rookery: ${messageOf(e)}`);
-  const command = (id, run) => subscriptions.push(api.commands.registerCommand(id, () => run().catch(fail)));
-  async function pickHost(placeHolder) {
-    const online = (await listHosts(bridge)).filter((h) => h.state === "online");
-    if (online.length === 0) return void api.window.showInformationMessage("Rookery: no host is online.");
-    if (online.length === 1) return online[0];
-    const items = online.map((h) => ({ label: h.name, description: h.sessions ? `${h.sessions} sessions` : "", value: h }));
-    return (await api.window.showQuickPick(items, { placeHolder }))?.value;
+  function command(id, run, options = {}) {
+    const handler = async (target) => {
+      if (disposed || target.hub !== hub || target.facet !== void 0 && target.facet !== facet) return;
+      try {
+        await run(target);
+      } catch (e) {
+        if (!disposed) void api.window.showErrorMessage(`Rookery: ${messageOf(e)}`);
+      }
+    };
+    subscriptions.push(bridge.registerCommand?.(id, handler, options) ?? registerShared(api, hub, id, handler));
   }
-  command(commands.terminal, async () => {
-    const host = await pickHost("Open a terminal on which host?");
-    if (!host) return;
+  const capability = (id) => id === commands.terminal ? "terminals" : id === commands.addFolder ? "files" : void 0;
+  async function selected(target, id) {
+    if (target.view !== "host" || typeof target.input?.value !== "string" || !target.input.value) throw new Error("Choose a host record.");
+    const host = await bridge.call("get", target.input.value);
+    if (!host || host.id !== target.input.value || !usable(host, capability(id))) {
+      return void api.window.showInformationMessage("Rookery: this host is offline or unavailable for that command.");
+    }
+    return host;
+  }
+  function onHost(id, title, placeHolder, run) {
+    const entry = (item) => usable(item, capability(id));
+    command(id, async (target) => {
+      if (target.view === void 0 && target.input === void 0) {
+        const online = (await listHosts(bridge)).filter(entry);
+        if (!online.length) return void api.window.showInformationMessage("Rookery: no host is available for that command.");
+        const items = online.map((h) => ({ label: h.name, description: h.sessions ? `${h.sessions} sessions` : "", value: h }));
+        const picked = online.length === 1 ? online[0] : (await api.window.showQuickPick(items, { placeHolder }))?.value;
+        if (!picked || disposed) return;
+        target = { hub, facet, view: "host", input: { value: picked.id } };
+      }
+      const host = await selected(target, id);
+      if (host && !disposed) await run(host);
+    }, { title, view: "host", entry });
+  }
+  onHost(commands.terminal, "Open Terminal", "Open a terminal on which host?", async (host) => {
     let session;
     const running = await terminals(bridge, host.facet);
     if (running.length > 0) {
@@ -199,11 +259,10 @@ async function activate(bridge, api) {
       if (!chosen) return;
       session = chosen.value;
     }
+    if (disposed) return;
     api.window.createTerminal({ name: host.name, pty: pseudoterminal(api, bridge, host.facet, session) }).show();
   });
-  command(commands.forward, async () => {
-    const host = await pickHost("Forward a port of which host?");
-    if (!host) return;
+  onHost(commands.forward, "Forward a Port\u2026", "Forward a port of which host?", async (host) => {
     const ports = await portsOf(bridge, host);
     const items = [
       ...ports.map((p) => ({ label: `${p.port}`, description: `${p.label || p.name}, ${p.protocol}`, value: p })),
@@ -220,12 +279,14 @@ async function activate(bridge, api) {
       if (typed === void 0) return;
       port = { port: Number(typed) };
     }
+    if (disposed) return;
     const f = await forward(bridge, { facet: host.facet, host: host.name, port: port.port, name: port.name, protocol: port.protocol }, drawBar);
+    if (disposed) return f.close();
     forwards.add(f);
     drawBar();
     const open2 = f.protocol === "http" ? "Open in browser" : void 0;
     const answer = await api.window.showInformationMessage(`${host.name}:${f.port} is at 127.0.0.1:${f.local}.`, ...open2 ? [open2] : []);
-    if (open2 && answer === open2) await openInBrowser(f);
+    if (!disposed && open2 && answer === open2) await openInBrowser(f);
   });
   const openInBrowser = async (f) => void await api.env.openExternal(api.Uri.parse(`http://127.0.0.1:${f.local}/`));
   command(commands.forwards, async () => {
@@ -240,6 +301,7 @@ async function activate(bridge, api) {
     if (!chosen) return;
     const acts = [...chosen.protocol === "http" ? ["Open in browser"] : [], "Copy address", "Stop forwarding"];
     const act = await api.window.showQuickPick(acts, { placeHolder: `127.0.0.1:${chosen.local}` });
+    if (disposed) return;
     if (act === "Open in browser") await openInBrowser(chosen);
     else if (act === "Copy address") await api.env.clipboard.writeText(`127.0.0.1:${chosen.local}`);
     else if (act === "Stop forwarding") {
@@ -248,16 +310,14 @@ async function activate(bridge, api) {
       drawBar();
     }
   });
-  command(commands.desktop, async () => {
-    const host = await pickHost("Open the desktop of which host?");
-    if (host) await bridge.open({ facet: host.facet, view: "desktop" });
+  onHost(commands.desktop, "Open Desktop", "Open the desktop of which host?", async (host) => {
+    await bridge.open({ facet: host.facet, view: "desktop" });
   });
-  command(commands.addFolder, async () => {
-    const host = await pickHost("Add the files of which host?");
-    if (!host) return;
+  onHost(commands.addFolder, "Add Files to Workspace", "Add the files of which host?", async (host) => {
     const { home, filesFacet } = host.home && host.filesFacet ? host : await bridge.call("Host.status", void 0, host.facet);
     if (!home || !filesFacet) throw new Error("This host does not offer a files folder. Update its agent and try again.");
-    const uri = api.Uri.from({ scheme: "sparrow", authority: new URL(bridge.context.hub).host.toLowerCase(), path: `/${filesFacet}${home}` });
+    if (disposed) return;
+    const uri = api.Uri.from({ scheme: "sparrow", authority: new URL(hub).host.toLowerCase(), path: `/${filesFacet}${home}` });
     if (api.workspace.workspaceFolders?.some((folder) => folder.uri.toString() === uri.toString())) {
       await api.commands.executeCommand("workbench.view.explorer");
       return;
@@ -273,15 +333,20 @@ async function activate(bridge, api) {
     ["$(vm) Open the desktop", commands.desktop],
     ["$(root-folder) Add a host\u2019s files to the workspace", commands.addFolder]
   ];
-  command(commands.menu, async () => {
+  command(commands.menu, async (target) => {
+    const bound = target.input !== void 0 || target.view !== void 0;
+    const host = bound ? await selected(target, commands.menu) : void 0;
+    if (disposed || bound && !host) return;
+    const items = menu.filter(([, id]) => id === commands.forwards ? forwards.size : !host || usable(host, capability(id)));
     const chosen = await api.window.showQuickPick(
-      menu.map(([label, value]) => ({ label, value })),
-      { placeHolder: "Rookery hosts" }
+      items.map(([label, value]) => ({ label, value })),
+      { placeHolder: host?.name ?? "Rookery hosts" }
     );
-    if (chosen) await api.commands.executeCommand(chosen.value);
-  });
+    if (chosen && !disposed) await api.commands.executeCommand(chosen.value, chosen.value === commands.forwards ? { hub, facet } : target);
+  }, { title: "Host Commands\u2026", view: "host" });
   return {
     dispose() {
+      disposed = true;
       for (const f of forwards) void f.close();
       forwards.clear();
       for (const s of subscriptions) s.dispose();

@@ -33,7 +33,7 @@ export class Uri {
 /** The API as a module is given it, with what the person did and was shown kept for the test to read. */
 export function fakeVscode() {
   const log = {
-    commands: new Map<string, () => unknown>(),
+    commands: new Map<string, (target?: unknown) => unknown>(),
     providers: new Map<string, unknown>(),
     picks: [] as unknown[][],
     infos: [] as string[],
@@ -42,7 +42,7 @@ export function fakeVscode() {
     clipboard: '',
     terminals: [] as { name: string; pty: vscode.Pseudoterminal; shown: boolean }[],
     folders: [] as unknown[],
-    bar: { text: '', command: '' as string | undefined, shown: false, disposed: false },
+    bar: { text: '', command: undefined as string | vscode.Command | undefined, shown: false, disposed: false },
     /** What the person answers, in order: a quick pick's label (or a predicate), an input box's text. */
     answers: [] as unknown[],
   }
@@ -52,11 +52,12 @@ export function fakeVscode() {
     Uri,
     StatusBarAlignment: { Left: 1, Right: 2 },
     commands: {
-      registerCommand: (id: string, run: () => unknown) => {
+      registerCommand: (id: string, run: (target?: unknown) => unknown) => {
+        if (log.commands.has(id)) throw new Error('duplicate registration: ' + id)
         log.commands.set(id, run)
         return { dispose: () => log.commands.delete(id) }
       },
-      executeCommand: async (id: string) => log.commands.get(id)?.(),
+      executeCommand: async (id: string, target?: unknown) => log.commands.get(id)?.(target),
     },
     workspace: {
       registerFileSystemProvider: (scheme: string, p: unknown) => {
@@ -81,11 +82,12 @@ export function fakeVscode() {
         get text() {
           return log.bar.text
         },
-        set command(c: string | undefined) {
+        set command(c: string | vscode.Command | undefined) {
           log.bar.command = c
         },
         tooltip: '',
         show: () => (log.bar.shown = true),
+        hide: () => (log.bar.shown = false),
         dispose: () => (log.bar.disposed = true),
       }),
       showQuickPick: async (items: ({ label: string } | string)[]) => {

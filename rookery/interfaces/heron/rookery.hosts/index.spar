@@ -523,19 +523,23 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, 
       actions = [
         {action = {
           id = "apply", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+          when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
           then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
         }},
         {action = {
           id = "check", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = true}]}, label = "Check", icon = "search-check", menu = true,
+          when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
           then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
         }},
       ],
       bulk = [
         {action = {
           id = "apply-chosen", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+          when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
         }},
         {action = {
           id = "check-chosen", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = true}]}, label = "Check", icon = "search-check",
+          when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
         }},
       ],
       empty = "No hosts yet: add one over SSH, or invite one to join.",
@@ -574,6 +578,7 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, 
       open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
       actions = [{action = {
         id = "apply", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+        when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
         then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
       }}],
       empty = "Open a host and choose Link to a space to include it here.",
@@ -586,49 +591,56 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, 
     icon = "server",
     input = HostId,
     width = wide,
-    actions = [
-      {action = {
-        id = "apply", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
-        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {action = {
-        id = "check", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = true}]}, label = "Check", icon = "search-check", emphasis = secondary,
-        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {form = {
-          id = "apply-tags", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = false}]}, label = "Apply some tags", icon = "tags", present = dialog,
-          fields = [{path = [tags]}],
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {form = {
-          id = "run-action", call = {method = run_action, set = [{to = [host], from = {input = []}}]}, label = "Run an action", icon = "zap", present = dialog,
-          fields = [{path = [plugin]}, {path = [feature]}, {path = [action]}, {path = [args]}],
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {form = {
-          id = "rename", call = {method = update, set = [{to = [id], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
-          initial = [{to = [name], from = {item = [name]}}, {to = [labels], from = {item = [labels]}}],
-          label = "Rename or relabel", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [name]}, {path = [labels]}],
-        }},
-        {form = {
-          id = "remove", call = {method = remove, set = [{to = [id], from = {input = []}}]}, label = "Remove", icon = "trash-2", emphasis = danger, present = dialog, submit = "Remove",
-          fields = [{path = [destroy_machine]}],
-          confirm = "Remove this host from Rookery? Its grants, certificate and hub link go with it.",
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-      ]}},
-    ],
     body = [{show = {id = "host", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
       {section = {id = "problem", title = "Needs attention", icon = "triangle-alert", emphasis = danger, when = {holds = {item = [problem]}}, body = [
         {show = {id = "problem-detail", from = {item = [problem]}}},
       ]}},
       {record = {id = "head", item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at]}, groups = [{fields = [[spaces]], columns = 1}],
-        actions = [{link = {id = "link-space", facet = "rookery.spaces", view = "link", label = "Link to a space", icon = "link", present = dialog, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}}],
+        actions = [
+          {action = {
+            id = "apply", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+            when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
+            then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+          }},
+          {action = {
+            id = "check", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = true}]}, label = "Check", icon = "search-check", emphasis = secondary,
+            when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
+            then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+          }},
+          {menu = {id = "more", label = "More", icon = "ellipsis", items = [
+            {form = {
+              id = "apply-tags", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = false}]}, label = "Apply some tags", icon = "tags", present = dialog,
+              when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
+              fields = [{path = [tags]}],
+              then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+            }},
+            {form = {
+              id = "run-action", call = {method = run_action, set = [{to = [host], from = {input = []}}]}, label = "Run an action", icon = "zap", present = dialog,
+              when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]}]},
+              fields = [{path = [plugin]}, {path = [feature]}, {path = [action]}, {path = [args]}],
+              then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+            }},
+            {form = {
+              id = "rename", call = {method = update, set = [{to = [id], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
+              when = {compare = {source = {item = [level]}, value = "manage"}},
+              initial = [{to = [name], from = {item = [name]}}, {to = [labels], from = {item = [labels]}}],
+              label = "Rename or relabel", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [name]}, {path = [labels]}],
+            }},
+            {form = {
+              id = "remove", call = {method = remove, set = [{to = [id], from = {input = []}}]}, label = "Remove", icon = "trash-2", emphasis = danger, present = dialog, submit = "Remove",
+              when = {compare = {source = {item = [level]}, value = "manage"}},
+              fields = [{path = [destroy_machine]}],
+              confirm = "Remove this host from Rookery? Its grants, certificate and hub link go with it.",
+              then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+            }},
+          ]}},
+          {link = {id = "link-space", facet = "rookery.spaces", view = "link", label = "Link to a space", icon = "link", present = dialog, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}},
+        ],
       }},
       {tabs = {id = "tabs", tabs = [
         {id = "overview", title = "Overview", icon = "layout-dashboard", body = [{grid = {id = "cards", tile = medium, body = [
           {card = {id = "workspace", title = "Host workspace", icon = "terminal", summary = "Terminals, files, logs, units and processes of the host itself.",
+            when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]}]},
             actions = [{link = {id = "open", facet = {item = [facet]}, label = "Open workspace", icon = "terminal", emphasis = primary}}],
             body = [{show = {id = "capabilities", from = {item = [capabilities]}}}]}},
           {card = {id = "connection", title = "Connection", icon = "plug-zap", body = [

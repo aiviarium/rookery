@@ -148,6 +148,7 @@ func authoredFacets() []authoredFacet {
 				"watch() removing removed",
 			}},
 			"host": {"HostId", []string{
+				"get(<-input[])",
 				"apply(host<-input[], check<-false)",
 				"apply(host<-input[], check<-true)",
 				"apply(host<-input[], check<-false)",
@@ -155,7 +156,6 @@ func authoredFacets() []authoredFacet {
 				"get(<-input[])",
 				"update(id<-input[]) starting item[name], item[labels]",
 				"remove(id<-input[])",
-				"get(<-input[])",
 			}},
 			"of-space": {"SpaceId", []string{
 				"list(space<-input[])",

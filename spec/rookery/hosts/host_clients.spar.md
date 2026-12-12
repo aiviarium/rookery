@@ -43,12 +43,18 @@ A person reaches a host from a stock Sparrow client: a shell's views, an API exp
 </rule>
 
 <rule id="vscode_module" refs="system.client">
-<must>bring from `rookery.hosts`, not from each host, a module for VS Code that works on the hosts that are online, since VS Code runs a module once for each facet that brings it and a person has one hub</must>
-<then>it opens a terminal of a host in the terminal panel, new or one that runs, over `Sessions.attach`, and opens the `desktop` view of a host</then>
+<must>bring from `rookery.hosts` a module for VS Code that shares one registration of each command across hubs. Use the hub and `HostId` of the selected entry or open host record, and ask which host only where the person has chosen none. Check a selected host with `get` and use the facet it names if it is online and the caller has at least `use`. Never substitute another host for one that went away</must>
+<then>it opens a terminal of a host in the terminal panel, new or one that runs, over `Sessions.attach`, and opens the `desktop` view of a host. Keep its record available when it goes offline, without live commands</then>
+</rule>
+
+<rule id="vscode_capabilities" refs="system.client">
+<must>leave a command out when the host reports its capability as unavailable</must>
+<then>the embedded terminal and the list of sessions stay available in ordinary views whether or not the native module runs</then>
 </rule>
 
 <rule id="vscode_forwards" refs="system.client">
 <must>forward a port of a host from the VS Code module to `127.0.0.1` through `Network.connect`, list the ports it forwards, stop one, and open a web port in the browser</must>
+<then>while it forwards ports, a status bar item counts them and opens the list for that hub. Stopping the last removes the indicator</then>
 </rule>
 
 <rule id="vscode_files" refs="system.client">

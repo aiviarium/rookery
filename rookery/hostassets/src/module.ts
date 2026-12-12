@@ -4,19 +4,21 @@
 import type * as vscode from 'vscode'
 import { messageOf, type Calls } from './common'
 import { forward, type Forward } from './forward'
-import { listHosts, portsOf, type Host } from './hosts'
+import { listHosts, portsOf, usable, type Host } from './hosts'
 import { pseudoterminal } from './pty'
 import { terminals } from './session'
+import { registerShared, type Handler, type Options, type Target } from './registrations'
 
 /** What a module is given as its bridge: the calls, and the views it may open. */
 export interface ModuleBridge extends Calls {
-  context: { hub: string }
+  context(): { hub: string; facet: string }
+  registerCommand?(id: string, run: Handler, options: Options): vscode.Disposable
   open(target: { facet?: string; view?: string; input?: unknown }): Promise<void>
 }
 
 type Api = typeof vscode
 
-/** The commands the module registers, which a keybinding or another extension may run; the status bar item offers them by name. */
+/** The commands the module registers, which a keybinding or another extension may run; the menu offers them by name. */
 export const commands = {
   menu: 'rookery.host.menu',
   terminal: 'rookery.host.terminal',
@@ -31,32 +33,61 @@ interface Entry<T> extends vscode.QuickPickItem {
 }
 
 export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.Disposable> {
+  const { hub, facet } = bridge.context()
   const forwards = new Set<Forward>()
   const subscriptions: vscode.Disposable[] = []
+  let disposed = false
   const bar = api.window.createStatusBarItem(api.StatusBarAlignment.Left, 0)
-  bar.command = commands.menu
+  bar.command = { command: commands.forwards, title: 'Forwarded ports', arguments: [{ hub, facet }] }
+  bar.tooltip = `Forwarded ports on ${hub}`
   const drawBar = () => {
-    bar.text = forwards.size === 0 ? '$(remote) Rookery hosts' : `$(remote) Rookery hosts: ${forwards.size} forwarded`
-    bar.tooltip = 'Terminals, ports, desktops and files of Rookery hosts'
-  }
-  drawBar()
-  bar.show()
-
-  const fail = (e: unknown) => void api.window.showErrorMessage(`Rookery: ${messageOf(e)}`)
-  const command = (id: string, run: () => Promise<void>) => subscriptions.push(api.commands.registerCommand(id, () => run().catch(fail)))
-
-  /** Asks which host; none are offered while none is online. */
-  async function pickHost(placeHolder: string): Promise<Host | undefined> {
-    const online = (await listHosts(bridge)).filter((h) => h.state === 'online')
-    if (online.length === 0) return void api.window.showInformationMessage('Rookery: no host is online.')
-    if (online.length === 1) return online[0]
-    const items: Entry<Host>[] = online.map((h) => ({ label: h.name, description: h.sessions ? `${h.sessions} sessions` : '', value: h }))
-    return (await api.window.showQuickPick(items, { placeHolder }))?.value
+    if (disposed) return
+    if (!forwards.size) return bar.hide()
+    bar.text = `$(plug) ${forwards.size} forwarded port${forwards.size === 1 ? '' : 's'}`
+    bar.show()
   }
 
-  command(commands.terminal, async () => {
-    const host = await pickHost('Open a terminal on which host?')
-    if (!host) return
+  function command(id: string, run: Handler, options: Options = {}) {
+    const handler = async (target: Target) => {
+      if (disposed || target.hub !== hub || (target.facet !== undefined && target.facet !== facet)) return
+      try {
+        await run(target)
+      } catch (e) {
+        if (!disposed) void api.window.showErrorMessage(`Rookery: ${messageOf(e)}`)
+      }
+    }
+    subscriptions.push(bridge.registerCommand?.(id, handler, options) ?? registerShared(api, hub, id, handler))
+  }
+
+  const capability = (id: string) => id === commands.terminal ? 'terminals' : id === commands.addFolder ? 'files' : undefined
+
+  /** Only a command without a record may list hosts. A stale record must never choose another host. */
+  async function selected(target: Target, id: string): Promise<Host | undefined> {
+    if (target.view !== 'host' || typeof target.input?.value !== 'string' || !target.input.value) throw new Error('Choose a host record.')
+    const host = await bridge.call('get', target.input.value) as Host
+    if (!host || host.id !== target.input.value || !usable(host, capability(id))) {
+      return void api.window.showInformationMessage('Rookery: this host is offline or unavailable for that command.')
+    }
+    return host
+  }
+
+  function onHost(id: string, title: string, placeHolder: string, run: (host: Host) => Promise<void>) {
+    const entry = (item: unknown) => usable(item as Host, capability(id))
+    command(id, async (target) => {
+      if (target.view === undefined && target.input === undefined) {
+        const online = (await listHosts(bridge)).filter(entry)
+        if (!online.length) return void api.window.showInformationMessage('Rookery: no host is available for that command.')
+        const items: Entry<Host>[] = online.map((h) => ({ label: h.name, description: h.sessions ? `${h.sessions} sessions` : '', value: h }))
+        const picked = online.length === 1 ? online[0] : (await api.window.showQuickPick(items, { placeHolder }))?.value
+        if (!picked || disposed) return
+        target = { hub, facet, view: 'host', input: { value: picked.id } }
+      }
+      const host = await selected(target, id)
+      if (host && !disposed) await run(host)
+    }, { title, view: 'host', entry })
+  }
+
+  onHost(commands.terminal, 'Open Terminal', 'Open a terminal on which host?', async (host) => {
     let session: string | undefined
     const running = await terminals(bridge, host.facet)
     if (running.length > 0) {
@@ -68,12 +99,11 @@ export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.D
       if (!chosen) return
       session = chosen.value
     }
+    if (disposed) return
     api.window.createTerminal({ name: host.name, pty: pseudoterminal(api, bridge, host.facet, session) }).show()
   })
 
-  command(commands.forward, async () => {
-    const host = await pickHost('Forward a port of which host?')
-    if (!host) return
+  onHost(commands.forward, 'Forward a Port…', 'Forward a port of which host?', async (host) => {
     const ports = await portsOf(bridge, host)
     const items: Entry<{ port: number; name?: string; protocol?: string } | undefined>[] = [
       ...ports.map((p) => ({ label: `${p.port}`, description: `${p.label || p.name}, ${p.protocol}`, value: p })),
@@ -90,12 +120,14 @@ export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.D
       if (typed === undefined) return
       port = { port: Number(typed) }
     }
+    if (disposed) return
     const f = await forward(bridge, { facet: host.facet, host: host.name, port: port.port, name: port.name, protocol: port.protocol }, drawBar)
+    if (disposed) return f.close()
     forwards.add(f)
     drawBar()
     const open = f.protocol === 'http' ? 'Open in browser' : undefined
     const answer = await api.window.showInformationMessage(`${host.name}:${f.port} is at 127.0.0.1:${f.local}.`, ...(open ? [open] : []))
-    if (open && answer === open) await openInBrowser(f)
+    if (!disposed && open && answer === open) await openInBrowser(f)
   })
 
   const openInBrowser = async (f: Forward) => void (await api.env.openExternal(api.Uri.parse(`http://127.0.0.1:${f.local}/`)))
@@ -112,6 +144,7 @@ export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.D
     if (!chosen) return
     const acts = [...(chosen.protocol === 'http' ? ['Open in browser'] : []), 'Copy address', 'Stop forwarding']
     const act = await api.window.showQuickPick(acts, { placeHolder: `127.0.0.1:${chosen.local}` })
+    if (disposed) return
     if (act === 'Open in browser') await openInBrowser(chosen)
     else if (act === 'Copy address') await api.env.clipboard.writeText(`127.0.0.1:${chosen.local}`)
     else if (act === 'Stop forwarding') {
@@ -121,17 +154,15 @@ export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.D
     }
   })
 
-  command(commands.desktop, async () => {
-    const host = await pickHost('Open the desktop of which host?')
-    if (host) await bridge.open({ facet: host.facet, view: 'desktop' })
+  onHost(commands.desktop, 'Open Desktop', 'Open the desktop of which host?', async (host) => {
+    await bridge.open({ facet: host.facet, view: 'desktop' })
   })
 
-  command(commands.addFolder, async () => {
-    const host = await pickHost('Add the files of which host?')
-    if (!host) return
+  onHost(commands.addFolder, 'Add Files to Workspace', 'Add the files of which host?', async (host) => {
     const { home, filesFacet } = host.home && host.filesFacet ? host : await bridge.call('Host.status', undefined, host.facet) as Host
     if (!home || !filesFacet) throw new Error('This host does not offer a files folder. Update its agent and try again.')
-    const uri = api.Uri.from({ scheme: 'sparrow', authority: new URL(bridge.context.hub).host.toLowerCase(), path: `/${filesFacet}${home}` })
+    if (disposed) return
+    const uri = api.Uri.from({ scheme: 'sparrow', authority: new URL(hub).host.toLowerCase(), path: `/${filesFacet}${home}` })
     if (api.workspace.workspaceFolders?.some((folder) => folder.uri.toString() === uri.toString())) {
       await api.commands.executeCommand('workbench.view.explorer')
       return
@@ -148,16 +179,21 @@ export async function activate(bridge: ModuleBridge, api: Api): Promise<vscode.D
     ['$(vm) Open the desktop', commands.desktop],
     ['$(root-folder) Add a host’s files to the workspace', commands.addFolder],
   ]
-  command(commands.menu, async () => {
+  command(commands.menu, async (target) => {
+    const bound = target.input !== undefined || target.view !== undefined
+    const host = bound ? await selected(target, commands.menu) : undefined
+    if (disposed || (bound && !host)) return
+    const items = menu.filter(([, id]) => id === commands.forwards ? forwards.size : !host || usable(host, capability(id)))
     const chosen = await api.window.showQuickPick(
-      menu.map(([label, value]) => ({ label, value })),
-      { placeHolder: 'Rookery hosts' },
+      items.map(([label, value]) => ({ label, value })),
+      { placeHolder: host?.name ?? 'Rookery hosts' },
     )
-    if (chosen) await api.commands.executeCommand(chosen.value)
-  })
+    if (chosen && !disposed) await api.commands.executeCommand(chosen.value, chosen.value === commands.forwards ? { hub, facet } : target)
+  }, { title: 'Host Commands…', view: 'host' })
 
   return {
     dispose() {
+      disposed = true
       for (const f of forwards) void f.close()
       forwards.clear()
       for (const s of subscriptions) s.dispose()
