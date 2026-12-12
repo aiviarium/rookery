@@ -125,6 +125,7 @@ func authoredFacets() []authoredFacet {
 			}},
 		}},
 		{interfaces.Hosts, map[string]authoredView{
+			"profiles": {"", []string{"list()"}},
 			"": {"", []string{
 				"invite()",
 				"list()",
@@ -188,10 +189,12 @@ func authoredFacets() []authoredFacet {
 				"get(<-input[])",
 				"get(<-input[])",
 			}},
+			"create": {"ProvisionerId", []string{"create(provisioner<-input[])"}},
 			"of-provisioner": {"ProvisionerId", []string{
 				"ofProvisioner(<-input[])",
 			}},
 			"of-space": {"SpaceId", []string{
+				"create(space<-input[])",
 				"list(space<-input[])",
 			}},
 		}},

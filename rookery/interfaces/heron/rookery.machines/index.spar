@@ -113,6 +113,8 @@ CreateMachine: type {
   arguments: ValueMap
   /// The host it becomes, which joins and is applied when it runs.
   host?: NewHost
+  /// Link the new machine to this space. Needs manage on the space.
+  space?: SpaceId
 }
 
 /// A machine being made.
@@ -194,7 +196,7 @@ FeatureUse: type {
   config: ValueMap
 }
 
-rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.5.0", case = camel, doc_key = "doc") {
+rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.6.0", case = camel, doc_key = "doc") {
   service(machines, id = 0, name = "Machines") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -291,22 +293,23 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.5.0", ca
 /// The machines provisioners made, and what to do with them.
 @display("Machines")
 @icon("box")
-rookery_machines: sparrow.facet("rookery.machines", version = "1.5.0", case = camel, implements = rookery_machines_v1) {
+rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = camel, implements = rookery_machines_v1) {
   annotation("sparrow.category", "Infrastructure")
 
   // Every machine, with the commands that start, stop and destroy them.
   view("", {
     title = "Machines",
-    summary = "The machines provisioners made. Make one here, or open one to work on it.",
+    summary = "Machines across all provisioners.",
     icon = "box",
     width = wide,
     state = [{name = "chosen", type = MachineId, many = true}],
     actions = [{form = {
-      id = "make", call = {method = create}, label = "Make a machine", icon = "plus", emphasis = primary, present = dialog, submit = "Make it",
-      steps = [
-        {title = "Machine", summary = "Its name, and the provisioner that makes it.", fields = [{path = [name], placeholder = "bench"}, {path = [provisioner]}]},
-        {title = "Settings", summary = "What the provisioner asks for, by name.", fields = [{path = [arguments]}]},
-        {title = "As a host", summary = "Leave this empty for a machine that is no host. Otherwise it joins when it runs, and is applied.", fields = [{path = [host]}]},
+      id = "make", call = {method = create}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
+      fields = [
+        {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
+        {path = [provisioner], help = "No provisioners? Enable a machine engine such as Incus on a host."},
+        {path = [arguments], label = "Settings", help = "Leave empty to use the provisioner's defaults."},
+        {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
       ],
       then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [job, id]}}]}},
     }}],
@@ -368,14 +371,26 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.5.0", case = ca
     icon = "box",
     input = SpaceId,
     width = wide,
-    actions = [{link = {id = "link", facet = "rookery.spaces", view = "links", label = "Manage links", icon = "link", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}}],
+    actions = [
+      {form = {
+        id = "make", call = {method = create, set = [{to = [space], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
+        fields = [
+          {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
+          {path = [provisioner], help = "No provisioners? Enable a machine engine such as Incus on a host."},
+          {path = [arguments], label = "Settings", help = "Leave empty to use the provisioner's defaults."},
+          {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
+        ],
+        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [job, id]}}]}},
+      }},
+      {link = {id = "link", facet = "rookery.spaces", view = "links", label = "Manage links", icon = "link", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}},
+    ],
     body = [{collection = {
       id = "machines", call = {method = list, set = [{to = [space], from = {input = []}}]}, path = [machines], key = [id], layout = table, search = true,
       item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
       columns = [[name], [state], [provisioner], [address], [created_at]],
       page = {token = [after], next = [next]},
       open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
-      empty = "Open a machine and choose Link to a space to include it here.",
+      empty = "No machines linked.",
     }}],
   })
 
@@ -449,6 +464,21 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.5.0", case = ca
     ],
   })
 
+  view("create", {
+    title = "Create machine",
+    icon = "box",
+    input = ProvisionerId,
+    body = [{form = {
+      id = "make", call = {method = create, set = [{to = [provisioner], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = inline,
+      fields = [
+        {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
+        {path = [arguments], label = "Settings", help = "Leave empty to use the provisioner's defaults."},
+        {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
+      ],
+      then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [job, id]}}]}},
+    }}],
+  })
+
   // The machines one provisioner made.
   view("of-provisioner", {
     title = "Machines of a provisioner",
@@ -465,7 +495,7 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.5.0", case = ca
     }}],
   })
 
-  nav("machines", {kind = collection, title = "Machines", icon = "box", purpose = browse, group = "Infrastructure", order = 110,
+  nav("machines", {kind = collection, destination = "resource", entries = "machines", title = "Machines", icon = "box", purpose = browse, group = "Infrastructure", order = 110,
     open = {view = ""}, summary = "Manage machines across provisioners.", keywords = ["vm", "containers", "incus", "docker"],
     collection = {call = {method = list}, path = [machines], key = [id], search = true, item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
       page = {token = [after], next = [next]},

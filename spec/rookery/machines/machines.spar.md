@@ -86,6 +86,11 @@ Rookery decides, or a state its provisioner reports, such as `stopped`.
 <must>repeat the failed work of a failed machine as a job when `rookery.machines` is asked for `retry`, which needs `manage` on it, and refuse a machine that has not failed or has a job running</must>
 </rule>
 
+<rule id="create_in_space" refs="system.server">
+<must>when `create` names a space, link the new machine to it before the job is queued, under the same `manage` check as `Spaces.link`. If linking fails, leave no machine, host or job. If queuing fails, remove the link too. Without a space create the machine without a link</must>
+<then>the machine appears in that space and in the full list as soon as the call succeeds, with the same grants as one created without a space</then>
+</rule>
+
 <rule id="machines_in_spaces" refs="system.server">
 <must>answer, when `rookery.machines` is asked for `list` with a `space`, only the machines the caller may view whose [resource](#machines.machines.machine_resource) is [linked](#projects.spaces.link) to that space, and refuse with `not_found` a space the caller may not view; show on every machine the spaces it is linked to that the caller may view; and drop a machine's links when it is destroyed</must>
 </rule>

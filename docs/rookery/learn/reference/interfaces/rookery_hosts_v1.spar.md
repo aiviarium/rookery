@@ -4,9 +4,9 @@
 
 The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.
 
-- Version: 1.11.0
+- Version: 1.12.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `013b24f7123ee4e2f329bff5c1da7f89b95591933e2c8b0425f7e5f1688d0a4a18`
+- Hash: `016969ba4048c21006c9988da79ed8a90f76bd3313aa15f787b141da5978b76790`
 - Vectors: `rookery/interfaces/vectors/rookery.hosts@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -23,7 +23,7 @@ The hosts and their records.
 | 3 | `update` | [HostUpdate](#rookery_hosts_v1_hostupdate) | [HostInfo](#rookery_hosts_v1_hostinfo) | use | invalid_argument, not_found, already_exists, permission_denied | Renames a host or changes its labels. Needs manage on it. |
 | 4 | `remove` | [RemoveHost](#rookery_hosts_v1_removehost) | [JobRef](#rookery_hosts_v1_jobref) | use | not_found, permission_denied | Removes a host with its grants, its certificate and its hub link, as a job. Needs manage on it. |
 | 5 | `invite` | [HostInviteRequest](#rookery_hosts_v1_hostinviterequest) | [HostInvited](#rookery_hosts_v1_hostinvited) | manage | invalid_argument, already_exists | Adds a host, pending, with a one-time invite it joins with. |
-| 6 | `watch` | [WatchHosts](#rookery_hosts_v1_watchhosts) | stream&lt;[HostEvent](#rookery_hosts_v1_hostevent)> | use |  | The hosts as they are, then every change, until the caller ends the call. |
+| 6 | `watch` | [WatchHosts](#rookery_hosts_v1_watchhosts) | stream&lt;[HostEvent](#rookery_hosts_v1_hostevent)> | use |  | The hosts as they are, then every change, until the caller ends the call. (idempotent) |
 | 7 | `sshKey` | unit | [ServerSshKey](#rookery_hosts_v1_serversshkey) | manage | failed_precondition | The server's SSH key, for a host's authorized_keys before add. |
 | 8 | `probe` | [SshTarget](#rookery_hosts_v1_sshtarget) | [SshHostKey](#rookery_hosts_v1_sshhostkey) | manage | invalid_argument, failed_precondition | Reads a host's SSH host key without logging in, for the caller to confirm before add. |
 | 9 | `add` | [HostAddRequest](#rookery_hosts_v1_hostaddrequest) | [HostAdded](#rookery_hosts_v1_hostadded) | manage | invalid_argument, already_exists, failed_precondition | Adds a host, pending, and enrols it over SSH from the server, as a job. A host that does not join is removed again. |

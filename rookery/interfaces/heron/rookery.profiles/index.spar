@@ -261,15 +261,13 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = ca
 
   view("", {
     title = "Profiles",
-    summary = "What each host is and which features run on it. Open a host's profile, or look up what a profile can hold.",
     icon = "list-checks",
     width = wide,
     state = [{name = "host", type = HostId}],
     rest = "More",
     body = [{tabs = {id = "tabs", tabs = [
-      {id = "profile", title = "A host's profile", icon = "list-checks", body = [
-        {input = {id = "host-input", state = "host", label = "Host", help = "Pick the host whose profile you want."}},
-        {notice = {id = "pick", tone = info, title = "Pick a host", text = "Its profile shows here. A host's own page has its profile too.", when = {not = {holds = {state = {name = "host"}}}}}},
+      {id = "profile", title = "Hosts", icon = "server", body = [
+        {link = {id = "hosts", facet = "rookery.hosts", view = "profiles", present = inline, when = {not = {holds = {state = {name = "host"}}}}}},
         {link = {id = "open", view = "profile", present = inline, when = {holds = {state = {name = "host"}}}, input = {type = HostId, set = [{to = [], from = {state = {name = "host"}}}]}}},
       ]},
       {id = "features", title = "Features", icon = "puzzle", body = [{collection = {

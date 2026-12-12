@@ -4,9 +4,9 @@
 
 The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.
 
-- Version: 1.5.0
+- Version: 1.6.0
 - Implemented by: rookery.machines on node rookery
-- Hash: `011e97dbe0afd55136371943be5d572b6c710ad5c9bc046044542f23999ae135a9`
+- Hash: `01c1914c2f8172a3ff74463792878fd474680c05f04c05b29798219c5ed11efe8b`
 - Vectors: [vectors/rookery.machines@1.json](../vectors/rookery.machines@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -318,6 +318,7 @@ struct 132. A machine to make.
 | 1 | `provisioner` | string | The provisioner facet. |
 | 2 | `arguments` | [ValueMap](#valuemap) | Values of the fields of its createMachine arguments struct, by name; the hub converts each to the field's type. |
 | 3 | `host` | [NewHost](#newhost), optional | The host it becomes, which joins and is applied when it runs. |
+| 4 | `space` | [SpaceId](#spaceid), optional | Link the new machine to this space. Needs manage on the space. |
 
 ### Created
 

@@ -32,6 +32,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machines/store"
+	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
@@ -286,6 +287,7 @@ type request struct {
 	facet     string
 	args      rk.Values
 	host      *newHost
+	space     *[16]byte
 	client    *machine.Client
 	callerLvl rk.Level
 }
@@ -317,6 +319,9 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 	}
 	if r.args, err = sval.ValuesIn(f.t, m["arguments"]); err != nil {
 		return nil, f.t.Invalid([]string{"arguments"}, err.Error())
+	}
+	if id, ok := m["space"].(value.UUID); ok {
+		r.space = (*[16]byte)(&id)
 	}
 	if hv, ok := m["host"]; ok && hv != nil {
 		hm, err := f.t.Fields("NewHost", hv)
@@ -388,6 +393,22 @@ func validName(s string) bool {
 	return true
 }
 
+// Link under the caller's own rights, exactly as Spaces.link does
+// (rookery.machines.create_in_space). A failed link must not start a job.
+func (f *machinesFacet) link(ctx context.Context, c rk.Actor, space [16]byte, uri string) error {
+	if f.d.Spaces == nil {
+		return f.t.NotFound("space", hex.EncodeToString(space[:]))
+	}
+	_, err := f.d.Spaces.LinkSpace(ctx, c, data.NewLink{Space: space, URI: uri})
+	switch {
+	case errors.Is(err, rk.ErrNotFound):
+		return f.t.NotFound("space", hex.EncodeToString(space[:]))
+	case errors.Is(err, rk.ErrDenied):
+		return f.denied("space://"+hex.EncodeToString(space[:]), "the space", rk.LevelManage)
+	}
+	return err
+}
+
 func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (any, error) {
 	r, err := f.read(ctx, call)
 	if err != nil {
@@ -447,17 +468,25 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		id := x.ID
 		res.Host = &id
 	}
-	// The record is there before any worker can start the job.
+	// The record and its link are there before any worker can start the job.
 	err = f.s.Put(ctx, res)
+	if err == nil && r.space != nil {
+		err = f.link(ctx, c, *r.space, store.URI(res.ID))
+	}
 	var j rk.Job
 	if err == nil {
 		j, err = f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: CreateKind, Subject: store.URI(res.ID), CreatedBy: c.Principal,
 			MaxAttempts: 1, Params: rk.Values{"machine": hex.EncodeToString(res.ID[:])}})
 	}
 	if err != nil {
-		_ = f.s.Delete(ctx, res.ID)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if r.space != nil {
+			_ = f.d.ForgetLinks(cleanup, store.URI(res.ID))
+		}
+		_ = f.s.Delete(cleanup, res.ID)
 		if host != nil {
-			_ = hosts.Forget(ctx, f.d, host.ID, c.Principal)
+			_ = hosts.Forget(cleanup, f.d, host.ID, c.Principal)
 		}
 		return nil, err
 	}

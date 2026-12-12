@@ -361,7 +361,7 @@ QuarantinedFacet: type {
   reason: String
 }
 
-rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.11.0", case = camel, doc_key = "doc") {
+rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.12.0", case = camel, doc_key = "doc") {
   service(hosts, id = 0, name = "Hosts") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -387,7 +387,7 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.11.0", case = 
       annotation("rookery.errors", ["invalid_argument", "already_exists"])
       annotation("sparrow.level", "manage")
     }
-    watch = method<unwrap>(6) {
+    watch = method<idempotent, unwrap>(6) {
       annotation("sparrow.level", "use")
     }
     ssh_key = method(7) {
@@ -472,7 +472,7 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.11.0", case = 
 /// The hosts Rookery manages: their records, invites and applies.
 @display("Hosts")
 @icon("server")
-rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, implements = rookery_hosts_v1) {
+rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, implements = rookery_hosts_v1) {
   annotation("sparrow.category", "Infrastructure")
 
   // The fleet: every host as it is now, with the commands that act on several.
@@ -514,7 +514,7 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, 
       ]}},
     ],
     body = [{collection = {
-      id = "hosts", call = {method = watch}, path = [changed], remove = [removed], layout = table, search = true,
+      id = "hosts", call = {method = watch}, path = [changed], key = [id], remove = [removed], layout = table, search = true,
       item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at], badges = [[version]]},
       columns = [[name], [state], [type], [version], [behind], [last_seen_at]],
       sort = [{path = [name], label = "Name"}, {path = [state], label = "State"}, {path = [last_seen_at], label = "Last seen", descending = true}],
@@ -559,6 +559,20 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, 
         open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
         empty = "No hosts yet.",
       }}],
+    }}],
+  })
+
+  // The profile chooser shares the caller's host list and its keys.
+  view("profiles", {
+    title = "Host profiles",
+    icon = "list-checks",
+    body = [{collection = {
+      id = "hosts", call = {method = list}, path = [hosts], key = [id], layout = table, search = true,
+      item = {title = [name], subtitle = [type], status = [state]},
+      columns = [[name], [type], [state], [profile_revision]],
+      page = {token = [after], next = [next]},
+      open = {facet = "rookery.profiles", view = "profile", input = {set = [{to = [], from = {item = [id]}}]}},
+      empty = "No hosts available.",
     }}],
   })
 
@@ -702,7 +716,7 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.11.0", case = camel, 
     ],
   })
 
-  nav("hosts", {kind = area, title = "Hosts", icon = "server", purpose = browse, group = "Infrastructure", order = 100,
+  nav("hosts", {kind = area, destination = "resource", entries = "hosts", title = "Hosts", icon = "server", purpose = browse, group = "Infrastructure", order = 100,
     summary = "The machines Rookery manages. Open one to work on it.", keywords = ["servers", "machines", "fleet"], open = {view = ""}})
   nav("add", {kind = page, in = {node = "hosts"}, title = "Add a host", icon = "plus", purpose = configure, order = 1000, open = {view = "add"}})
   nav("space-hosts", {kind = page, destination = "resource", entries = "hosts", opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Hosts", icon = "server", purpose = browse, order = 30,

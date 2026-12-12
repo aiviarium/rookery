@@ -13,6 +13,7 @@ import (
 // platform's spaces: data.Storage is one. A link says a space holds a
 // thing by its resource (rookery.projects.spaces.link), and gives no level on it.
 type SpaceLinks interface {
+	LinkSpace(ctx context.Context, a rk.Actor, n data.NewLink) (data.Link, error)
 	SpaceLinks(ctx context.Context, a rk.Actor, q data.LinkQuery) (data.LinkPage, error)
 	ForgetLinks(ctx context.Context, uri string) error
 }

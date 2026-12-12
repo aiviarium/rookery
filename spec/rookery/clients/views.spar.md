@@ -151,7 +151,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="workspaces" refs="system.server">
-<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Mark the spaces collection as a project destination. Let clients switch projects in place and use the hosts and machines collections in their scoped pages as resource destinations, channels in Messages as a channel destination and the space's queue as a job destination. Keep the pages and their separate tabs available. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
+<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Mark the spaces collection as a project destination. Open its full list with its creation action from navigation. Let clients switch projects in place and use the hosts and machines collections in their scoped pages as resource destinations, channels in Messages as a channel destination and the space's queue as a job destination. Keep the pages and their separate tabs available. Mark the full host, machine and provisioner collections as resource destinations in navigation, available without choosing a project. Keep the commands of the full views, including adding a host and creating a machine. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
 <then>an editor opening a space as a window starts in that project's documents. A host window starts in the agent's home or at the root where the agent has no home</then>
 </rule>
 
@@ -182,7 +182,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="hosts_views" refs="system.server">
-<must>author in `rookery.hosts` a main view whose commands are a link to the view `add`, and forms of `invite`, `rollout` and `update_rookeryd`, and whose body is a collection of `watch`, drawn as a table of each host's name, state, type, version and last contact, keyed by its id, dropping a removed host, opening the view `host` and offering `apply` as each entry's primary command; a view `host`, whose input is a `HostId`, that is a record of `get` in groups, with the commands `apply` as the primary one, a check by `apply`, a form of `run_action`, a form of `update` that starts from the host as `get` gives it, `remove`, destructive, confirmed and back to the main view, each with the host set from the input, and links to the host's own facet and its profile; and views `add` and `confirm`, by which a person probes an address, reads the host's key and adds it with that key, then follows the job</must>
+<must>author in `rookery.hosts` a main view whose commands are a link to the view `add`, and forms of `invite`, `rollout` and `update_rookeryd`, and whose body is a collection of the idempotent read `watch`, drawn as a table of each host's name, state, type, version and last contact, keyed by its id, dropping a removed host, opening the view `host` and offering `apply` as each entry's primary command; a view `host`, whose input is a `HostId`, that is a record of `get` in groups, with the commands `apply` as the primary one, a check by `apply`, a form of `run_action`, a form of `update` that starts from the host as `get` gives it, `remove`, destructive, confirmed and back to the main view, each with the host set from the input, and links to the host's own facet and its profile; and views `add` and `confirm`, by which a person probes an address, reads the host's key and adds it with that key, then follows the job</must>
 <then>in the fleet, in a project and on a host record, offer apply and check for online hosts the caller manages. Offer live actions and the link to the host's own workspace only while the host is online and the caller can use it. Keep the record and its links to jobs, activity and access when the host is offline</then>
 </rule>
 
@@ -196,12 +196,16 @@ Code](#hosts.host_clients).
 <then>no page of a host's navigation opens on calls that fail for want of a feature the host lacks</then>
 </rule>
 
+<rule id="machine_creation" refs="system.server">
+<must>offer Create machine from the full list and from a space's machine list, binding the space only in the latter. Offer a choice of provisioner, say how to get one if none is available, and let the person use the provisioner's defaults and leave the host unset. Open the returned job. Offer host profiles from the provisioners list so a person can configure a machine engine</must>
+</rule>
+
 <rule id="machines_views" refs="system.server">
 <must>author in `rookery.machines` a main view that is a form of `create`, with the new machine's job opened, and a collection of `list`, drawn as a table of each machine's name, state, provisioner and address, opening the view `machine`, with `start`, `stop` and `destroy`, the last two confirmed, on each entry; a view `machine`, whose input is a `MachineId`, that is a record of `get` and a collection of `logs` laid out as a log, with the commands `refresh`, `retry`, forms of `set_power` and `exec`, and `destroy`, destructive, confirmed and back to the main view, each with the machine set from the input; and a view `of-provisioner`, whose input is a `ProvisionerId`, that lists the machines that provisioner made</must>
 </rule>
 
 <rule id="provisioners_views" refs="system.server">
-<must>author in `rookery.provisioners` a main view that is a collection of `list`, opening the view `provisioner`, with `check` on each entry; and a view `provisioner`, whose input is a `ProvisionerId`, with links to the provisioner's own facet and to the machines it made</must>
+<must>author in `rookery.provisioners` a main view that is a collection of `list`, opening the view `provisioner`, with `check` on each entry; and a view `provisioner`, whose input is a `ProvisionerId`, with a link to the creation form in `rookery.machines` bound to this provisioner, and separate links to its machines and its own facet</must>
 </rule>
 
 <rule id="jobs_project" refs="system.server">
@@ -214,7 +218,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="profiles_views" refs="system.server">
-<must>author in `rookery.profiles` a main view that opens a host's profile by choosing the host and lists the catalogue's features and the host types; a view `profile`, whose input is a `HostId`, that shows the profile, puts it, checks it, sets and clears a feature's secret, links to the feature's configuration and the host, and lists the profile's revisions; and a view `revision`, whose input is a profile at a revision, that shows it and restores it</must>
+<must>author in `rookery.profiles` a main view that opens a host's profile from its host state or by choosing a name from the caller's paged list of hosts and lists the catalogue's features and the host types; a view `profile`, whose input is a `HostId`, that shows the profile, puts it, checks it, sets and clears a feature's secret, links to the feature's configuration and the host, and lists the profile's revisions; and a view `revision`, whose input is a profile at a revision, that shows it and restores it</must>
 </rule>
 
 <rule id="plugins_views" refs="system.server">

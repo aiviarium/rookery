@@ -37,8 +37,8 @@
   },
   {
     "interface": "rookery.hosts@1",
-    "version": "1.11.0",
-    "hash": "013b24f7123ee4e2f329bff5c1da7f89b95591933e2c8b0425f7e5f1688d0a4a18",
+    "version": "1.12.0",
+    "hash": "016969ba4048c21006c9988da79ed8a90f76bd3313aa15f787b141da5978b76790",
     "implementers": "rookery.hosts on node rookery",
     "vectors": "vectors/rookery.hosts@1.json",
     "docs": "docs/rookery.hosts@1.md",
@@ -73,8 +73,8 @@
   },
   {
     "interface": "rookery.machines@1",
-    "version": "1.5.0",
-    "hash": "011e97dbe0afd55136371943be5d572b6c710ad5c9bc046044542f23999ae135a9",
+    "version": "1.6.0",
+    "hash": "01c1914c2f8172a3ff74463792878fd474680c05f04c05b29798219c5ed11efe8b",
     "implementers": "rookery.machines on node rookery",
     "vectors": "vectors/rookery.machines@1.json",
     "docs": "docs/rookery.machines@1.md",

@@ -878,3 +878,47 @@ func TestHostActions(t *testing.T) {
 		}
 	}
 }
+
+// A client with no project can open the inventories directly. Create
+// stays on the project page too, subject to the same method filter
+// (rookery.clients.views.workspaces and rookery.clients.views.machine_creation).
+func TestResourceDestinations(t *testing.T) {
+	for _, d := range []*interfaces.Def{interfaces.Machines, interfaces.Hosts, interfaces.Provisioners} {
+		f := conform.Facet(d, "")
+		nav := viewsiface.Merge([]viewsiface.NavFacet{{Facet: f, Allowed: allowed}})
+		i := slices.IndexFunc(nav.Nodes, func(n viewsiface.NavNode) bool {
+			return n.For == nil && n.In == nil && n.Destination == "resource"
+		})
+		if i < 0 {
+			t.Fatalf("%s has no global resource destination", f.Name)
+		}
+		n := nav.Nodes[i]
+		if n.Open == nil || n.Open.View != "" || n.Entries == "" {
+			t.Fatalf("%s needs the collection of its main view", f.Name)
+		}
+		views := authoredOf(t, f)
+		entries := collectionsOf(viewsiface.Served(f, views[""], allowed))
+		j := slices.IndexFunc(entries, func(c viewsiface.Collection) bool { return c.ID == n.Entries })
+		if j < 0 || entries[j].Call == nil || len(entries[j].Key) == 0 || entries[j].Open == nil {
+			t.Fatalf("%s needs keyed entries that open", f.Name)
+		}
+		m, _ := f.Method(entries[j].Call.Method)
+		if m.Flags&schema.MethodIdempotent == 0 || viewsiface.EffectOf(m) != viewsiface.EffectRead {
+			t.Fatalf("%s inventory needs an idempotent read", f.Name)
+		}
+		if d != interfaces.Machines {
+			continue
+		}
+		for _, name := range []string{"", "of-space"} {
+			hasCreate := func(allow func(*schema.Method) bool) bool {
+				v := viewsiface.Served(f, views[name], allow)
+				return slices.ContainsFunc(v.Actions, func(e viewsiface.Element) bool {
+					return e.Tag == viewsiface.ElementForm && e.Form.Label == "Create machine" && e.Form.Emphasis == viewsiface.EmphasisPrimary && e.Form.Then != nil && e.Form.Then.View == "job"
+				})
+			}
+			if !hasCreate(allowed) || hasCreate(func(m *schema.Method) bool { return m.Name != "create" }) {
+				t.Fatalf("the create action in %q must follow permission to create", name)
+			}
+		}
+	}
+}
