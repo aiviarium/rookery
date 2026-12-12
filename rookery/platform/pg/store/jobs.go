@@ -200,6 +200,9 @@ func (q queue) List(ctx context.Context, jq api.JobQuery) (api.JobPage, error) {
 	if jq.Subject != "" {
 		where = append(where, "subject = "+arg(jq.Subject))
 	}
+	if jq.Subjects != nil {
+		where = append(where, "subject = ANY("+arg(jq.Subjects)+")")
+	}
 	if len(jq.States) > 0 {
 		ss := make([]string, len(jq.States))
 		for i, s := range jq.States {

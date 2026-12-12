@@ -300,3 +300,172 @@ func TestLeases(t *testing.T) {
 		t.Fatalf("a released lease is held: %v %v", m, err)
 	}
 }
+
+// A project is one queue, restricted before paging. The links say which
+// resources to include, and the grants say which jobs a person may see.
+func TestProjectJobs(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	o := e.ServeOptions()
+	e.WithPlatform(&o)
+	e.Serve(o, true)
+	ctx := e.Ctx
+	mo, ada := e.Client(testenv.MemberToken), e.Client(testenv.AdminToken)
+	e.Eventually("spaces and jobs", func() bool {
+		return testenv.Sees(mo, "rookery.spaces") && testenv.Sees(ada, "rookery.spaces") && testenv.Sees(mo, jobsfacet.Name)
+	})
+	space := func(n *node.Node, name string) value.UUID {
+		t.Helper()
+		out, err := e.Call(n, "rookery.spaces", "Spaces.create", func(ty *sval.Types) any {
+			return ty.MustStruct("CreateSpace", map[string]any{"kind": "project", "name": name})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := testenv.Types(n, "rookery.spaces").Fields("SpaceInfo", out)
+		return s["id"].(value.UUID)
+	}
+	hidden := space(ada, "Private") // the first person is an administrator
+	lab, empty := space(mo, "Lab"), space(mo, "Empty")
+	const viewed, other = "host://oak", "machine://birch"
+	for _, uri := range []string{viewed, other} {
+		if _, err := e.Call(mo, "rookery.spaces", "Spaces.link", func(ty *sval.Types) any {
+			return ty.MustStruct("LinkSpace", map[string]any{"space": lab, "uri": uri})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := o.State.Access().Grant(ctx, rk.ResourceGrant{Resource: viewed, Principal: testenv.MemberPrincipal, Level: rk.LevelView}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(subject, by string) value.UUID {
+		t.Helper()
+		j, err := o.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: "demo.work", Subject: subject, CreatedBy: by})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j.ID
+	}
+	project := add("space://"+hex.EncodeToString(lab[:]), testenv.MemberPrincipal)
+	linked := add(viewed, testenv.AdminPrincipal)
+	add(other, testenv.AdminPrincipal)         // linked, but no access to the job
+	add("host://ash", testenv.MemberPrincipal) // own, but outside the space
+	add("", testenv.MemberPrincipal)
+	types := testenv.Types(mo, jobsfacet.Name)
+	list := func(space value.UUID, after any) ([]any, any, error) {
+		t.Helper()
+		out, err := e.Call(mo, jobsfacet.Name, "Jobs.list", func(ty *sval.Types) any {
+			return ty.MustStruct("JobQuery", map[string]any{"space": space, "limit": uint64(1), "after": after, "kinds": []any{}, "states": []any{}})
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		page, _ := types.Fields("JobPage", out)
+		return sval.List(page, "jobs"), page["next"], nil
+	}
+	page := func(after any, id value.UUID, control bool) any {
+		t.Helper()
+		jobs, next, err := list(lab, after)
+		if err != nil || len(jobs) != 1 {
+			t.Fatalf("jobs of lab: %v, %v", jobs, err)
+		}
+		f, _ := types.Fields("Job", jobs[0])
+		if f["id"] != id || f["canControl"] != control {
+			t.Fatalf("got %v, want %v with control %v", f, id, control)
+		}
+		return next
+	}
+	if n := page(nil, linked, false); n == nil || page(n, project, true) != nil {
+		t.Fatal("expected exactly two visible pages")
+	}
+	if _, err := e.Call(mo, "rookery.spaces", "Spaces.unlink", func(ty *sval.Types) any {
+		return ty.MustStruct("UnlinkSpace", map[string]any{"space": lab, "uri": viewed})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if page(nil, project, true) != nil {
+		t.Fatal("the unlinked resource is still in the queue")
+	}
+	if jobs, next, err := list(empty, nil); err != nil || len(jobs) != 0 || next != nil {
+		t.Fatalf("jobs of an empty space: %v, %v, %v", jobs, next, err)
+	}
+	for _, id := range []value.UUID{hidden, {1}} {
+		if _, _, err := list(id, nil); code(err) != status.NotFound {
+			t.Fatalf("jobs of a hidden or missing space: %v", err)
+		}
+	}
+}
+
+// A watch resumes after the last line. Neither detaching it nor losing
+// access may stop the work, or let another line through.
+func TestWatchAfterAndRevocation(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	o := e.ServeOptions()
+	ready := make(chan struct{})
+	o.State.Jobs().Handle("test.lines", rk.JobHandlerFunc(func(ctx context.Context, run rk.JobRun) (rk.Value, error) {
+		for _, line := range []string{"packing", "checking"} {
+			if err := run.Log(ctx, rk.LogLine{Text: line}); err != nil {
+				return nil, err
+			}
+		}
+		close(ready)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}), rk.HandlerOptions{MaxAttempts: 1})
+	e.Serve(o, true)
+	ctx, cancel := context.WithTimeout(e.Ctx, 15*time.Second)
+	defer cancel()
+	const subject = "host://oak"
+	if _, err := o.State.Access().Grant(ctx, rk.ResourceGrant{Resource: subject, Principal: testenv.MemberPrincipal, Level: rk.LevelView}); err != nil {
+		t.Fatal(err)
+	}
+	j, err := o.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: "test.lines", Subject: subject, CreatedBy: testenv.AdminPrincipal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	mo := e.Client(testenv.MemberToken)
+	e.Eventually("jobs", func() bool { return testenv.Sees(mo, jobsfacet.Name) })
+	jt := testenv.Types(mo, jobsfacet.Name)
+	watch := func(after uint64) *session.ClientCall {
+		t.Helper()
+		cc, err := mo.Open(ctx, jobsfacet.Name, "Jobs.watch", jt.MustStruct("WatchJob", map[string]any{"id": value.UUID(j.ID), "log": true, "after": after}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"state", "log"} {
+			ev, err := cc.Recv(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			variant, v := jt.Variant("JobEvent", ev)
+			if variant != name {
+				t.Fatalf("got %s, want %s", variant, name)
+			}
+			if name == "log" {
+				line, _ := jt.Fields("LogItem", v)
+				if line["seq"] != after+1 {
+					t.Fatalf("after %d: %v", after, line)
+				}
+			}
+		}
+		return cc
+	}
+	_ = watch(0).Cancel(status.Cancelled)
+	cc := watch(1)
+	if err := o.State.Access().Revoke(ctx, subject, testenv.MemberPrincipal); err != nil {
+		t.Fatal(err)
+	}
+	// Even a quiet job must lose a reader whose grant was revoked.
+	if ev, err := cc.Recv(ctx); code(err) != status.NotFound {
+		t.Fatalf("after revocation: %v, %v", ev, err)
+	}
+	if got, err := o.State.Jobs().Get(ctx, j.ID); err != nil || got.CancelRequested || got.State != rk.JobRunning {
+		t.Fatalf("the watch changed the work: %v, %v", got.State, err)
+	}
+}

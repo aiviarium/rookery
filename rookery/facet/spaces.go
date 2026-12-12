@@ -22,45 +22,52 @@ type SpaceLinks interface {
 // is rk.ErrNotFound. A server with no spaces links nothing.
 func (d Deps) LinkedIDs(ctx context.Context, a rk.Actor, space [16]byte, scheme string) (map[[16]byte]bool, error) {
 	out := map[[16]byte]bool{}
+	err := d.eachLink(ctx, a, data.LinkQuery{Space: &space, Scheme: scheme}, func(l data.Link) {
+		if id, ok := resourceID(l.URI, scheme); ok {
+			out[id] = true
+		}
+	})
+	return out, err
+}
+
+// SpaceSubjects is the space itself and the resources linked directly to
+// it. Their names restrict a query, without granting access to any of them.
+func (d Deps) SpaceSubjects(ctx context.Context, a rk.Actor, space [16]byte) ([]string, error) {
 	if d.Spaces == nil {
-		return out, nil
+		return nil, rk.ErrNotFound
 	}
-	q := data.LinkQuery{Space: &space, Scheme: scheme, Limit: data.MaxLinks}
-	for {
-		p, err := d.Spaces.SpaceLinks(ctx, a, q)
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range p.Links {
-			if id, ok := resourceID(l.URI, scheme); ok {
-				out[id] = true
-			}
-		}
-		if p.Next == "" {
-			return out, nil
-		}
-		q.After = p.Next
-	}
+	out := []string{"space://" + hex.EncodeToString(space[:])}
+	err := d.eachLink(ctx, a, data.LinkQuery{Space: &space}, func(l data.Link) {
+		out = append(out, l.URI)
+	})
+	return out, err
 }
 
 // SpacesOf answers the spaces a resource is linked to that the actor may
 // view, by id.
 func (d Deps) SpacesOf(ctx context.Context, a rk.Actor, uri string) ([][16]byte, error) {
-	if d.Spaces == nil {
-		return nil, nil
-	}
 	var out [][16]byte
-	q := data.LinkQuery{URI: uri, Limit: data.MaxLinks}
+	err := d.eachLink(ctx, a, data.LinkQuery{URI: uri}, func(l data.Link) {
+		out = append(out, l.Space)
+	})
+	return out, err
+}
+
+func (d Deps) eachLink(ctx context.Context, a rk.Actor, q data.LinkQuery, visit func(data.Link)) error {
+	if d.Spaces == nil {
+		return nil
+	}
+	q.Limit = data.MaxLinks
 	for {
 		p, err := d.Spaces.SpaceLinks(ctx, a, q)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, l := range p.Links {
-			out = append(out, l.Space)
+			visit(l)
 		}
 		if p.Next == "" {
-			return out, nil
+			return nil
 		}
 		q.After = p.Next
 	}

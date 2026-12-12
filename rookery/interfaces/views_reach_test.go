@@ -384,19 +384,22 @@ func TestEveryDrawnMethodIsReachable(t *testing.T) {
 	}
 }
 
-// crossTargets are the views, as "facet view", that a view of another facet links to.
+// crossTargets are the views, as "facet view", linked from another facet's views or navigation.
 var crossTargets = sync.OnceValue(func() map[string]bool {
 	out := map[string]bool{}
+	record := func(l *viewsiface.ViewLink) {
+		if l.Facet != nil && l.Facet.Tag == viewsiface.SourceValue {
+			out[l.Facet.Value.Text+" "+l.View] = true
+		}
+	}
 	for _, d := range interfaces.All() {
-		for _, raw := range viewsiface.Authored(conform.Facet(d, "").Annotations) {
-			v, err := viewsiface.Decode(raw)
-			if err != nil {
-				continue
-			}
-			for _, l := range linksOf(v) {
-				if l.Facet != nil && l.Facet.Tag == viewsiface.SourceValue {
-					out[l.Facet.Value.Text+" "+l.View] = true
-				}
+		ann := conform.Facet(d, "").Annotations
+		for _, n := range viewsiface.AuthoredNodes(ann) {
+			conform.Each(&n, record)
+		}
+		for _, raw := range viewsiface.Authored(ann) {
+			if v, err := viewsiface.Decode(raw); err == nil {
+				conform.Each(v, record)
 			}
 		}
 	}

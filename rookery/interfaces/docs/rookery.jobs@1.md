@@ -4,9 +4,9 @@
 
 Jobs and how to follow them, with their steps, and leases with fences.
 
-- Version: 1.3.0
+- Version: 1.4.0
 - Implemented by: rookery.jobs on node rookery
-- Hash: `017ff08720b2635d1f193f52001d661ebd6a8d9cc3c064fcd953517ccc09238998`
+- Hash: `01ef407d623bb0d02526f041eef44806c2e649683edab818257b4f1d4bbb949378`
 - Vectors: [vectors/rookery.jobs@1.json](../vectors/rookery.jobs@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -18,7 +18,7 @@ Jobs and how to follow them.
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
 | 0 | `get` | [JobId](#jobid) | [Job](#job) | use | not_found | One job. (idempotent) |
-| 1 | `list` | [JobQuery](#jobquery) | [JobPage](#jobpage) | use |  | The jobs the caller may see, newest first. (idempotent) |
+| 1 | `list` | [JobQuery](#jobquery) | [JobPage](#jobpage) | use | not_found | The jobs the caller may see, newest first. (idempotent) |
 | 2 | `watch` | [WatchJob](#watchjob) | stream<[JobEvent](#jobevent)> | use | not_found | A job's state, then its log and progress as they come, until it ends or the caller ends the call. |
 | 3 | `log` | [LogRequest](#logrequest) | [LogPage](#logpage) | use | not_found | A part of a job's log after a seq. (idempotent) |
 | 4 | `cancel` | [JobId](#jobid) | [Job](#job) | use | not_found, permission_denied | Cancels a job: a queued one at once, a running one at its next check. (idempotent) |
@@ -59,6 +59,12 @@ Encoded as bytes.
 ### JobId
 
 alias 69. A job's id, a UUIDv7.
+
+Encoded as uuid.
+
+### SpaceId
+
+alias 71. A space's id, a UUIDv7.
 
 Encoded as uuid.
 
@@ -256,6 +262,7 @@ struct 129. A job.
 | 16 | `finishedAt` | timestamp, optional | When it ended. |
 | 17 | `parent` | [JobId](#jobid), optional | The job that started it, such as a roll-out for each host's apply. |
 | 18 | `steps` | list<[Step](#step)>, optional | Its steps, in order. Empty in list. |
+| 19 | `canControl` | bool, optional | Whether this caller may retry or cancel the job, when its state allows it. |
 
 ### JobQuery
 
@@ -270,6 +277,7 @@ struct 130. Which jobs, newest first.
 | 4 | `parent` | [JobId](#jobid), optional | Only the jobs this one started. |
 | 5 | `limit` | uint, optional | At most this many items. The callee may give fewer, and caps it. |
 | 6 | `after` | [Cursor](#cursor), optional | Go on after this position, from next of the previous page. |
+| 7 | `space` | [SpaceId](#spaceid), optional | Only jobs on the space itself and on resources directly linked to it. |
 
 ### JobPage
 

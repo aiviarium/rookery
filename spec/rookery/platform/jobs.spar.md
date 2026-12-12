@@ -7,8 +7,17 @@ A job may name a subject, the resource it acts on, such as `host://<id>`.
 <must>show a job to the principal that made it, to a caller with `view` on its subject and to administrators, and answer any other caller as if the job didn't exist</must>
 </rule>
 
+<rule id="jobs_in_space" refs="system.server">
+<must>for a list with a space, answer only jobs whose subject is that space or a resource linked directly to it, with the other filters and the caller's access to each job still in force. Answer as for a missing space if the caller cannot view it. Read the links again with each page</must>
+<then>a link gives no access to the jobs of its resource. An empty space never gives the caller's whole queue</then>
+</rule>
+
+<rule id="jobs_watched" refs="system.server">
+<must>resume a watch with a log after its last sequence, and check the caller's access again on a change of grants and before sending changes or another batch of log lines. End the watch as for a missing job if the caller loses access. A caller that ends a watch leaves the job running</must>
+</rule>
+
 <rule id="jobs_controlled" refs="system.server">
-<must>let the principal that made a job, a caller with `manage` on its subject and administrators cancel it or retry it, and record the caller as the maker of the retry</must>
+<must>let the principal that made a job, a caller with `manage` on its subject and administrators cancel it or retry it, say whether this caller may do so in `can_control` on the job, and record the caller as the maker of the retry</must>
 </rule>
 
 <rule id="jobs_enqueued" refs="system.server">

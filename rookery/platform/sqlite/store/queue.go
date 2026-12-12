@@ -235,6 +235,15 @@ func (q queue) List(ctx context.Context, jq api.JobQuery) (api.JobPage, error) {
 		where = append(where, "subject = ?")
 		args = append(args, jq.Subject)
 	}
+	if jq.Subjects != nil {
+		// A space can link more resources than a statement has parameters.
+		subjects, err := json.Marshal(jq.Subjects)
+		if err != nil {
+			return api.JobPage{}, err
+		}
+		where = append(where, "subject IN (SELECT value FROM json_each(?))")
+		args = append(args, string(subjects))
+	}
 	if len(jq.States) > 0 {
 		where = append(where, "state IN ("+inClause(len(jq.States))+")")
 		for _, st := range jq.States {

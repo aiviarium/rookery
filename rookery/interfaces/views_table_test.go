@@ -311,12 +311,17 @@ func authoredFacets() []authoredFacet {
 			"glance": {"", []string{
 				"list(states<-literal)",
 			}},
+			"of-space": {"SpaceId", []string{
+				"list(space<-input[])",
+				"retry(<-item[id])",
+				"cancel(<-item[id])",
+			}},
 			"job": {"JobId", []string{
-				"retry(<-input[])",
 				"log(id<-input[])",
-				"cancel(<-input[])",
 				"get(<-input[])",
-				"watch(id<-input[], log<-true)",
+				"retry(<-input[])",
+				"cancel(<-input[])",
+				"watch(id<-input[], log<-true) by seq after after with progress.done, progress.total, progress.note",
 				"get(<-input[])",
 				"get(<-input[])",
 				"list(parent<-input[])",

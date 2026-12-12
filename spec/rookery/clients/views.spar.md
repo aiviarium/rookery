@@ -151,7 +151,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="workspaces" refs="system.server">
-<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Mark the spaces collection as a project destination. Let clients switch projects in place and use the hosts and machines collections in their scoped pages as resource destinations, and channels in Messages as a channel destination. Keep the pages and their separate tabs available. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
+<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Mark the spaces collection as a project destination. Let clients switch projects in place and use the hosts and machines collections in their scoped pages as resource destinations, channels in Messages as a channel destination and the space's queue as a job destination. Keep the pages and their separate tabs available. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
 <then>an editor opening a space as a window starts in that project's documents. A host window starts in the agent's home or at the root where the agent has no home</then>
 </rule>
 
@@ -182,8 +182,13 @@ Code](#hosts.host_clients).
 <must>author in `rookery.provisioners` a main view that is a collection of `list`, opening the view `provisioner`, with `check` on each entry; and a view `provisioner`, whose input is a `ProvisionerId`, with links to the provisioner's own facet and to the machines it made</must>
 </rule>
 
+<rule id="jobs_project" refs="system.server">
+<must>keep the space's Jobs place and open `of-space` on `rookery.jobs` with that space's id. Name its keyed, paged collection of `list` with the space set from that input. Use a compact list of the jobs by kind, with their subjects and states. Offer Manage links, open a job by id and offer the same confirmed retry and cancel as on the main jobs list, according to the caller's access and the job's state</must>
+<then>a client may show this queue directly in Jobs without fetching the jobs of each linked resource separately</then>
+</rule>
+
 <rule id="jobs_views" refs="system.server">
-<must>author in `rookery.jobs` a main view with a collection of `list`, filtered by state, kind, subject and creator, drawn as a table of each job's kind, subject, state, creation and start, titled by its kind, opening the view `job`, with `retry` and `cancel`, confirmed, on each entry; and a view `job`, whose input is a `JobId`, that is a record of `get`, a collection of its steps, a collection of the log lines `watch` streams, laid out as a log, and the jobs it started, with the commands `retry`, `cancel`, destructive and confirmed, and `log`, each with the job set from the input</must>
+<must>author in `rookery.jobs` a main view with a collection of `list`, filtered by state, kind, subject and creator, drawn as a table of each job's kind, subject, state, creation and start, titled by its kind, opening the view `job`, with `retry` and `cancel`, confirmed, on each entry; and a view `job`, whose input is a `JobId`, that is a record of `get`, a collection of its steps, a collection of the log lines `watch` streams, laid out as a log, and the jobs it started. Key lines by sequence. Bind `follow` to `after` and the progress event's counts and note. Offer `log` and, for a caller who can control the job, a confirmed retry of a failed or cancelled job or a confirmed cancel of a queued or running one. Open the new job after a retry</must>
 </rule>
 
 <rule id="profiles_views" refs="system.server">

@@ -106,6 +106,19 @@ func jobsBasics(t *testing.T, f api.Facilities) {
 	if len(p.Jobs) != 1 || p.Jobs[0].ID != a.ID {
 		t.Fatalf("by subject: %+v", p)
 	}
+	// The set is applied before the limit, together with all other filters.
+	p, err = j.List(c, api.JobQuery{Subjects: []string{"space://ab", "host://ab"}, Limit: 1})
+	must(t, err)
+	if len(p.Jobs) != 1 || p.Jobs[0].ID != a.ID || p.Next != "" {
+		t.Fatalf("by subjects: %+v", p)
+	}
+	for _, subjects := range [][]string{{}, {"host://cd"}} {
+		p, err = j.List(c, api.JobQuery{Subject: "host://ab", Subjects: subjects})
+		must(t, err)
+		if len(p.Jobs) != 0 || p.Next != "" {
+			t.Fatalf("subject outside %v: %+v", subjects, p)
+		}
+	}
 	// Cancelling a queued job ends it; retrying it makes a new one.
 	_, err = j.Retry(c, a.ID, "user:b")
 	is(t, err, api.ErrPrecondition, "retrying a queued job")

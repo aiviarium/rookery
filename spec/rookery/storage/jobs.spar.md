@@ -48,7 +48,7 @@ A number of a job that goes up by one each time a worker claims it.
 </rule>
 
 <rule id="jobs_listed" refs="system.backend">
-<must>list jobs newest first, by kinds, subject, states, creator and the job they belong to, 50 at a time unless asked otherwise and at most 500</must>
+<must>list jobs newest first, by kinds, subject, states, creator and the job they belong to, 50 at a time unless asked otherwise and at most 500. When given a set of subjects as well, restrict the list to that set before paging. An empty set matches no job</must>
 </rule>
 
 <rule id="log_read" refs="system.backend">

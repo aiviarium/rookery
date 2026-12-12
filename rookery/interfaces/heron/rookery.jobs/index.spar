@@ -98,6 +98,8 @@ Job: type {
   parent?: JobId
   /// Its steps, in order. Empty in list.
   steps?: List(Step)
+  /// Whether this caller may retry or cancel the job, when its state allows it.
+  can_control?: Bool
 }
 
 /// Which jobs, newest first.
@@ -116,6 +118,8 @@ JobQuery: type {
   limit?: u64
   /// Go on after this position, from next of the previous page.
   after?: Cursor
+  /// Only jobs on the space itself and on resources directly linked to it.
+  space?: SpaceId
 }
 
 /// A page of jobs.
@@ -233,13 +237,14 @@ LeaseState: type {
   lease?: Lease
 }
 
-rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.3.0", case = camel, doc_key = "doc") {
+rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.4.0", case = camel, doc_key = "doc") {
   service(jobs, id = 0, name = "Jobs") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
       annotation("sparrow.level", "use")
     }
     list = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["not_found"])
       annotation("sparrow.level", "use")
     }
     watch = method<unwrap>(2) {
@@ -284,6 +289,7 @@ rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.3.0", case = cam
   Uri = alias(65)
   Cursor = alias(66)
   JobId = alias(69)
+  SpaceId = alias(71)
   Level = enum(76, sigils = [64, 65, 66])
   JobRef = struct(78)
   Value = union(79)
@@ -322,7 +328,7 @@ rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.3.0", case = cam
 /// Jobs and how to follow them, and leases for one worker at a time.
 @display("Jobs")
 @icon("workflow")
-rookery_jobs: sparrow.facet("rookery.jobs", version = "1.3.0", case = camel, implements = rookery_jobs_v1) {
+rookery_jobs: sparrow.facet("rookery.jobs", version = "1.4.0", case = camel, implements = rookery_jobs_v1) {
   annotation("sparrow.category", "Data")
 
   // Every job the caller may see, newest first, narrowed by the filters above the entries.
@@ -348,18 +354,49 @@ rookery_jobs: sparrow.facet("rookery.jobs", version = "1.3.0", case = camel, imp
       actions = [
         {action = {
           id = "retry", call = {method = retry, set = [{to = [], from = {item = [id]}}]}, label = "Retry", icon = "rotate-ccw", emphasis = secondary,
-          when = {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]},
+          when = {all = [{holds = {item = [can_control]}}, {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]}]},
+          confirm = "Retry this job as a new job?",
           then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
         }},
         {action = {
           id = "cancel", call = {method = cancel, set = [{to = [], from = {item = [id]}}]}, label = "Cancel", icon = "circle-x", emphasis = danger, menu = true,
-          when = {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]},
+          when = {all = [{holds = {item = [can_control]}}, {not = {holds = {item = [cancel_requested]}}}, {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]}]},
           confirm = "Cancel this job? A running job stops at its next check.",
         }},
       ],
       empty = "No jobs match: none has run yet, or the filters leave none.",
     }}],
     rest = "More",
+  })
+
+  // One queue for the project, even when it links many resources.
+  view("of-space", {
+    title = "Jobs",
+    summary = "Work on this space and its linked resources, newest first.",
+    icon = "workflow",
+    input = SpaceId,
+    width = wide,
+    actions = [{link = {id = "link", facet = "rookery.spaces", view = "links", label = "Manage links", icon = "link", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}}],
+    body = [{collection = {
+      id = "jobs", call = {method = list, set = [{to = [space], from = {input = []}}]}, path = [jobs], key = [id], density = compact, search = true,
+      item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]},
+      page = {token = [after], next = [next]},
+      open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+      actions = [
+        {action = {
+          id = "retry", call = {method = retry, set = [{to = [], from = {item = [id]}}]}, label = "Retry", icon = "rotate-ccw", emphasis = secondary,
+          when = {all = [{holds = {item = [can_control]}}, {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]}]},
+          confirm = "Retry this job as a new job?",
+          then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+        }},
+        {action = {
+          id = "cancel", call = {method = cancel, set = [{to = [], from = {item = [id]}}]}, label = "Cancel", icon = "circle-x", emphasis = danger, menu = true,
+          when = {all = [{holds = {item = [can_control]}}, {not = {holds = {item = [cancel_requested]}}}, {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]}]},
+          confirm = "Cancel this job? A running job stops at its next check.",
+        }},
+      ],
+      empty = "No jobs on this space or its linked resources.",
+    }}],
   })
 
   // The jobs that are running now, for a page that gathers them.
@@ -403,24 +440,28 @@ rookery_jobs: sparrow.facet("rookery.jobs", version = "1.3.0", case = camel, imp
     width = wide,
     state = [{name = "tab", type = String, initial = "log"}],
     actions = [
-      {action = {
-        id = "retry", call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry", icon = "rotate-ccw", emphasis = primary,
-        then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+      {form = {
+        id = "read-log", call = {method = log, set = [{to = [id], from = {input = []}}]}, label = "Read part of the log", icon = "scroll-text", present = sheet, submit = "Read",
+        result = {path = [items]},
       }},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {form = {
-          id = "read-log", call = {method = log, set = [{to = [id], from = {input = []}}]}, label = "Read part of the log", icon = "scroll-text", present = sheet, submit = "Read",
-          result = {path = [items]},
-        }},
-        {action = {
-          id = "cancel", call = {method = cancel, set = [{to = [], from = {input = []}}]}, label = "Cancel the job", icon = "circle-x", emphasis = danger,
-          confirm = "Cancel this job? A running job stops at its next check.",
-        }},
-      ]}},
     ],
     body = [
       {show = {id = "job", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {record = {id = "head", item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]}, groups = [{fields = [[id]], columns = 1}]}},
+        {record = {id = "head", item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]}, groups = [{fields = [[id]], columns = 1}],
+          actions = [
+            {action = {
+              id = "retry", call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry", icon = "rotate-ccw", emphasis = primary,
+              when = {all = [{holds = {item = [can_control]}}, {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]}]},
+              confirm = "Retry this job as a new job?",
+              then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
+            }},
+            {action = {
+              id = "cancel", call = {method = cancel, set = [{to = [], from = {input = []}}]}, label = "Cancel", icon = "circle-x", emphasis = danger, menu = true,
+              when = {all = [{holds = {item = [can_control]}}, {not = {holds = {item = [cancel_requested]}}}, {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]}]},
+              confirm = "Cancel this job? A running job stops at its next check.",
+            }},
+          ],
+        }},
         {grid = {id = "numbers", columns = 3, tile = narrow, body = [
           {metric = {id = "done", path = [progress, done], of = [progress, total], label = "Progress", when = {holds = {item = [progress]}}}},
           {metric = {id = "attempt", path = [attempt], of = [max_attempts], label = "Attempt"}},
@@ -432,7 +473,8 @@ rookery_jobs: sparrow.facet("rookery.jobs", version = "1.3.0", case = camel, imp
       ]}}},
       {tabs = {id = "tabs", state = "tab", tabs = [
         {id = "log", title = "Log", icon = "scroll-text", body = [{collection = {
-          id = "log-lines", call = {method = watch, set = [{to = [id], from = {input = []}}, {to = [log], from = true}]}, path = [log],
+          id = "log-lines", call = {method = watch, set = [{to = [id], from = {input = []}}, {to = [log], from = true}]}, path = [log], key = [seq],
+          follow = {after = [after], done = [progress, done], total = [progress, total], note = [progress, note]},
           item = {title = [text], time = [at], status = [level], subtitle = [step]}, layout = log,
           empty = "No log lines yet.",
         }}]},

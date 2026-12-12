@@ -88,11 +88,11 @@ func (f *jobsFacet) stepsOut(steps []rk.Step) []any {
 	return out
 }
 
-func (f *jobsFacet) jobOut(j rk.Job) value.Struct {
+func (f *jobsFacet) jobOut(j rk.Job, level rk.Level) value.Struct {
 	m := map[string]any{
 		"id": value.UUID(j.ID), "kind": j.Kind, "subject": facet.Opt(j.Subject), "state": f.T.Enum("JobState." + string(j.State)),
 		"params": f.ValuesOut(j.Params), "failure": f.FailureOut(j.Failure), "progress": f.progressOut(j.Progress),
-		"steps":   f.stepsOut(j.Steps),
+		"steps": f.stepsOut(j.Steps), "canControl": level >= rk.LevelManage,
 		"attempt": uint64(j.Attempt), "maxAttempts": uint64(j.MaxAttempts), "cancelRequested": j.CancelRequested,
 		"logSize": j.LogSize, "createdAt": j.CreatedAt, "createdBy": j.CreatedBy,
 		"runAt": facet.OptTime(j.RunAt), "startedAt": facet.OptTime(j.StartedAt), "finishedAt": facet.OptTime(j.FinishedAt),
@@ -121,29 +121,16 @@ func (f *jobsFacet) logItemOut(it rk.LogItem) value.Struct {
 	return f.Struct("LogItem", m)
 }
 
-// sees is whether the caller may see a job: their own, one on a subject
-// they may view, or any for an administrator.
-func (f *jobsFacet) sees(ctx context.Context, c facet.Caller, j rk.Job) (bool, error) {
-	if c.Admin || j.CreatedBy == c.Principal {
-		return true, nil
+// A job's maker and administrators control it. Other callers need
+// view on its subject to see it and manage to retry or cancel it.
+func (f *jobsFacet) access(ctx context.Context, c facet.Caller, j rk.Job) (rk.Level, error) {
+	if c.Admin || c.Principal != "" && j.CreatedBy == c.Principal {
+		return rk.LevelManage, nil
 	}
 	if j.Subject == "" {
-		return false, nil
+		return rk.LevelNone, nil
 	}
-	l, err := f.Level(ctx, c, j.Subject)
-	return l >= rk.LevelView, err
-}
-
-// manages is whether the caller may cancel or retry a job.
-func (f *jobsFacet) manages(ctx context.Context, c facet.Caller, j rk.Job) (bool, error) {
-	if c.Admin || j.CreatedBy == c.Principal {
-		return true, nil
-	}
-	if j.Subject == "" {
-		return false, nil
-	}
-	l, err := f.Level(ctx, c, j.Subject)
-	return l >= rk.LevelManage, err
+	return f.Level(ctx, c, j.Subject)
 }
 
 func (f *jobsFacet) notFound(id [16]byte) error {
@@ -152,22 +139,19 @@ func (f *jobsFacet) notFound(id [16]byte) error {
 
 // visible gets a job the caller may see; not_found for others, so as not
 // to tell what exists.
-func (f *jobsFacet) visible(ctx context.Context, c facet.Caller, id [16]byte) (rk.Job, error) {
+func (f *jobsFacet) visible(ctx context.Context, c facet.Caller, id [16]byte) (rk.Job, rk.Level, error) {
 	j, err := f.D.State.Jobs().Get(ctx, id)
 	if errors.Is(err, rk.ErrNotFound) {
-		return j, f.notFound(id)
+		return j, rk.LevelNone, f.notFound(id)
 	}
 	if err != nil {
-		return j, err
+		return j, rk.LevelNone, err
 	}
-	ok, err := f.sees(ctx, c, j)
-	if err != nil {
-		return j, err
+	level, err := f.access(ctx, c, j)
+	if err == nil && level < rk.LevelView {
+		err = f.notFound(id)
 	}
-	if !ok {
-		return j, f.notFound(id)
-	}
-	return j, nil
+	return j, level, err
 }
 
 func (f *jobsFacet) idInput(call *session.ServerCall) ([16]byte, error) {
@@ -187,11 +171,11 @@ func (f *jobsFacet) get(ctx context.Context, call *session.ServerCall, c facet.C
 	if err != nil {
 		return nil, err
 	}
-	j, err := f.visible(ctx, c, id)
+	j, level, err := f.visible(ctx, c, id)
 	if err != nil {
 		return nil, err
 	}
-	return f.jobOut(j), nil
+	return f.jobOut(j, level), nil
 }
 
 func (f *jobsFacet) list(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
@@ -207,21 +191,40 @@ func (f *jobsFacet) list(ctx context.Context, call *session.ServerCall, c facet.
 	if p, ok := facet.UUIDIn(in["parent"]); ok {
 		q.Parent = &p
 	}
-	page, err := f.D.State.Jobs().List(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	jobs := []any{}
-	for _, j := range page.Jobs {
-		ok, err := f.sees(ctx, c, j)
+	if in["space"] != nil {
+		space, ok := facet.UUIDIn(in["space"])
+		if !ok {
+			return nil, facet.Invalid("a space id is a UUID")
+		}
+		q.Subjects, err = f.D.SpaceSubjects(ctx, c.Actor, space)
+		if errors.Is(err, rk.ErrNotFound) {
+			return nil, f.T.NotFound("space", hex.EncodeToString(space[:]))
+		}
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			jobs = append(jobs, f.jobOut(j))
-		}
 	}
-	return f.Struct("JobPage", map[string]any{"jobs": jobs, "next": facet.CursorOut(page.Next)}), nil
+	jobs := []any{}
+	for {
+		page, err := f.D.State.Jobs().List(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, j := range page.Jobs {
+			level, err := f.access(ctx, c, j)
+			if err != nil {
+				return nil, err
+			}
+			if level >= rk.LevelView {
+				jobs = append(jobs, f.jobOut(j, level))
+			}
+		}
+		if q.Subjects == nil || len(jobs) > 0 || page.Next == "" {
+			return f.Struct("JobPage", map[string]any{"jobs": jobs, "next": facet.CursorOut(page.Next)}), nil
+		}
+		// Skip empty pages only inside the space, never scan all jobs.
+		q.After = page.Next
+	}
 }
 
 func (f *jobsFacet) event(variant string, v any) value.Union {
@@ -243,11 +246,15 @@ func (f *jobsFacet) watch(ctx context.Context, call *session.ServerCall, c facet
 	defer cancel()
 	// Subscribe before the first read, so no change falls between.
 	changed := f.D.State.Jobs().Changed(ctx, id)
-	j, err := f.visible(ctx, c, id)
+	var grants <-chan struct{}
+	if !c.Admin {
+		grants = f.D.State.Changes().Subscribe(ctx)
+	}
+	j, level, err := f.visible(ctx, c, id)
 	if err != nil {
 		return nil, err
 	}
-	if err := call.Send(ctx, f.event("state", f.jobOut(j))); err != nil {
+	if err := call.Send(ctx, f.event("state", f.jobOut(j, level))); err != nil {
 		return nil, err
 	}
 	// Every step the attempt has goes right after the first state, so a
@@ -264,6 +271,16 @@ func (f *jobsFacet) watch(ctx context.Context, call *session.ServerCall, c facet
 				items, err := f.D.State.Jobs().Log(ctx, id, after, 500)
 				if err != nil {
 					return nil, err
+				}
+				if len(items) == 0 {
+					break
+				}
+				current, err := f.access(ctx, c, j)
+				if err != nil {
+					return nil, err
+				}
+				if current < rk.LevelView {
+					return nil, f.notFound(id)
 				}
 				for _, it := range items {
 					if err := call.Send(ctx, f.event("log", f.logItemOut(it))); err != nil {
@@ -283,12 +300,14 @@ func (f *jobsFacet) watch(ctx context.Context, call *session.ServerCall, c facet
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-changed:
+		case <-grants:
 		}
-		if j, err = f.D.State.Jobs().Get(ctx, id); err != nil {
+		previous := level
+		if j, level, err = f.visible(ctx, c, id); err != nil {
 			return nil, err
 		}
-		if j.State != last.State || j.Attempt != last.Attempt || j.CancelRequested != last.CancelRequested {
-			if err := call.Send(ctx, f.event("state", f.jobOut(j))); err != nil {
+		if level != previous || j.State != last.State || j.Attempt != last.Attempt || j.CancelRequested != last.CancelRequested {
+			if err := call.Send(ctx, f.event("state", f.jobOut(j, level))); err != nil {
 				return nil, err
 			}
 		} else if j.Progress != nil && (last.Progress == nil || *j.Progress != *last.Progress) {
@@ -343,7 +362,7 @@ func (f *jobsFacet) log(ctx context.Context, call *session.ServerCall, c facet.C
 	if !ok {
 		return nil, facet.Invalid("a job id is a UUID")
 	}
-	j, err := f.visible(ctx, c, id)
+	j, _, err := f.visible(ctx, c, id)
 	if err != nil {
 		return nil, err
 	}
@@ -364,15 +383,11 @@ func (f *jobsFacet) managed(ctx context.Context, call *session.ServerCall, c fac
 	if err != nil {
 		return rk.Job{}, err
 	}
-	j, err := f.visible(ctx, c, id)
+	j, level, err := f.visible(ctx, c, id)
 	if err != nil {
 		return j, err
 	}
-	ok, err := f.manages(ctx, c, j)
-	if err != nil {
-		return j, err
-	}
-	if !ok {
+	if level < rk.LevelManage {
 		return j, f.Denied(j.Subject, rk.LevelManage)
 	}
 	return j, nil
@@ -387,7 +402,7 @@ func (f *jobsFacet) cancel(ctx context.Context, call *session.ServerCall, c face
 	if err != nil {
 		return nil, err
 	}
-	return f.jobOut(j), nil
+	return f.jobOut(j, rk.LevelManage), nil
 }
 
 func (f *jobsFacet) retry(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {

@@ -498,7 +498,8 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
   nav("access", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Members", icon = "lock", purpose = browse, order = 50, keywords = ["access", "grants", "people"],
     open = {view = "access", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
   nav("jobs", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Jobs", icon = "workflow", purpose = operate, order = 60,
-    open = {view = "jobs", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
+    destination = "job", entries = "jobs",
+    open = {facet = "rookery.jobs", view = "of-space", input = {set = [{to = [], from = {item = []}}]}}})
   nav("activity", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Activity", icon = "history", purpose = operate, order = 70, keywords = ["audit"],
     open = {view = "activity", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
   nav("settings", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Settings", icon = "settings", purpose = configure, order = 80,

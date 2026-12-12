@@ -587,6 +587,17 @@ func (c *checker) collection(x viewsiface.Collection, a at) {
 	}
 	if x.Call != nil {
 		m, _ := c.f.Method(x.Call.Method)
+		if h := x.Follow; h != nil {
+			if !stream || x.Layout != viewsiface.LayoutLog || viewsiface.EffectOf(m) != viewsiface.EffectRead {
+				c.t.Fatal("only a stream of log entries read from the facet can be followed")
+			}
+			c.follow(m.Input, h.After, "a log's sequence input")
+			for _, p := range [][]uint64{h.Done, h.Total, h.Note} {
+				c.follow(*cur, p, "a log's progress")
+			}
+			c.calls[len(c.calls)-1] += fmt.Sprintf(" by %s after %s with %s, %s, %s",
+				c.names(thing, x.Key), c.names(m.Input, h.After), c.names(*cur, h.Done), c.names(*cur, h.Total), c.names(*cur, h.Note))
+		}
 		if x.Query != nil {
 			c.follow(m.Input, x.Query, "a collection's query")
 		}
@@ -760,12 +771,22 @@ func TestSpaceWorkspace(t *testing.T) {
 			t.Fatalf("page %q does not open on the space", n.ID)
 		}
 		set := n.Open.Input.Set[0]
-		f := byName[n.Facet]
+		target := n.Facet
+		if to := n.Open.Facet; to != nil {
+			if to.Tag != viewsiface.SourceValue || n.Open.Input.Type != 0 {
+				t.Fatalf("page %q does not link by key to a named facet", n.ID)
+			}
+			target = to.Value.Text
+		}
+		f := byName[target]
+		if f == nil {
+			t.Fatalf("page %q opens an unknown facet %q", n.ID, target)
+		}
 		v := authoredOf(t, f)[n.Open.View]
 		if v == nil || v.Input == 0 || f.Type(v.Input).Name != "SpaceId" || len(set.To) != 0 || set.From.Tag != viewsiface.SourceItem || len(set.From.Item) != 0 {
 			t.Errorf("page %q does not pass the space id to its view", n.ID)
 		}
-		if role := map[string]string{"space-hosts": "resource", "space-machines": "resource", "space-messages": "channel"}[n.ID]; role != "" {
+		if role := map[string]string{"space-hosts": "resource", "space-machines": "resource", "space-messages": "channel", "jobs": "job"}[n.ID]; role != "" {
 			if n.Destination != role || n.Entries == "" {
 				t.Fatalf("missing destination on %s", n.ID)
 			}
@@ -784,11 +805,22 @@ func TestSpaceWorkspace(t *testing.T) {
 			}) {
 				t.Fatalf("%s needs keyed entries bound to the space", n.ID)
 			}
-			if role == "resource" && (col.Page == nil || col.Open == nil) || role == "channel" && col.Select == nil {
+			if (role == "resource" || role == "job") && (col.Page == nil || col.Open == nil) || role == "channel" && col.Select == nil {
 				t.Fatalf("missing paging, open or selection on %s", n.ID)
 			}
 			if find(func(m *schema.Method) bool { return m.ID != col.Call.Method }) != nil {
 				t.Fatalf("%s still lists after losing access", n.ID)
+			}
+			if role == "job" {
+				restricted := find(func(m *schema.Method) bool { return m.Name != "retry" && m.Name != "cancel" })
+				if target != "rookery.jobs" || len(col.Actions) != 2 || restricted == nil || len(restricted.Actions) != 0 {
+					t.Fatal("job actions must follow the caller's permissions on the target facet")
+				}
+				for _, e := range col.Actions {
+					if e.Tag != viewsiface.ElementAction || e.Action.Confirm == "" || e.Action.When == nil {
+						t.Fatal("a job action needs a condition and confirmation")
+					}
+				}
 			}
 			if n.ID == "space-hosts" {
 				restricted := find(func(m *schema.Method) bool { return m.Name != "apply" })

@@ -205,6 +205,7 @@ type NewJob struct {
 type JobQuery struct {
 	Kinds     []string
 	Subject   string
+	Subjects  []string // also restrict to this set, if non-nil. An empty set matches nothing.
 	States    []JobState
 	CreatedBy string
 	Parent    *[16]byte

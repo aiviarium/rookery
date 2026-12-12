@@ -169,12 +169,12 @@
   },
   {
     "interface": "rookery.jobs@1",
-    "version": "1.3.0",
-    "hash": "017ff08720b2635d1f193f52001d661ebd6a8d9cc3c064fcd953517ccc09238998",
+    "version": "1.4.0",
+    "hash": "01ef407d623bb0d02526f041eef44806c2e649683edab818257b4f1d4bbb949378",
     "implementers": "rookery.jobs on node rookery",
     "vectors": "vectors/rookery.jobs@1.json",
     "docs": "docs/rookery.jobs@1.md",
-    "types": 35,
+    "types": 36,
     "services": 2,
     "methods": 11,
     "sigils": 17

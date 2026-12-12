@@ -53,7 +53,7 @@ var (
 	Accounts = define("rookery.accounts", "1.4.0", "rookery.accounts on node rookery",
 		"The accounts at the issuer the server serves: list, invite, deactivate, reactivate, remove, reset a sign-in, change a role and end a pause, for administrators, and each signed-in person's own credentials. A server that trusts another issuer answers every method with unavailable.")
 	// Jobs is jobs and leases.
-	Jobs = define("rookery.jobs", "1.3.0", "rookery.jobs on node rookery",
+	Jobs = define("rookery.jobs", "1.4.0", "rookery.jobs on node rookery",
 		"Jobs and how to follow them, with their steps, and leases with fences.")
 	// Audit is the audit record.
 	Audit = define("rookery.audit", "1.2.0", "rookery.audit on node rookery",

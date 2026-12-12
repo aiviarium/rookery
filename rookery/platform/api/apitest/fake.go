@@ -213,6 +213,7 @@ func (q fakeQueue) List(_ context.Context, jq api.JobQuery) (api.JobPage, error)
 			continue
 		}
 		if len(jq.Kinds) > 0 && !has(jq.Kinds, x.Kind) || jq.Subject != "" && x.Subject != jq.Subject ||
+			jq.Subjects != nil && !has(jq.Subjects, x.Subject) ||
 			len(jq.States) > 0 && !hasState(jq.States, x.State) || jq.CreatedBy != "" && x.CreatedBy != jq.CreatedBy ||
 			jq.Parent != nil && (x.Parent == nil || *x.Parent != *jq.Parent) {
 			continue

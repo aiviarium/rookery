@@ -4,9 +4,9 @@
 
 Jobs and how to follow them, with their steps, and leases with fences.
 
-- Version: 1.3.0
+- Version: 1.4.0
 - Implemented by: rookery.jobs on node rookery
-- Hash: `017ff08720b2635d1f193f52001d661ebd6a8d9cc3c064fcd953517ccc09238998`
+- Hash: `01ef407d623bb0d02526f041eef44806c2e649683edab818257b4f1d4bbb949378`
 - Vectors: `rookery/interfaces/vectors/rookery.jobs@1.json`
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -18,7 +18,7 @@ Jobs and how to follow them.
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
 | 0 | `get` | [JobId](#rookery_jobs_v1_jobid) | [Job](#rookery_jobs_v1_job) | use | not_found | One job. (idempotent) |
-| 1 | `list` | [JobQuery](#rookery_jobs_v1_jobquery) | [JobPage](#rookery_jobs_v1_jobpage) | use |  | The jobs the caller may see, newest first. (idempotent) |
+| 1 | `list` | [JobQuery](#rookery_jobs_v1_jobquery) | [JobPage](#rookery_jobs_v1_jobpage) | use | not_found | The jobs the caller may see, newest first. (idempotent) |
 | 2 | `watch` | [WatchJob](#rookery_jobs_v1_watchjob) | stream&lt;[JobEvent](#rookery_jobs_v1_jobevent)> | use | not_found | A job's state, then its log and progress as they come, until it ends or the caller ends the call. |
 | 3 | `log` | [LogRequest](#rookery_jobs_v1_logrequest) | [LogPage](#rookery_jobs_v1_logpage) | use | not_found | A part of a job's log after a seq. (idempotent) |
 | 4 | `cancel` | [JobId](#rookery_jobs_v1_jobid) | [Job](#rookery_jobs_v1_job) | use | not_found, permission_denied | Cancels a job: a queued one at once, a running one at its next check. (idempotent) |
@@ -59,6 +59,12 @@ Encoded as bytes.
 ### JobId {#rookery_jobs_v1_jobid}
 
 alias 69. A job's id, a UUIDv7.
+
+Encoded as uuid.
+
+### SpaceId {#rookery_jobs_v1_spaceid}
+
+alias 71. A space's id, a UUIDv7.
 
 Encoded as uuid.
 
@@ -256,6 +262,7 @@ struct 129. A job.
 | 16 | `finishedAt` | timestamp, optional | When it ended. |
 | 17 | `parent` | [JobId](#rookery_jobs_v1_jobid), optional | The job that started it, such as a roll-out for each host's apply. |
 | 18 | `steps` | list&lt;[Step](#rookery_jobs_v1_step)>, optional | Its steps, in order. Empty in list. |
+| 19 | `canControl` | bool, optional | Whether this caller may retry or cancel the job, when its state allows it. |
 
 ### JobQuery {#rookery_jobs_v1_jobquery}
 
@@ -270,6 +277,7 @@ struct 130. Which jobs, newest first.
 | 4 | `parent` | [JobId](#rookery_jobs_v1_jobid), optional | Only the jobs this one started. |
 | 5 | `limit` | uint, optional | At most this many items. The callee may give fewer, and caps it. |
 | 6 | `after` | [Cursor](#rookery_jobs_v1_cursor), optional | Go on after this position, from next of the previous page. |
+| 7 | `space` | [SpaceId](#rookery_jobs_v1_spaceid), optional | Only jobs on the space itself and on resources directly linked to it. |
 
 ### JobPage {#rookery_jobs_v1_jobpage}
 
