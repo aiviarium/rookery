@@ -185,8 +185,8 @@ func checkCrossLink(t *testing.T, where string, l crossLink) {
 		return
 	}
 	if l.facet == "rookery.featureconfig" { // made at run time from the installed plugins' features
-		if l.view != "" || l.has {
-			t.Errorf("%s: a link to %s opens its main view with no input", where, l.facet)
+		if (l.view != "configure" && l.view != "role") || !l.has || l.key != schema.TypeUUID {
+			t.Errorf("%s: a link to %s must configure the current host", where, l.facet)
 		}
 		return
 	}

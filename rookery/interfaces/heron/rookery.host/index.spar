@@ -2787,6 +2787,8 @@ rookery_host: sparrow.facet("rookery.host", version = "1.26.0", case = camel, im
   // The host is a workspace: one area, named by the facet's title, which is the host's name, under the Hosts of the hub.
   nav("host", {kind = area, in = {node = "hosts", facet = "rookery.hosts"}, icon = "server", purpose = browse, keywords = ["host", "machine", "server"], open = {}})
   nav("overview", {kind = page, in = {node = "host"}, title = "Overview", icon = "gauge", purpose = home, order = 0, open = {}})
+  nav("terminal", {kind = page, in = {node = "host"}, title = "Open terminal", icon = "terminal", purpose = operate, order = 5, open = {view = "terminal"}})
+  nav("desktop", {kind = page, in = {node = "host"}, title = "Open desktop", icon = "monitor", purpose = operate, order = 6, open = {view = "desktop"}})
   nav("terminals", {kind = page, in = {node = "host"}, title = "Terminals", icon = "square-terminal", purpose = browse, order = 10, keywords = ["shell", "sessions"], open = {view = "terminals"}})
   nav("files", {kind = page, in = {node = "host"}, title = "Files", icon = "folder-tree", purpose = browse, order = 20, keywords = ["folders", "download", "upload"], open = {view = "files"}})
   nav("journal", {kind = page, in = {node = "host"}, title = "Journal", icon = "scroll-text", purpose = browse, order = 30, keywords = ["logs", "journalctl"], open = {view = "journal"}})

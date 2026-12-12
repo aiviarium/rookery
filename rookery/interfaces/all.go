@@ -17,7 +17,7 @@ var (
 	Feature = define("rookery.feature", "1.2.0", "host.<id>.f2.<plugin>.<feature>, published by rookeryd for each feature its last apply applied",
 		"An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply, its actions' availability and the last account result). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal.")
 	// Hosts is the hosts Rookery keeps.
-	Hosts = define("rookery.hosts", "1.12.0", "rookery.hosts on node rookery",
+	Hosts = define("rookery.hosts", "1.13.0", "rookery.hosts on node rookery",
 		"The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.")
 	// Profiles is hosts' profiles.
 	Profiles = define("rookery.profiles", "1.6.0", "rookery.profiles on node rookery",

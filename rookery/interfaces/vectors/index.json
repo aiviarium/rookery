@@ -37,8 +37,8 @@
   },
   {
     "interface": "rookery.hosts@1",
-    "version": "1.12.0",
-    "hash": "016969ba4048c21006c9988da79ed8a90f76bd3313aa15f787b141da5978b76790",
+    "version": "1.13.0",
+    "hash": "014e42b74669a83206c75c26b4d7e0dce3909396fc8824a7575ac9744ce30b456c",
     "implementers": "rookery.hosts on node rookery",
     "vectors": "vectors/rookery.hosts@1.json",
     "docs": "docs/rookery.hosts@1.md",

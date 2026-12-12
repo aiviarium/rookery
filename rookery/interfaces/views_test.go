@@ -686,6 +686,11 @@ func (c *checker) link(l viewsiface.ViewLink, a at) {
 			x.facet = l.Facet.Value.Text
 		} else {
 			c.source(*l.Facet, a)
+			// A HostInfo's facet implements the host interface. Check its
+			// named views just like a link that names a fixed facet.
+			if c.f.Name == interfaces.Hosts.Name && l.Facet.Tag == viewsiface.SourceItem && a.item != nil && c.names(*a.item, l.Facet.Item) == "facet" {
+				x.facet = interfaces.Host.Name
+			}
 		}
 		if l.Input != nil {
 			if l.Input.Type != 0 || len(l.Input.Set) != 1 || len(l.Input.Set[0].To) != 0 {
@@ -824,7 +829,8 @@ func TestSpaceWorkspace(t *testing.T) {
 			}
 			if n.ID == "space-hosts" {
 				restricted := find(func(m *schema.Method) bool { return m.Name != "apply" })
-				if len(col.Actions) == 0 || restricted == nil || len(restricted.Actions) != 0 {
+				apply := func(e viewsiface.Element) bool { return e.Tag == viewsiface.ElementAction && e.Action.ID == "apply" }
+				if !slices.ContainsFunc(col.Actions, apply) || restricted == nil || slices.ContainsFunc(restricted.Actions, apply) {
 					t.Fatal("host actions must follow the caller's permission to apply")
 				}
 			}
@@ -913,7 +919,7 @@ func TestResourceDestinations(t *testing.T) {
 			hasCreate := func(allow func(*schema.Method) bool) bool {
 				v := viewsiface.Served(f, views[name], allow)
 				return slices.ContainsFunc(v.Actions, func(e viewsiface.Element) bool {
-					return e.Tag == viewsiface.ElementForm && e.Form.Label == "Create machine" && e.Form.Emphasis == viewsiface.EmphasisPrimary && e.Form.Then != nil && e.Form.Then.View == "job"
+					return e.Tag == viewsiface.ElementForm && e.Form.Label == "Create machine" && e.Form.Emphasis == viewsiface.EmphasisPrimary && e.Form.Then != nil && e.Form.Then.View == "created"
 				})
 			}
 			if !hasCreate(allowed) || hasCreate(func(m *schema.Method) bool { return m.Name != "create" }) {
@@ -990,6 +996,118 @@ func TestNavigationGroups(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s has %q, want %q", name, got, want)
+		}
+	}
+}
+
+// Creation from any of the three entry points keeps the job and resource
+// keys in the same result (rookery.clients.views.machine_setup).
+func TestMachineSetup(t *testing.T) {
+	f := conform.Facet(interfaces.Machines, "")
+	views := authoredOf(t, f)
+	for _, name := range []string{"", "of-space", "create"} {
+		v := views[name]
+		c := newChecker(t, f, name, v)
+		var found bool
+		conform.Each(v, func(form *viewsiface.Form) {
+			if form.ID != "make" {
+				return
+			}
+			found = true
+			next := form.Then
+			if next == nil || next.View != "created" || next.Input == nil || next.Input.Type != views["created"].Input ||
+				len(next.Input.Set) != 1 || next.Input.Set[0].From.Tag != viewsiface.SourceItem ||
+				len(next.Input.Set[0].From.Item) != 0 || len(next.Input.Set[0].To) != 0 {
+				t.Errorf("%q must open setup with the whole creation result", name)
+			}
+			method, _ := f.Method(form.Call.Method)
+			if !slices.ContainsFunc(form.Fields, func(field viewsiface.FormField) bool {
+				p := field.Parameters
+				return c.names(method.Input, field.Path) == "arguments" && p != nil && c.names(method.Input, p.Facet) == "provisioner" && p.Method == 100 && slices.Equal(p.Input, []uint64{3})
+			}) {
+				t.Errorf("%q does not ask for the selected provisioner's arguments", name)
+			}
+		})
+		if !found {
+			t.Errorf("%q has no creation form", name)
+		}
+	}
+	detail := views["machine"]
+	if !slices.ContainsFunc(detail.Actions, func(e viewsiface.Element) bool {
+		return e.Tag == viewsiface.ElementForm && e.Form.ID == "exec" && e.Form.Emphasis == viewsiface.EmphasisSecondary && !e.Form.Menu
+	}) {
+		t.Error("Run a command must be available directly on a machine")
+	}
+	record := newChecker(t, f, "machine", detail)
+	for view, path := range map[string]string{"resource": "uri", "connections": "host"} {
+		if !slices.ContainsFunc(linksOf(detail), func(link viewsiface.ViewLink) bool {
+			if link.View != view || link.Present != viewsiface.PresentInline || link.Input == nil || len(link.Input.Set) != 1 || link.When == nil || link.When.Tag != viewsiface.ConditionHolds {
+				return false
+			}
+			from := link.Input.Set[0].From
+			return from.Tag == viewsiface.SourceItem && record.names(schema.Named(record.typeNamed("Machine")), from.Item) == path && slices.Equal(link.When.Holds.Item, from.Item)
+		}) {
+			t.Errorf("missing machine link to %s from %s", view, path)
+		}
+	}
+	v := views["created"]
+	c := newChecker(t, f, "created", v)
+	for view, path := range map[string]string{"machine": "machine", "host": "host", "job": "job.id"} {
+		if !slices.ContainsFunc(linksOf(v), func(link viewsiface.ViewLink) bool {
+			if link.View != view || link.Input == nil || len(link.Input.Set) != 1 {
+				return false
+			}
+			from := link.Input.Set[0].From
+			return from.Tag == viewsiface.SourceInput && c.names(schema.Named(v.Input), from.Input) == path && (view != "job" || link.Present == viewsiface.PresentInline) && (view != "host" || link.When != nil)
+		}) {
+			t.Errorf("missing setup link to %s from %s", view, path)
+		}
+	}
+}
+
+// The entry and the record must use the live host signal, not the
+// machine's power state (rookery.clients.views.host_connections).
+func TestConnectionLinks(t *testing.T) {
+	f := conform.Facet(interfaces.Hosts, "")
+	views := authoredOf(t, f)
+	for _, name := range []string{"", "of-space", "host", "connections"} {
+		v := views[name]
+		c := newChecker(t, f, name, v)
+		info := schema.Named(c.typeNamed("HostInfo"))
+		for _, view := range []string{"terminal", "desktop"} {
+			if !slices.ContainsFunc(linksOf(v), func(link viewsiface.ViewLink) bool {
+				if link.View != view || link.Facet == nil || link.Facet.Tag != viewsiface.SourceItem || c.names(info, link.Facet.Item) != "facet" || link.When == nil || link.When.Tag != viewsiface.ConditionCompare {
+					return false
+				}
+				test := link.When.Compare
+				return test.Source.Tag == viewsiface.SourceItem && c.names(info, test.Source.Item) == view+"Ready" && test.Value.Bool
+			}) {
+				t.Errorf("%q must bind %s to its host when ready", name, view)
+			}
+		}
+	}
+}
+
+// A host invitation can set every first-boot option of the request
+// (rookery.clients.views.host_invitation).
+func TestHostInvitationFields(t *testing.T) {
+	f := conform.Facet(interfaces.Hosts, "")
+	v := authoredOf(t, f)[""]
+	offered := map[uint64]bool{}
+	conform.Each(v, func(form *viewsiface.Form) {
+		if form.ID != "invite" {
+			return
+		}
+		conform.Each(form, func(field *viewsiface.FormField) {
+			if len(field.Path) == 1 {
+				offered[field.Path[0]] = true
+			}
+		})
+	})
+	c := newChecker(t, f, "", v)
+	for _, field := range f.Type(c.typeNamed("HostInviteRequest")).Fields {
+		if !field.Removed() && !offered[field.Tag] {
+			t.Errorf("invite omits %s", field.Name)
 		}
 	}
 }

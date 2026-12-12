@@ -195,18 +195,34 @@ Code](#hosts.host_clients).
 <then>in the fleet, in a project and on a host record, offer apply and check for online hosts the caller manages. Offer live actions and the link to the host's own workspace only while the host is online and the caller can use it. Keep the record and its links to jobs, activity and access when the host is offline</then>
 </rule>
 
+<rule id="host_invitation" refs="system.server">
+<must>offer features with defaults or with configuration, labels and expiry in the host invitation. Accept a download address with its checksum and an account for the first boot</must>
+</rule>
+
+<rule id="host_connections" refs="system.server">
+<must>offer direct links to the host's terminal and desktop on its record, its inventory entries and its machine, each only when the host says the caller can open it. When the host is online but its workspace is unavailable, show the problem and remedy once and omit the workspace link. Offer the host's profile from the machine. Show the machine's provisioner once in its details. Keep Run a command visible on the machine, including one without a host. Where the machine has no host, explain how to enable a terminal and a shared desktop at creation</must>
+</rule>
+
 <rule id="host_view_set" refs="system.server">
 <must>author in `rookery.host` a workspace with a main overview and pages for Terminals, Files, Journal, Units, Processes, Network, Docker, Applies and Activity, that draws each of the facet's methods as a form, a record or a collection, and the views `session`, which acts on one terminal session, `path`, which lists and changes a folder, and `desktop` and `terminal`</must>
 <then>a person reaches a host's status, power, updates, terminals, files, logs, units, processes, network, containers and applies from a client that runs no code</then>
 </rule>
 
 <rule id="host_views_follow_features" refs="system.host_daemon">
-<must>publish the host's facet with a navigation node for a feature only while the feature is applied on the host, the Docker node while `docker/engine` is, and publish the facet again when an apply changes that</must>
+<must>publish the host's facet with a navigation node for a feature only while the feature is applied on the host, the Docker node while `docker/engine` is and the desktop node while `workstation/desktop` is, and publish the facet again when an apply changes that</must>
 <then>no page of a host's navigation opens on calls that fail for want of a feature the host lacks</then>
 </rule>
 
 <rule id="machine_creation" refs="system.server">
-<must>offer Create machine from the full list and from a space's machine list, binding the space only in the latter. Offer a choice of provisioner, say how to get one if none is available, and let the person use the provisioner's defaults and leave the host unset. Open the returned job. Offer host profiles from the provisioners list so a person can configure a machine engine</must>
+<must>offer Create machine from the full list and from a space's machine list, binding the space only in the latter. Offer a choice of provisioner, say how to get one if none is available, ask for its settings from the arguments struct of its createMachine input in all three forms, and let the person use the provisioner's defaults and leave the host unset. Open the returned job. Offer host profiles from the provisioners list so a person can configure a machine engine</must>
+</rule>
+
+<rule id="engine_setup" refs="system.server">
+<must>offer the hub's provisioners from each machine list. From there offer adding a host and configuring a host profile, even without any machines or provisioners. Show the provisioner types each feature offers on a nest</must>
+</rule>
+
+<rule id="machine_setup" refs="system.server">
+<must>after creation from the full list, a space or a provisioner, open the returned job inline in the view `created`. Link from there to the machine, and to its host when the result names one. Offer Start on stopped machines and Stop on running machines. On the machine itself open Access for its resource address. Offer the profile in the host header</must>
 </rule>
 
 <rule id="machines_views" refs="system.server">
@@ -228,6 +244,14 @@ Code](#hosts.host_clients).
 
 <rule id="profiles_views" refs="system.server">
 <must>author in `rookery.profiles` a main view that opens a host's profile from its host state or by choosing a name from the caller's paged list of hosts and lists the catalogue's features and the host types; a view `profile`, whose input is a `HostId`, that shows the profile, puts it, checks it, sets and clears a feature's secret, links to the feature's configuration and the host, and lists the profile's revisions; and a view `revision`, whose input is a profile at a revision, that shows it and restores it</must>
+</rule>
+
+<rule id="profile_feature" refs="system.server">
+<must>offer Configure feature from a host's profile. Open the `configure` view of `rookery.featureconfig` with that host's id. Ask for the feature and its typed settings, explain that saving replaces its configuration and offer the base revision for a checked change. Return to the same host's profile on success</must>
+</rule>
+
+<rule id="profile_role" refs="system.server">
+<must>offer Role settings on a host's profile. Bind the host and revision and ask for the settings declared for its type, with their titles, help, choices and existing overrides. Return to the same profile on save. Let a person edit or check the profile's type and features while keeping the role settings, and keep the full profile form as an advanced command even when no feature has a configuration</must>
 </rule>
 
 <rule id="plugins_views" refs="system.server">

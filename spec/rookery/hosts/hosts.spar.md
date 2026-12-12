@@ -169,6 +169,10 @@ of the host's own facet, `Sessions`, `Files` and `Units`.
 <then>a record in Rookery's state alone never makes a capability ready</then>
 </rule>
 
+<rule id="connection_views" refs="system.server">
+<must>mark a terminal or desktop ready on `HostInfo` only for an online host the caller can use, when its admitted facet offers that page and the services it needs. Report a change to either in `Hosts.watch`. If an online host has no admitted facet, report the common workspace problem on `HostInfo` as well as on each affected capability</must>
+</rule>
+
 <rule id="capabilities_listed" refs="system.server">
 <must>carry every capability of a host with whether it is ready in `rookery.hosts` (`Hosts.list`, `Hosts.get`, `Hosts.getByName`, `Hosts.watch`)</must>
 </rule>

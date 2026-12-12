@@ -273,7 +273,7 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = ca
       {id = "features", title = "Features", icon = "puzzle", body = [{collection = {
         id = "feature-list", call = {method = catalogue}, path = [features], key = [feature], layout = table, density = compact, search = true, group = [plugin],
         item = {title = [label], subtitle = [plugin], summary = [description]},
-        columns = [[feature], [label], [plugin], [types], [requires], [recommended]],
+        columns = [[feature], [label], [plugin], [types], [requires], [offers], [recommended]],
         empty = "No plugin offers a feature: install a plugin that does, in Plugins.",
       }}]},
       {id = "types", title = "Host types", icon = "server-cog", body = [
@@ -303,17 +303,29 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = ca
           {to = [profile, settings], from = {item = [settings]}},
         ],
         label = "Edit the profile", icon = "pencil", emphasis = primary, present = sheet, submit = "Save",
+        fields = [{path = [profile, type]}, {path = [profile, features]}],
         then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
       }},
+      {link = {id = "role", view = "role", facet = "rookery.featureconfig", label = "Role settings", icon = "settings", input = {set = [{to = [], from = {input = []}}]}}},
       {form = {
         id = "check", call = {method = check, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
         initial = [{to = [profile, type], from = {item = [type]}}, {to = [profile, features], from = {item = [features]}}, {to = [profile, settings], from = {item = [settings]}}],
         label = "Check the profile", icon = "shield-check", emphasis = secondary, present = dialog, submit = "Check", result = {},
+        fields = [{path = [profile, type]}, {path = [profile, features]}],
       }},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {link = {id = "apply", view = "host", facet = "rookery.hosts", label = "Apply it on the host", icon = "play", input = {set = [{to = [], from = {input = []}}]}}},
-        {link = {id = "typed", view = "", facet = "rookery.featureconfig", label = "Change a feature's settings, typed", icon = "sliders-horizontal"}},
-      ]}},
+      {link = {id = "typed", view = "configure", facet = "rookery.featureconfig", label = "Configure feature", icon = "sliders-horizontal", input = {set = [{to = [], from = {input = []}}]}}},
+      {link = {id = "apply", view = "host", facet = "rookery.hosts", label = "Open host", icon = "server", input = {set = [{to = [], from = {input = []}}]}}},
+      {form = {
+        id = "advanced", call = {method = put, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
+        initial = [
+          {to = [base], from = {item = [revision]}},
+          {to = [profile, type], from = {item = [type]}},
+          {to = [profile, features], from = {item = [features]}},
+          {to = [profile, settings], from = {item = [settings]}},
+        ],
+        label = "Edit full profile (advanced)", icon = "code", menu = true, present = sheet, submit = "Save", fields = [{path = [profile]}],
+        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
+      }},
     ],
     body = [
       {show = {id = "profile", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [

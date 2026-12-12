@@ -307,12 +307,12 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
       id = "make", call = {method = create}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
       fields = [
         {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-        {path = [provisioner], help = "No provisioners? Enable a machine engine such as Incus on a host."},
-        {path = [arguments], label = "Settings", help = "Leave empty to use the provisioner's defaults."},
+        {path = [provisioner], help = "To add a provisioner, enable a machine engine such as Incus on a nest."},
+        {path = [arguments], label = "Settings", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank for the provisioner's defaults."},
         {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
       ],
-      then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [job, id]}}]}},
-    }}],
+      then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
+    }}, {link = {id = "provisioners", facet = "rookery.provisioners", view = "", label = "Hub provisioners", icon = "blocks"}}],
     body = [{collection = {
       id = "machines", call = {method = list}, path = [machines], key = [id], layout = table, search = true,
       item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
@@ -323,11 +323,11 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
       open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
       actions = [
         {action = {
-          id = "start", call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "running"}]}, label = "Start", icon = "play", emphasis = secondary,
+          id = "start", when = {compare = {source = {item = [state]}, value = "stopped"}}, call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "running"}]}, label = "Start", icon = "play", emphasis = secondary,
           then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
         }},
         {action = {
-          id = "stop", call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "stopped"}]}, label = "Stop", icon = "square", menu = true,
+          id = "stop", when = {compare = {source = {item = [state]}, value = "running"}}, call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "stopped"}]}, label = "Stop", icon = "square", menu = true,
           confirm = "Stop this machine? What runs on it stops too.",
           then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
         }},
@@ -376,12 +376,13 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
         id = "make", call = {method = create, set = [{to = [space], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
         fields = [
           {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-          {path = [provisioner], help = "No provisioners? Enable a machine engine such as Incus on a host."},
-          {path = [arguments], label = "Settings", help = "Leave empty to use the provisioner's defaults."},
+          {path = [provisioner], help = "To add a provisioner, enable a machine engine such as Incus on a nest."},
+          {path = [arguments], label = "Settings", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank for the provisioner's defaults."},
           {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
         ],
-        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [job, id]}}]}},
+        then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
       }},
+      {link = {id = "provisioners", facet = "rookery.provisioners", view = "", label = "Hub provisioners", icon = "blocks"}},
       {link = {id = "link", facet = "rookery.spaces", view = "links", label = "Manage links", icon = "link", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}},
     ],
     body = [{collection = {
@@ -394,6 +395,18 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
     }}],
   })
 
+  view("created", {
+    title = "Machine setup",
+    icon = "box",
+    input = Created,
+    width = wide,
+    actions = [
+      {link = {id = "machine", view = "machine", label = "Open machine", icon = "box", emphasis = primary, input = {type = MachineId, set = [{to = [], from = {input = [machine]}}]}}},
+      {link = {id = "host", facet = "rookery.hosts", view = "host", label = "Open host", icon = "server", when = {holds = {input = [host]}}, input = {set = [{to = [], from = {input = [host]}}]}}},
+    ],
+    body = [{link = {id = "job", facet = "rookery.jobs", view = "job", present = inline, input = {set = [{to = [], from = {input = [job, id]}}]}}}],
+  })
+
   // One machine: where it stands, where it is reached, its log as it is written, and what to do with it.
   view("machine", {
     title = "Machine",
@@ -402,21 +415,12 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
     width = wide,
     state = [{name = "tab", type = String, initial = "overview"}],
     actions = [
-      {action = {
-        id = "start", call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = "running"}]}, label = "Start", icon = "play", emphasis = primary,
-        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {action = {
-        id = "stop", call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = "stopped"}]}, label = "Stop", icon = "square", emphasis = secondary,
-        confirm = "Stop this machine? What runs on it stops too.",
-        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
       {action = {id = "refresh", call = {method = refresh, set = [{to = [], from = {input = []}}]}, label = "Refresh", icon = "refresh-cw", emphasis = quiet}},
+      {form = {
+        id = "exec", call = {method = exec, set = [{to = [id], from = {input = []}}]}, label = "Run a command", icon = "square-terminal", emphasis = secondary, present = dialog, submit = "Run",
+        fields = [{path = [command], help = "Runs as root. Enter the program and each argument separately."}], result = {fields = [[exit], [stdout_text], [stderr_text]]},
+      }},
       {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {form = {
-          id = "exec", call = {method = exec, set = [{to = [id], from = {input = []}}]}, label = "Run a command", icon = "terminal", present = dialog, submit = "Run",
-          fields = [{path = [command], placeholder = "uname -a"}], result = {fields = [[exit], [stdout_text], [stderr_text]]},
-        }},
         {action = {
           id = "retry", call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry what failed", icon = "rotate-ccw",
           then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
@@ -433,16 +437,27 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
         {section = {id = "problem", title = "Needs attention", icon = "triangle-alert", emphasis = danger, when = {holds = {item = [problem]}}, body = [
           {show = {id = "problem-detail", from = {item = [problem]}}},
         ]}},
-        {record = {id = "head", item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]}, groups = [{fields = [[spaces]], columns = 1}],
-          actions = [{link = {id = "link-space", facet = "rookery.spaces", view = "link", label = "Link to a space", icon = "link", present = dialog, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}}],
+        {record = {id = "head", item = {title = [name], status = [state], time = [created_at]}, groups = [{fields = [[spaces]], columns = 1}],
+          actions = [
+            {action = {
+              id = "start", when = {compare = {source = {item = [state]}, value = "stopped"}}, call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = "running"}]}, label = "Start", icon = "play", emphasis = primary,
+              then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+            }},
+            {action = {
+              id = "stop", when = {compare = {source = {item = [state]}, value = "running"}}, call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = "stopped"}]}, label = "Stop", icon = "square", emphasis = secondary,
+              confirm = "Stop this machine? What runs on it stops too.",
+              then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+            }},
+            {link = {id = "link-space", facet = "rookery.spaces", view = "link", label = "Link to a space", icon = "link", present = dialog, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}}],
         }},
+        {link = {id = "connections", facet = "rookery.hosts", view = "connections", present = inline, when = {holds = {item = [host]}}, input = {set = [{to = [], from = {item = [host]}}]}}},
+        {text = {id = "no-host", role = caption, when = {not = {holds = {item = [host]}}}, text = "Terminal access requires joining as a host at creation. Desktop access also requires Shared desktop in the workstation profile."}},
       ]}}},
       {tabs = {id = "tabs", state = "tab", tabs = [
         {id = "overview", title = "Overview", icon = "layout-dashboard", body = [
           {show = {id = "facts", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
             {grid = {id = "cards", tile = medium, body = [
-              {card = {id = "where", title = "Where it is", icon = "map-pin", body = [{show = {id = "where-fields", display = {fields = [[address], [endpoints], [host], [level]]}}}],
-                actions = [{link = {id = "host", view = "host", facet = "rookery.hosts", label = "Its host", icon = "server", emphasis = quiet, input = {set = [{to = [], from = {item = [host]}}]}, when = {holds = {item = [host]}}}}]}},
+              {card = {id = "where", title = "Where it is", icon = "map-pin", body = [{show = {id = "where-fields", display = {fields = [[address], [endpoints], [host], [level]]}}}]}},
               {card = {id = "engine", title = "Made by", icon = "blocks", body = [{show = {id = "engine-fields", display = {fields = [[provisioner], [external_id], [created_at], [checked_at]]}}}]}},
               {card = {id = "arguments", title = "Settings", icon = "sliders-horizontal", body = [{show = {id = "argument-values", from = {item = [arguments]}}}]}},
             ]}},
@@ -460,6 +475,9 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
         {id = "activity", title = "Activity", icon = "history", body = [{show = {id = "activity-of", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
           {link = {id = "machine-activity", facet = "rookery.audit", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
         ]}}}]},
+        {id = "access", title = "Access", icon = "lock", body = [{show = {id = "access-of", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+          {link = {id = "machine-access", facet = "rookery.access", view = "resource", present = inline, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}},
+        ]}}}]},
       ]}},
     ],
   })
@@ -472,10 +490,10 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
       id = "make", call = {method = create, set = [{to = [provisioner], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = inline,
       fields = [
         {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-        {path = [arguments], label = "Settings", help = "Leave empty to use the provisioner's defaults."},
+        {path = [arguments], label = "Settings", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank for the provisioner's defaults."},
         {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
       ],
-      then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [job, id]}}]}},
+      then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
     }}],
   })
 

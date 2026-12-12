@@ -190,7 +190,7 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 	for k, v := range x.Labels {
 		labels[k] = v
 	}
-	level := "Level." + h.level(ctx, x, c).String()
+	level := h.level(ctx, x, c)
 	ps := profiles.Store{P: h.d.State}
 	typ, rev := string(x.Type), x.ProfileRevision
 	if rec, err := ps.Current(ctx, x); err == nil && rec.Revision > 0 {
@@ -208,7 +208,7 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 		"profileRevision": rev,
 		"sessions":        uint64(0),
 		"createdAt":       x.CreatedAt,
-		"level":           h.t.Enum(level),
+		"level":           h.t.Enum("Level." + level.String()),
 		"uri":             Resource(x.ID),
 	}
 	seen := x.LastSeenAt
@@ -228,7 +228,7 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 		f["lastSeenAt"] = *seen
 	}
 	h.agentFields(x, f)
-	h.capabilityFields(ctx, x, h.state(x), f)
+	h.capabilityFields(ctx, x, h.state(x), level, f)
 	// A space the caller may not view is left out, and a failure to read them leaves the record whole.
 	if spaces, err := h.d.SpacesOf(ctx, c, Resource(x.ID)); err == nil && len(spaces) > 0 {
 		ids := make([]any, len(spaces))

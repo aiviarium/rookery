@@ -108,6 +108,9 @@ func TestHostWorkspaceFilesAndDesktop(t *testing.T) {
 	}
 	var root *viewsiface.FileRoot
 	for _, n := range viewsiface.AuthoredNodes(f.Annotations) {
+		if n.ID == "desktop" {
+			t.Error("desktop page on a host without the desktop feature")
+		}
 		if n.ID == "host" && len(n.Files) == 1 {
 			root = &n.Files[0]
 		}

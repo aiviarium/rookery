@@ -118,6 +118,10 @@ HostInfo: type {
   files_facet?: String
   /// The agent account's home folder, in that facet, where its files open. Absent until Rookery has read the host's status.
   home?: String
+  /// The host offers its terminal to this caller now.
+  terminal_ready?: Bool
+  /// The host offers its desktop to this caller now.
+  desktop_ready?: Bool
 }
 
 /// Which hosts.
@@ -361,7 +365,7 @@ QuarantinedFacet: type {
   reason: String
 }
 
-rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.12.0", case = camel, doc_key = "doc") {
+rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.13.0", case = camel, doc_key = "doc") {
   service(hosts, id = 0, name = "Hosts") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -472,7 +476,7 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.12.0", case = 
 /// The hosts Rookery manages: their records, invites and applies.
 @display("Hosts")
 @icon("server")
-rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, implements = rookery_hosts_v1) {
+rookery_hosts: sparrow.facet("rookery.hosts", version = "1.13.0", case = camel, implements = rookery_hosts_v1) {
   annotation("sparrow.category", "Infrastructure")
 
   // The fleet: every host as it is now, with the commands that act on several.
@@ -487,7 +491,18 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, 
       {form = {
         id = "invite", call = {method = invite}, label = "Invite a host", icon = "mail", emphasis = secondary, present = dialog, submit = "Make the invite",
         summary = "The host joins with a one-time invite, from a script, a cloud-init document or its own command line.",
-        fields = [{path = [name], placeholder = "studio"}, {path = [type]}, {path = [features]}, {path = [labels]}, {path = [expires_in_ms]}],
+        steps = [
+          {title = "Host", fields = [{path = [name], placeholder = "studio"}, {path = [type]}, {path = [labels]}, {path = [expires_in_ms]}]},
+          {title = "Profile", fields = [
+            {path = [features], label = "Features with defaults"},
+            {path = [feature_uses], label = "Configured features"},
+          ]},
+          {title = "First boot", fields = [
+            {path = [binary_url], label = "Download URL", help = "Leave empty to download from this server."},
+            {path = [sha256], label = "SHA-256", help = "Required for a custom download."},
+            {path = [agent], label = "Session account"},
+          ]},
+        ],
         result = {fields = [[host], [invite], [join_script], [cloud_init]]},
       }},
       {menu = {id = "fleet", label = "Fleet", icon = "rocket", items = [
@@ -521,6 +536,8 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, 
       select = {state = "chosen", many = true},
       open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
       actions = [
+        {link = {id = "terminal", view = "terminal", facet = {item = [facet]}, label = "Open terminal", icon = "terminal", when = {compare = {source = {item = [terminal_ready]}, value = true}}}},
+        {link = {id = "desktop", view = "desktop", facet = {item = [facet]}, label = "Open desktop", icon = "monitor", when = {compare = {source = {item = [desktop_ready]}, value = true}}}},
         {action = {
           id = "apply", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
           when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
@@ -590,13 +607,31 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, 
       columns = [[name], [state], [type], [version], [last_seen_at]],
       page = {token = [after], next = [next]},
       open = {view = "host", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}},
-      actions = [{action = {
-        id = "apply", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
-        when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
-        then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-      }}],
+      actions = [
+        {link = {id = "terminal", view = "terminal", facet = {item = [facet]}, label = "Open terminal", icon = "terminal", when = {compare = {source = {item = [terminal_ready]}, value = true}}}},
+        {link = {id = "desktop", view = "desktop", facet = {item = [facet]}, label = "Open desktop", icon = "monitor", when = {compare = {source = {item = [desktop_ready]}, value = true}}}},
+        {action = {
+          id = "apply", call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
+          when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
+          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
+        }},
+      ],
       empty = "Open a host and choose Link to a space to include it here.",
     }}],
+  })
+
+  // The host's own permissions decide which connections its machine offers.
+  view("connections", {
+    title = "Host connections",
+    input = HostId,
+    body = [{show = {id = "host", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
+      {stack = {id = "actions", axis = horizontal, wrap = true, body = [
+        {link = {id = "terminal", view = "terminal", facet = {item = [facet]}, label = "Open terminal", icon = "terminal", when = {compare = {source = {item = [terminal_ready]}, value = true}}}},
+        {link = {id = "desktop", view = "desktop", facet = {item = [facet]}, label = "Open desktop", icon = "monitor", when = {compare = {source = {item = [desktop_ready]}, value = true}}}},
+        {link = {id = "record", view = "host", label = "Open host", icon = "server", input = {type = HostId, set = [{to = [], from = {input = []}}]}}},
+        {link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Host profile", icon = "list-checks", input = {set = [{to = [], from = {input = []}}]}}},
+      ]}},
+    ]}}}],
   })
 
   // One host as Rookery keeps it: where it stands, what it runs and what to do with it.
@@ -607,10 +642,13 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, 
     width = wide,
     body = [{show = {id = "host", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
       {section = {id = "problem", title = "Needs attention", icon = "triangle-alert", emphasis = danger, when = {holds = {item = [problem]}}, body = [
-        {show = {id = "problem-detail", from = {item = [problem]}}},
+        {show = {id = "problem-detail", from = {item = [problem]}, display = {fields = [[message], [fix]]}}},
       ]}},
       {record = {id = "head", item = {title = [name], subtitle = [type], status = [state], time = [last_seen_at]}, groups = [{fields = [[spaces]], columns = 1}],
         actions = [
+          {link = {id = "terminal", view = "terminal", facet = {item = [facet]}, label = "Open terminal", icon = "terminal", when = {compare = {source = {item = [terminal_ready]}, value = true}}}},
+          {link = {id = "desktop", view = "desktop", facet = {item = [facet]}, label = "Open desktop", icon = "monitor", when = {compare = {source = {item = [desktop_ready]}, value = true}}}},
+          {link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Profile and features", icon = "layers", input = {set = [{to = [], from = {item = [id]}}]}}},
           {action = {
             id = "apply", call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = false}]}, label = "Apply", icon = "play", emphasis = primary,
             when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
@@ -654,7 +692,7 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, 
       {tabs = {id = "tabs", tabs = [
         {id = "overview", title = "Overview", icon = "layout-dashboard", body = [{grid = {id = "cards", tile = medium, body = [
           {card = {id = "workspace", title = "Host workspace", icon = "terminal", summary = "Terminals, files, logs, units and processes of the host itself.",
-            when = {all = [{compare = {source = {item = [state]}, value = "online"}}, {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]}]},
+            when = {all = [{not = {holds = {item = [problem]}}}, {compare = {source = {item = [state]}, value = "online"}}, {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]}]},
             actions = [{link = {id = "open", facet = {item = [facet]}, label = "Open workspace", icon = "terminal", emphasis = primary}}],
             body = [{show = {id = "capabilities", from = {item = [capabilities]}}}]}},
           {card = {id = "connection", title = "Connection", icon = "plug-zap", body = [
@@ -662,7 +700,7 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, 
           ]}},
           {card = {id = "software", title = "Software", icon = "package", body = [
             {show = {id = "software-fields", display = {fields = [[version], [behind], [arch], [build], [profile_revision], [applied]]}}},
-          ], actions = [{link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Profile and features", icon = "layers", emphasis = quiet, input = {set = [{to = [], from = {item = [id]}}]}}}]}},
+          ]}},
           {card = {id = "labels", title = "Labels", icon = "tags", body = [{show = {id = "label-values", from = {item = [labels]}}}]}},
         ]}}]},
         {id = "jobs", title = "Jobs", icon = "workflow", body = [{link = {id = "host-jobs", facet = "rookery.jobs", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}}]},

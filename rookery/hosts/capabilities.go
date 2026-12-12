@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aiviarium/sparrow/go/value"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/machines/store"
@@ -22,7 +23,7 @@ var capabilities = []struct{ name, service string }{
 // schema (rookery.hosts.capabilities_live), its machine, and the problem
 // of a host whose machine failed before it joined
 // (rookery.hosts.unjoined_machine_host).
-func (h *hostsFacet) capabilityFields(ctx context.Context, x rk.Host, state string, f map[string]any) {
+func (h *hostsFacet) capabilityFields(ctx context.Context, x rk.Host, state string, level rk.Level, f map[string]any) {
 	m, _ := store.Store{P: h.d.State}.OfHost(ctx, x.ID)
 	machineFailed := false
 	if m != nil {
@@ -64,11 +65,29 @@ func (h *hostsFacet) capabilityFields(ctx context.Context, x rk.Host, state stri
 				for _, s := range def.Services {
 					services[s.Name] = true
 				}
+				if state == "online" && level >= rk.LevelUse {
+					// The daemon withdraws the desktop page when the applied
+					// feature goes away, even though its services remain.
+					for _, page := range viewsiface.AuthoredNodes(def.Annotations) {
+						if page.Open == nil || page.Open.Facet != nil {
+							continue
+						}
+						switch page.Open.View {
+						case "terminal":
+							f["terminalReady"] = services["Sessions"]
+						case "desktop":
+							f["desktopReady"] = services["Network"] && services["Files"]
+						}
+					}
+				}
 			}
 		}
 		if services == nil {
-			blocked = &sval.Detail{Reason: "host.offline", Message: x.Name + "'s facet is not at the hub now", Fix: "wait a moment, or check the host's rookeryd", Retryable: true}
+			blocked = &sval.Detail{Reason: "host.offline", Message: "The host is connected but its workspace is unavailable.", Fix: "Wait for the host to publish its workspace or check rookeryd.", Retryable: true}
 		}
+	}
+	if state == "online" && blocked != nil {
+		f["problem"] = h.t.MustStruct("Precondition", blocked.Fields())
 	}
 	out := make([]any, 0, len(capabilities))
 	for _, c := range capabilities {

@@ -41,6 +41,7 @@ actions and the provisioner types it offers.
 
 <rule id="typed_config" refs="system.server">
 <must>publish the facet `rookery.featureconfig` beside `rookery.profiles`, with the method `set` that sets one feature's configuration in a host's profile as a new revision and answers the revision, taking the configuration as a variant of the union `FeatureConfig`, one variant for each installed, enabled feature that has a configuration, of the feature's own configuration type and titled and described as the feature is, so that a client draws a form typed to the feature; hold it at the access `set` needs, which is manage on the host</must>
+<then>let a caller omit a top-level configuration field that declares a default. Keep the feature’s own schema intact and use its default when applying the profile</then>
 </rule>
 
 <rule id="typed_config_follows_plugins" refs="system.server">
@@ -50,6 +51,10 @@ actions and the provisioner types it offers.
 
 <rule id="typed_config_put_kept" refs="system.server">
 <must>leave `put` as it is for every client that sends the whole profile</must>
+</rule>
+
+<rule id="typed_role" refs="system.server">
+<must>offer `getRole` and `saveRole` in `rookery.featureconfig` at the access of reading and saving a profile. Read the host's current profile type, revision and explicit overrides typed from the role's Settings. Require manage on that host and the revision read to replace those overrides. Validate and save a new profile revision without changing its type or features or applying it. Leave omitted settings to their defaults</must>
 </rule>
 
 <rule id="rollout_batches" refs="system.server">

@@ -72,7 +72,10 @@ rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.2.0", c
   view("", {
     title = "Provisioners",
     summary = "Machine engines by host.",
-    actions = [{link = {id = "profiles", label = "Host profiles", facet = "rookery.profiles", view = "", icon = "list-checks", emphasis = primary}}],
+    actions = [
+      {link = {id = "profiles", label = "Host profiles", facet = "rookery.profiles", view = "", icon = "list-checks", emphasis = primary}},
+      {link = {id = "add", label = "Add a host", facet = "rookery.hosts", view = "add", icon = "plus"}},
+    ],
     icon = "blocks",
     width = wide,
     rest = "More",
@@ -83,7 +86,7 @@ rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.2.0", c
       sort = [{path = [label], label = "Name"}, {path = [machines], label = "Machines", descending = true}],
       open = {view = "provisioner", input = {type = ProvisionerId, set = [{to = [], from = {item = [facet]}}]}},
       actions = [{action = {id = "check", call = {method = check, set = [{to = [], from = {item = [facet]}}]}, label = "Check", icon = "heart-pulse", menu = true, result = {}}}],
-      empty = "Enable a machine engine such as Incus in a host profile, then apply the profile.",
+      empty = "Add a nest or choose one in Host profiles. Enable a machine engine such as Incus, then apply the profile.",
     }}],
   })
 

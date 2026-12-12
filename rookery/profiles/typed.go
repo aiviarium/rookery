@@ -12,6 +12,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
@@ -46,7 +47,7 @@ const (
 )
 
 // Definition is the facet rookery.featureconfig for the features of a
-// catalogue: its one method sets the Config of one feature in a host's
+// catalogue: set accepts the Config of one feature in a host's
 // profile, and takes it as a variant of the union FeatureConfig, one for
 // each feature that has a Config, typed as that Config, so that a form of
 // any client is typed to it. The variants map says which feature each
@@ -122,6 +123,12 @@ func Definition(cat provision.Catalogue) (*schema.Facet, map[string]string, erro
 	def.Services = []schema.Service{{ID: configService, Name: "FeatureConfig", Methods: []schema.Method{{
 		ID: setFeatureMethod, Name: "set", Input: schema.Named(setFeatureType), Output: schema.Named(schema.TypeUint),
 		Errors: slices.Clone(put.Errors), Annotations: ann}}}}
+	role := addRole(def, host.ID, put)
+	views, err := viewsiface.AuthoredAnnotation(map[string]*viewsiface.View{"configure": configureView(host.ID), "role": role})
+	if err != nil {
+		return nil, nil, err
+	}
+	def.Annotations[viewsiface.Annotation] = views
 	def = def.Canonical()
 	sum, err := signature(def)
 	if err != nil {
@@ -134,6 +141,32 @@ func Definition(cat provision.Catalogue) (*schema.Facet, map[string]string, erro
 		return nil, nil, fmt.Errorf("profiles: the feature config facet: %w", err)
 	}
 	return def, variants, nil
+}
+
+// The catalogue supplies the variants of config. Bind the host once so
+// a change from its profile cannot land on a different host.
+func configureView(hostType uint64) *viewsiface.View {
+	host := viewsiface.Source{Tag: viewsiface.SourceInput, Input: []uint64{}}
+	form := viewsiface.Form{
+		Command: viewsiface.Command{
+			Common: viewsiface.Common{ID: "configure"},
+			Call:   &viewsiface.Call{Method: setFeatureMethod, Set: []viewsiface.Assign{{To: []uint64{0}, From: host}}},
+			Label:  "Configure feature", Icon: "sliders-horizontal", Emphasis: viewsiface.EmphasisPrimary, Then: profileLink(host),
+		},
+		Present: viewsiface.PresentInline, Submit: "Save",
+		Fields: []viewsiface.FormField{
+			{Path: []uint64{2}, Label: "Feature", Help: "Saving replaces this feature's settings. Apply the profile to activate them."},
+			{Path: []uint64{1}, Label: "Base revision", Help: "Optional. Set it to prevent overwriting a newer profile."},
+		},
+	}
+	return &viewsiface.View{Title: form.Label, Icon: form.Icon, Input: hostType, Width: viewsiface.WidthMedium, Body: []viewsiface.Element{viewsiface.El(form)}}
+}
+
+func profileLink(host viewsiface.Source) *viewsiface.ViewLink {
+	return &viewsiface.ViewLink{
+		Facet: &viewsiface.Source{Tag: viewsiface.SourceValue, Value: viewsiface.Literal{Tag: viewsiface.LiteralText, Text: Name}},
+		View:  "profile", Input: &viewsiface.ViewInput{Set: []viewsiface.Assign{{To: []uint64{}, From: host}}},
+	}
 }
 
 func methodOf(f *schema.Facet, name string) *schema.Method {
@@ -171,7 +204,7 @@ type builder struct {
 // copyFrom copies a type of a feature's facet, and what it reaches, giving
 // the types a prefix that tells features' types apart. It answers the copy's
 // ID.
-func (b *builder) copyFrom(src *schema.Facet, id uint64, prefix string) (uint64, error) {
+func (b *builder) copyFrom(src *schema.Facet, root uint64, prefix string) (uint64, error) {
 	remap := map[uint64]uint64{}
 	var copyType func(id uint64) (uint64, error)
 	var ref func(r schema.TypeRef) (schema.TypeRef, error)
@@ -239,6 +272,11 @@ func (b *builder) copyFrom(src *schema.Facet, id uint64, prefix string) (uint64,
 			if err != nil {
 				return 0, err
 			}
+			// EncodeConfig supplies defaults at the root of a feature.
+			// A profile only needs to carry the overrides.
+			if id == root && td.Kind == schema.KindStruct && f.Annotations["rookery.ui.default"] != nil {
+				f.Flags |= schema.FieldOptional
+			}
 			f.Type = t
 			f.Annotations = maps.Clone(f.Annotations)
 			c.Fields = append(c.Fields, f)
@@ -266,7 +304,7 @@ func (b *builder) copyFrom(src *schema.Facet, id uint64, prefix string) (uint64,
 	}
 	types, sigils, nt, ns := len(b.added), len(b.sigils), b.nextType, b.nextSigil
 	lib := maps.Clone(b.lib)
-	n, err := copyType(id)
+	n, err := copyType(root)
 	if err != nil {
 		// Not a partial copy: types nothing reaches.
 		b.added, b.sigils, b.nextType, b.nextSigil, b.lib = b.added[:types], b.sigils[:sigils], nt, ns, lib

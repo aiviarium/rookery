@@ -14,13 +14,14 @@ import (
 
 // The features that decide what of the host's workspace is shown, and the
 // ids of what they decide: the navigation node of the Docker pages, and the
-// link to the desktop in the main view's head.
+// desktop node and the link to it in the main view.
 const (
 	DesktopFeature = "workstation/desktop"
 
 	hostNode    = "host"
 	dockerNode  = "docker"
 	desktopLink = "desktop-link"
+	desktopNode = "desktop"
 )
 
 // viewed is what of its workspace a host's facet shows.
@@ -124,6 +125,7 @@ func (d *Daemon) showViews(def *schema.Facet) {
 	}
 	if !s.desktop {
 		withoutElement(def, desktopLink)
+		withoutNode(def, desktopNode)
 	}
 }
 

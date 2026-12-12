@@ -38,8 +38,13 @@ func BuildConfig(ctx context.Context, d facet.Deps) (*node.Facet, error) {
 	}
 	f := &configFacet{p: &profilesFacet{d: d, s: Store{P: d.State}, t: sval.New(conform.Facet(interfaces.Profiles, Name))}, t: sval.New(def), variants: variants}
 	b := node.NewFacet(def.Name, def.Version)
-	b.Service("bind").RawMethod("FeatureConfig.set", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit),
+	service := b.Service("bind")
+	service.RawMethod("FeatureConfig.set", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit),
 		conform.Detailed(f.t, session.HandlerFunc(f.set)), node.MethodID(setFeatureMethod))
+	service.RawMethod("FeatureConfig.getRole", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit),
+		conform.Detailed(f.t, session.HandlerFunc(f.getRole)), node.MethodID(getRoleMethod))
+	service.RawMethod("FeatureConfig.saveRole", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit),
+		conform.Detailed(f.t, session.HandlerFunc(f.saveRole)), node.MethodID(saveRoleMethod))
 	nf, err := b.Build()
 	if err != nil {
 		return nil, err

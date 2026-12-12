@@ -7,6 +7,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/value"
+	"github.com/aiviarium/sparrow/go/viewsiface"
 
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
@@ -83,11 +84,46 @@ func TestTheSchemaHoldsEachFeaturesConfig(t *testing.T) {
 			continue
 		}
 		for _, f := range sval.TypeOf(def, "DemoThingConfig").Fields {
-			fail = fail || f.Name == "fail"
+			fail = fail || f.Name == "fail" && f.Optional()
 		}
 	}
 	if !fail {
 		t.Fatalf("demo/thing's variant is not typed as its Config: %+v", union.Fields)
+	}
+}
+
+// A host profile binds its id both to the edit and to the return link
+// (rookery.clients.views.profile_feature).
+func TestConfigureFeatureView(t *testing.T) {
+	cat, _, err := facet.Deps{Plugins: plugins(t)}.Catalogue(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, _, err := profiles.Definition(cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := viewsiface.Decode(viewsiface.Authored(def.Annotations)["configure"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Input != sval.TypeOf(def, "HostId").ID || len(v.Body) != 1 || v.Body[0].Tag != viewsiface.ElementForm {
+		t.Fatal("expected a feature form for a host")
+	}
+	form := v.Body[0].Form
+	method, _ := def.Method(form.Call.Method)
+	if method == nil || method.Name != "set" || len(form.Call.Set) != 1 || !slices.Equal(form.Call.Set[0].To, []uint64{0}) || form.Call.Set[0].From.Tag != viewsiface.SourceInput {
+		t.Fatal("configure must supply the host to set")
+	}
+	if len(form.Fields) != 2 || !slices.Equal(form.Fields[0].Path, []uint64{2}) || !slices.Equal(form.Fields[1].Path, []uint64{1}) {
+		t.Fatal("ask only for the feature config and base revision")
+	}
+	next := form.Then
+	if next == nil || next.Facet == nil || next.Facet.Value.Text != profiles.Name || next.View != "profile" || next.Input == nil || len(next.Input.Set) != 1 || next.Input.Set[0].From.Tag != viewsiface.SourceInput {
+		t.Fatal("configure must return to the profile")
+	}
+	if len(viewsiface.Served(def, v, func(*schema.Method) bool { return false }).Body) > 0 {
+		t.Fatal("form offered without permission to set")
 	}
 }
 
@@ -122,5 +158,11 @@ func TestSetFeatureStoresTheTypedConfig(t *testing.T) {
 	r, err := profiles.Store{P: st}.Current(e.Ctx, h)
 	if err != nil || len(r.Profile.Features) != 1 || r.Profile.Features[0].Feature != "demo/thing" || r.Profile.Features[0].Config["fail"] != false {
 		t.Fatalf("a second set replaces the feature's config: %+v (%v)", r.Profile, err)
+	}
+	// Omit the field entirely after setting it. The plugin supplies false.
+	empty := ty.MustUnion("FeatureConfig", "demoThing", ty.MustStruct("DemoThingConfig", nil))
+	in := ty.MustStruct("SetFeature", map[string]any{"host": value.UUID(h.ID), "config": empty})
+	if rev, err := c.Call(e.Ctx, profiles.ConfigName, "FeatureConfig.set", in); err != nil || rev != uint64(3) {
+		t.Fatalf("omitting a defaulted field gave revision %v (%v)", rev, err)
 	}
 }

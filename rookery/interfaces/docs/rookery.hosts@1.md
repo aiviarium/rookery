@@ -4,9 +4,9 @@
 
 The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.
 
-- Version: 1.12.0
+- Version: 1.13.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `016969ba4048c21006c9988da79ed8a90f76bd3313aa15f787b141da5978b76790`
+- Hash: `014e42b74669a83206c75c26b4d7e0dce3909396fc8824a7575ac9744ce30b456c`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -189,6 +189,8 @@ struct 130. A host as Rookery knows it.
 | 22 | `uri` | [Uri](#uri), optional | Its address for access, jobs and the audit record, host://<32 hex digits>. |
 | 23 | `filesFacet` | string, optional | The facet that serves its files as sparrow.files, host.<32 hex digits>.files, whose paths are the host's own. |
 | 24 | `home` | string, optional | The agent account's home folder, in that facet, where its files open. Absent until Rookery has read the host's status. |
+| 25 | `terminalReady` | bool, optional | The host offers its terminal to this caller now. |
+| 26 | `desktopReady` | bool, optional | The host offers its desktop to this caller now. |
 
 ### HostQuery
 
