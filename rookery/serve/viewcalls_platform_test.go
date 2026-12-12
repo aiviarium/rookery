@@ -154,11 +154,14 @@ func TestPlatformViewCallsReachTheirFacets(t *testing.T) {
 		r.open(f, "", nil)
 	}
 	r.open("rookery.spaces", "home", nil)
+	for _, name := range []string{"channels", "direct", "groups"} {
+		r.open("rookery.messages", name, nil)
+	}
 	r.press()
 	t.Logf("the calls:\n%s", strings.Join(r.calls, "\n"))
 	for _, v := range []string{"rookery.users user", "rookery.groups group", "rookery.groups principal", "rookery.access give", "rookery.access resource",
 		"rookery.settings namespace", "rookery.settings setting", "rookery.spaces space", "rookery.messages of-space", "rookery.machines glance", "rookery.hosts glance", "rookery.jobs glance", "rookery.documents of", "rookery.documents document",
-		"rookery.messages new-channel", "rookery.messages conversation", "rookery.messages message", "rookery.messages thread", "rookery.data rows"} {
+		"rookery.messages new-channel", "rookery.messages channel", "rookery.messages conversation", "rookery.messages message", "rookery.messages thread", "rookery.data rows"} {
 		if !r.openedView(v) {
 			t.Errorf("no link opened the view %s", v)
 		}

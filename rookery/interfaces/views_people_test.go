@@ -37,7 +37,7 @@ var platformViews = map[string]map[string]string{
 	"rookery.notify":    {"": ""},
 	"rookery.spaces":    {"": "", "home": "", "space": "SpaceId", "access": "SpaceId", "activity": "SpaceId", "documents": "SpaceId", "jobs": "SpaceId", "links": "SpaceId", "link": "Uri", "settings": "SpaceId"},
 	"rookery.documents": {"": "", "of": "Uri", "document": "DocumentId"},
-	"rookery.messages":  {"": "", "new-channel": "SpaceId", "of-space": "SpaceId", "conversation": "ConversationId", "message": "MessageId", "thread": "MessageQuery"},
+	"rookery.messages":  {"": "", "channels": "", "direct": "", "groups": "", "channel": "ChannelQuery", "new-channel": "SpaceId", "of-space": "SpaceId", "conversation": "ConversationId", "message": "MessageId", "thread": "MessageQuery"},
 	"rookery.entities":  {"": ""},
 	"rookery.blobs":     {"": "", "blob": "BlobId"},
 	"rookery.events":    {"": ""},
@@ -516,18 +516,39 @@ func TestSpaceChannels(t *testing.T) {
 		t.Fatal("a space selects one channel")
 	}
 	selected := cols[0].Select.State
-	links := linksOf(list)
-	if len(links) != 1 || links[0].View != "conversation" || links[0].Input == nil ||
-		links[0].Input.Type != c.states[selected].ID || len(links[0].Input.Set) != 1 {
-		t.Fatal("the selected channel must open by ConversationId")
+	open := cols[0].Open
+	if list.Title != "Channels" || open == nil || open.View != "channel" || open.Input == nil ||
+		open.Input.Type != c.typeNamed("ChannelQuery") || len(open.Input.Set) != 2 {
+		t.Fatal("a direct link carries the space and channel")
 	}
-	set := links[0].Input.Set[0]
-	if set.From.Tag != viewsiface.SourceItem || c.names(schema.Named(c.typeNamed("ChannelAccess")), set.From.Item) != "selected" || len(set.To) != 0 {
-		t.Fatal("the conversation must open by the selection checked against the space")
+	query := schema.Named(open.Input.Type)
+	space, picked := open.Input.Set[0], open.Input.Set[1]
+	if c.names(query, space.To) != "space" || space.From.Tag != viewsiface.SourceInput || len(space.From.Input) != 0 ||
+		c.names(query, picked.To) != "picked" || picked.From.Tag != viewsiface.SourceItem ||
+		c.names(schema.Named(c.typeNamed("Conversation")), picked.From.Item) != "id" {
+		t.Fatal("a direct link must use the current space and the chosen id")
 	}
-	denied := viewsiface.Served(f, list, func(m *schema.Method) bool { return m.Name != "channelAccess" })
-	if len(linksOf(denied)) != 0 || len(collectionsOf(denied)) != 1 {
-		t.Fatal("without the space check keep the list but never open the unchecked selection")
+	direct := views["channel"]
+	check := newChecker(t, f, "channel", direct)
+	check.check(direct)
+	if !slices.Equal(check.calls, []string{"channelAccess(<-input[])"}) {
+		t.Fatalf("direct open must first check access: %v", check.calls)
+	}
+	for _, v := range []*viewsiface.View{list, direct} {
+		links := linksOf(v)
+		i := slices.IndexFunc(links, func(l viewsiface.ViewLink) bool { return l.View == "conversation" })
+		if i < 0 || links[i].Input == nil || links[i].Input.Type != c.states[selected].ID || len(links[i].Input.Set) != 1 {
+			t.Fatal("the selected channel must open by ConversationId")
+		}
+		set := links[i].Input.Set[0]
+		if set.From.Tag != viewsiface.SourceItem || c.names(schema.Named(c.typeNamed("ChannelAccess")), set.From.Item) != "selected" || len(set.To) != 0 {
+			t.Fatal("the conversation must open by the selection checked against the space")
+		}
+		denied := viewsiface.Served(f, v, func(m *schema.Method) bool { return m.Name != "channelAccess" })
+		if slices.ContainsFunc(linksOf(denied), func(l viewsiface.ViewLink) bool { return l.View == "conversation" }) ||
+			(v == list && len(collectionsOf(denied)) != 1) {
+			t.Fatal("without the space check keep the list but never open the unchecked selection")
+		}
 	}
 	v := views["conversation"]
 	c = newChecker(t, f, "conversation", v)
@@ -603,5 +624,29 @@ func TestDocumentContent(t *testing.T) {
 	}
 	if left["readText"] || left["editText"] || !left["get"] || !left["read"] || !left["versions"] {
 		t.Fatalf("without readText: %v", left)
+	}
+}
+
+// Keep channels, direct conversations and groups separate. Each opens
+// the conversation by its id (rookery.clients.views.conversation_lists).
+func TestConversationLists(t *testing.T) {
+	f := conform.Facet(interfaces.Messages, "")
+	views := authoredOf(t, f)
+	for name, kind := range map[string]string{"channels": "channel", "direct": "direct", "groups": "group"} {
+		v := views[name]
+		c := newChecker(t, f, name, v)
+		c.check(v)
+		cols := collectionsOf(v)
+		if len(cols) != 1 || cols[0].Call == nil || len(cols[0].Call.Set) != 2 || cols[0].Call.Set[0].From.Value.Text != kind ||
+			!slices.Contains(c.calls, "conversations(kinds<-literal, archived<-false)") {
+			t.Fatalf("the %s list must query just its kind", name)
+		}
+		col := cols[0]
+		conv := schema.Named(c.typeNamed("Conversation"))
+		if col.Item == nil || c.names(conv, col.Item.Title) != "label" || col.Open == nil || col.Open.View != "conversation" ||
+			col.Open.Input == nil || len(col.Open.Input.Set) != 1 || col.Open.Input.Set[0].From.Tag != viewsiface.SourceItem ||
+			c.names(conv, col.Open.Input.Set[0].From.Item) != "id" {
+			t.Fatalf("the %s list must show the label and open by id", name)
+		}
 	}
 }

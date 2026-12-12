@@ -352,7 +352,7 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
       {divider = {id = "pages", label = "Pages"}},
       {grid = {id = "doors", tile = narrow, body = [
         {card = {id = "documents", title = "Documents", icon = "file-text", summary = "Notes, files and pages, with their versions.", open = {view = "documents", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}, body = []}},
-        {card = {id = "messages", title = "Messages", icon = "message-square", summary = "Channels and conversations.", open = {facet = "rookery.messages", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
+        {card = {id = "messages", title = "Channels", icon = "hash", open = {facet = "rookery.messages", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
         {card = {id = "hosts", title = "Hosts", icon = "server", summary = "Linked hosts and their status.", open = {facet = "rookery.hosts", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
         {card = {id = "machines", title = "Machines", icon = "box", summary = "Linked machines and their status.", open = {facet = "rookery.machines", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
         {card = {id = "access", title = "Members", icon = "lock", summary = "Who may view, use and manage it.", open = {view = "access", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}, body = []}},
@@ -492,26 +492,26 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
   })
 
   // Where each page of a space stands, and where the spaces are among the places.
-  nav("home", {kind = page, title = "Home", icon = "layout-dashboard", purpose = home, order = -100, open = {view = "home"}, keywords = ["start", "dashboard", "overview"]})
-  nav("spaces", {kind = collection, destination = "project", title = "Spaces", icon = "folder-kanban", purpose = browse, group = "Projects", order = 100,
+  nav("home", {kind = page, title = "Home", icon = "layout-dashboard", purpose = home, group = "Projects", order = 1, open = {view = "home"}, keywords = ["start", "dashboard", "overview"]})
+  nav("spaces", {kind = collection, destination = "project", entries = "spaces", title = "Spaces", icon = "folder-kanban", purpose = browse, group = "Projects", order = 0,
     open = {view = ""}, summary = "Projects and shared spaces.", keywords = ["projects", "workspaces", "teams"],
     files = [{facet = "rookery.documents.files", path = {item = [files_path]}, label = "Documents"}],
     collection = {call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
       item = {title = [name], subtitle = [description], status = [level]},
       open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}}}})
-  nav("overview", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Overview", icon = "layout-dashboard", purpose = home, order = 0,
+  nav("overview", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Overview", icon = "folder-kanban", purpose = home, group = "Projects", order = 0,
     open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("documents", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Documents", icon = "file-text", purpose = browse, order = 10,
+  nav("documents", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Documents", icon = "file-text", purpose = browse, group = "Projects", order = 1,
     open = {view = "documents", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("access", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Members", icon = "lock", purpose = browse, order = 50, keywords = ["access", "grants", "people"],
+  nav("access", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Members", icon = "lock", purpose = browse, group = "Projects", order = 2, keywords = ["access", "grants", "people"],
     open = {view = "access", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("jobs", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Jobs", icon = "workflow", purpose = operate, order = 60,
+  nav("jobs", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Jobs", icon = "workflow", purpose = operate, group = "Jobs", order = 200,
     destination = "job", entries = "jobs",
     open = {facet = "rookery.jobs", view = "of-space", input = {set = [{to = [], from = {item = []}}]}}})
-  nav("activity", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Activity", icon = "history", purpose = operate, order = 70, keywords = ["audit"],
+  nav("activity", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Activity", icon = "history", purpose = operate, group = "Projects", order = 3, keywords = ["audit"],
     open = {view = "activity", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("settings", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Settings", icon = "settings", purpose = configure, order = 80,
+  nav("settings", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Settings", icon = "settings", purpose = configure, group = "Projects", order = 4,
     open = {view = "settings", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
-  nav("links", {kind = page, opens = keep, for = {kind = "space-info"}, title = "Links", icon = "link", purpose = configure, order = 90,
+  nav("links", {kind = page, opens = keep, for = {kind = "space-info"}, entries = "links", title = "Links", icon = "link", purpose = configure, group = "Projects", order = 5,
     open = {view = "links", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

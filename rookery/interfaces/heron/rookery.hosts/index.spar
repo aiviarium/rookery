@@ -716,9 +716,9 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.12.0", case = camel, 
     ],
   })
 
-  nav("hosts", {kind = area, destination = "resource", entries = "hosts", title = "Hosts", icon = "server", purpose = browse, group = "Infrastructure", order = 100,
+  nav("hosts", {kind = area, destination = "resource", entries = "hosts", title = "Hosts", icon = "server", purpose = browse, group = "Infrastructure", order = 110,
     summary = "The machines Rookery manages. Open one to work on it.", keywords = ["servers", "machines", "fleet"], open = {view = ""}})
   nav("add", {kind = page, in = {node = "hosts"}, title = "Add a host", icon = "plus", purpose = configure, order = 1000, open = {view = "add"}})
-  nav("space-hosts", {kind = page, destination = "resource", entries = "hosts", opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Hosts", icon = "server", purpose = browse, order = 30,
+  nav("space-hosts", {kind = page, destination = "resource", entries = "hosts", opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Hosts", icon = "server", purpose = browse, group = "Infrastructure", order = 110,
     open = {view = "of-space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

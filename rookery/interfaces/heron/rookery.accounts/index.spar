@@ -286,6 +286,6 @@ rookery_accounts: sparrow.facet("rookery.accounts", version = "1.4.0", case = ca
     ]}}],
   })
 
-  nav("accounts", {kind = page, title = "Accounts", icon = "key-round", purpose = configure, group = "People and access", order = 330, keywords = ["sign in", "invite", "roles", "passkeys"],
+  nav("accounts", {kind = page, entries = "all", title = "Accounts", icon = "key-round", purpose = configure, group = "People and access", order = 330, keywords = ["sign in", "invite", "roles", "passkeys"],
     summary = "Who can sign in, and how.", open = {view = ""}})
 }

@@ -329,7 +329,7 @@ rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.4.0", case = cam
 @display("Jobs")
 @icon("workflow")
 rookery_jobs: sparrow.facet("rookery.jobs", version = "1.4.0", case = camel, implements = rookery_jobs_v1) {
-  annotation("sparrow.category", "Data")
+  annotation("sparrow.category", "Jobs")
 
   // Every job the caller may see, newest first, narrowed by the filters above the entries.
   view("", {
@@ -338,7 +338,7 @@ rookery_jobs: sparrow.facet("rookery.jobs", version = "1.4.0", case = camel, imp
     icon = "workflow",
     width = wide,
     body = [{collection = {
-      id = "jobs", call = {method = list}, path = [jobs], key = [id], layout = table, search = true,
+      id = "queue", call = {method = list}, path = [jobs], key = [id], layout = table, search = true,
       filters = [
         {path = [states], label = "State", help = "Only jobs in these states. Leave empty for all."},
         {path = [kinds], label = "Kind", help = "Only jobs of these kinds, such as apply. Leave empty for all."},
@@ -501,6 +501,6 @@ rookery_jobs: sparrow.facet("rookery.jobs", version = "1.4.0", case = camel, imp
     ],
   })
 
-  nav("jobs", {kind = page, title = "Jobs", icon = "workflow", purpose = operate, group = "Data", order = 560, keywords = ["tasks", "queue", "progress"],
+  nav("jobs", {kind = page, entries = "queue", title = "Jobs", icon = "workflow", purpose = operate, group = "Jobs", order = 200, keywords = ["tasks", "queue", "progress"],
     summary = "Long work Rookery runs, and how each piece went.", open = {view = ""}})
 }

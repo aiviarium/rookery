@@ -732,7 +732,7 @@ rookery_data: sparrow.facet("rookery.data", version = "1.2.0", case = camel, imp
     icon = "database",
     width = wide,
     body = [{collection = {
-      id = "collections", call = {method = collections}, layout = table, density = compact, search = true, group = [collection, namespace],
+      id = "collections", call = {method = collections}, key = [collection], layout = table, density = compact, search = true, group = [collection, namespace],
       item = {title = [collection, name], subtitle = [collection, namespace]},
       columns = [[collection, name], [kind], [scope], [trash], [fields]],
       open = {view = "rows", input = {type = CollectionRef, set = [{to = [namespace], from = {item = [collection, namespace]}}, {to = [name], from = {item = [collection, name]}}]}},
@@ -790,6 +790,6 @@ rookery_data: sparrow.facet("rookery.data", version = "1.2.0", case = camel, imp
     ]}}],
   })
 
-  nav("data", {kind = page, title = "Collections", icon = "database", purpose = browse, group = "Data", order = 530, keywords = ["rows", "tables", "records"],
+  nav("data", {kind = page, entries = "collections", title = "Collections", icon = "database", purpose = browse, group = "Data", order = 490, keywords = ["rows", "tables", "records"],
     summary = "What apps keep, with its rows and trash.", open = {view = ""}})
 }

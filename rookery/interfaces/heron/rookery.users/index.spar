@@ -252,6 +252,6 @@ rookery_users: sparrow.facet("rookery.users", version = "1.3.0", case = camel, i
     ],
   })
 
-  nav("people", {kind = page, title = "People", icon = "users", purpose = browse, group = "People and access", order = 300, keywords = ["users", "accounts", "profile"],
+  nav("people", {kind = page, entries = "all", title = "People", icon = "users", purpose = browse, group = "People and access", order = 300, keywords = ["users", "accounts", "profile"],
     summary = "Everyone who signs in.", open = {view = ""}})
 }

@@ -495,11 +495,11 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
     }}],
   })
 
-  nav("machines", {kind = collection, destination = "resource", entries = "machines", title = "Machines", icon = "box", purpose = browse, group = "Infrastructure", order = 110,
+  nav("machines", {kind = collection, destination = "resource", entries = "machines", title = "Machines", icon = "box", purpose = browse, group = "Infrastructure", order = 100,
     open = {view = ""}, summary = "Manage machines across provisioners.", keywords = ["vm", "containers", "incus", "docker"],
     collection = {call = {method = list}, path = [machines], key = [id], search = true, item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
       page = {token = [after], next = [next]},
       open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}}}})
-  nav("space-machines", {kind = page, destination = "resource", entries = "machines", opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Machines", icon = "box", purpose = browse, order = 40,
+  nav("space-machines", {kind = page, destination = "resource", entries = "machines", opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Machines", icon = "box", purpose = browse, group = "Infrastructure", order = 100,
     open = {view = "of-space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

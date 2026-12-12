@@ -832,7 +832,7 @@ func TestSpaceWorkspace(t *testing.T) {
 		pages = append(pages, n.Title)
 	}
 	sort.Strings(pages)
-	want := []string{"Activity", "Documents", "Hosts", "Jobs", "Links", "Machines", "Members", "Messages", "Overview", "Settings"}
+	want := []string{"Activity", "Channels", "Documents", "Hosts", "Jobs", "Links", "Machines", "Members", "Overview", "Settings"}
 	if !slices.Equal(pages, want) {
 		t.Errorf("the space has pages %q, want %q", pages, want)
 	}
@@ -919,6 +919,77 @@ func TestResourceDestinations(t *testing.T) {
 			if !hasCreate(allowed) || hasCreate(func(m *schema.Method) bool { return m.Name != "create" }) {
 				t.Fatalf("the create action in %q must follow permission to create", name)
 			}
+		}
+	}
+}
+
+// Sections that replace a hub list use the same group in a project.
+// Each named inventory must resolve to one permitted read
+// (rookery.clients.views.navigation_groups).
+func TestNavigationGroups(t *testing.T) {
+	var facets []viewsiface.NavFacet
+	byName := map[string]*schema.Facet{}
+	for _, d := range interfaces.All() {
+		f := conform.Facet(d, "")
+		if len(viewsiface.AuthoredNodes(f.Annotations)) == 0 {
+			continue
+		}
+		byName[f.Name] = f
+		facets = append(facets, viewsiface.NavFacet{Facet: f, Allowed: allowed})
+	}
+	groups := map[string][]string{}
+	for _, n := range viewsiface.Merge(facets).Nodes {
+		if n.In != nil || n.Group == "" {
+			continue
+		}
+		key := n.Group
+		if n.For != nil {
+			key = "space/" + key
+		}
+		groups[key] = append(groups[key], n.Title)
+		if n.Entries == "" {
+			continue
+		}
+		f := byName[n.Facet]
+		if n.Open == nil {
+			t.Fatalf("%s has entries and no page", n.ID)
+		}
+		if n.Open.Facet != nil {
+			f = byName[n.Open.Facet.Value.Text]
+		}
+		v := viewsiface.Served(f, authoredOf(t, f)[n.Open.View], allowed)
+		// A derived section in Rest can share the collection's id. Renderers
+		// discard ambiguous ids, so count every element in the served view.
+		count := 0
+		conform.Each(v, func(e *viewsiface.Common) {
+			if e.ID == n.Entries {
+				count++
+			}
+		})
+		cols := collectionsOf(v)
+		i := slices.IndexFunc(cols, func(col viewsiface.Collection) bool { return col.ID == n.Entries })
+		if count != 1 || i < 0 || cols[i].Call == nil || len(cols[i].Key) == 0 {
+			t.Fatalf("%s needs one keyed collection named %q", n.ID, n.Entries)
+		}
+		m, _ := f.Method(cols[i].Call.Method)
+		if m.Flags&schema.MethodIdempotent == 0 || viewsiface.EffectOf(m) != viewsiface.EffectRead {
+			t.Fatalf("%s entries must use an idempotent read", n.ID)
+		}
+	}
+	for name, want := range map[string][]string{
+		"Projects":             {"Documents", "Home", "Spaces"},
+		"space/Projects":       {"Activity", "Documents", "Links", "Members", "Overview", "Settings"},
+		"Infrastructure":       {"Hosts", "Machines", "Profiles", "Provisioners", "Services"},
+		"space/Infrastructure": {"Hosts", "Machines"},
+		"Conversations":        {"Channels", "Direct conversations", "Group conversations"},
+		"space/Conversations":  {"Channels"},
+		"Jobs":                 {"Jobs"},
+		"space/Jobs":           {"Jobs"},
+	} {
+		got := groups[name]
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s has %q, want %q", name, got, want)
 		}
 	}
 }

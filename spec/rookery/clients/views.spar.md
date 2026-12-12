@@ -151,8 +151,17 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="workspaces" refs="system.server">
-<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Mark the spaces collection as a project destination. Open its full list with its creation action from navigation. Let clients switch projects in place and use the hosts and machines collections in their scoped pages as resource destinations, channels in Messages as a channel destination and the space's queue as a job destination. Keep the pages and their separate tabs available. Mark the full host, machine and provisioner collections as resource destinations in navigation, available without choosing a project. Keep the commands of the full views, including adding a host and creating a machine. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
+<must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, channels, linked hosts and machines, members, jobs, activity, settings and links. Mark the spaces collection as a project destination. Open its full list with its creation action from navigation. Let clients switch projects in place and use the hosts and machines collections in their scoped pages as resource destinations, Channels as a channel destination and the space's queue as a job destination. Keep the pages and their separate tabs available. Mark the full host, machine and provisioner collections as resource destinations in navigation, available without choosing a project. Keep the commands of the full views, including adding a host and creating a machine. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
 <then>an editor opening a space as a window starts in that project's documents. A host window starts in the agent's home or at the root where the agent has no home</then>
+</rule>
+
+<rule id="navigation_groups" refs="system.server">
+<must>declare the groups, order and icons of the places the caller may visit. Keep each place a separate section of its group. In Projects offer the spaces, Home and Documents, or the selected space's overview, documents, members, activity, settings and links. In Infrastructure offer Machines, Hosts, Provisioners, Profiles and Services, or only the space's Machines and Hosts. Keep Jobs in its own group and use the space's queue in a project. Keep People and access, Data and Operations available as hub groups</must>
+<then>a reader can offer the named collections and their permitted commands within the sections, including on an empty list. A scoped section never draws from the full list if its collection is unavailable</then>
+</rule>
+
+<rule id="conversation_lists" refs="system.server">
+<must>in Conversations declare distinct sections for Channels, Direct conversations and Group conversations. Ask only for the corresponding kind in each. In a project offer only Channels, restricted to that space. Give each entry the conversation's label and open it directly by its id under that label. Use Messages for the posts in a conversation</must>
 </rule>
 
 <rule id="people_and_groups" refs="system.server">
@@ -164,7 +173,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="space_channels" refs="system.server">
-<must>list only the active channels of the selected space, with unread messages and mentions. Use the same `ConversationId` for the selection, its address and the conversation beside the list. Check that the selected channel belongs to that space before opening it, including on a restored link. Read the conversation before its messages. Mark it read only on the person's command, through the last sequence the conversation showed</must>
+<must>list only the active channels of the selected space, with unread messages and mentions. Use the same `ConversationId` for the selection, its address and the conversation beside the list. Give a direct link both the space and the channel id. Check that the selected channel belongs to that space before opening it, including on a restored link. Read the conversation before its messages. Mark it read only on the person's command, through the last sequence the conversation showed</must>
 <then>listing, opening, following a link, restoring a selection and refreshing a badge never move the read position. Offer creation in a space only where the person can create a channel there, even when the list is empty</then>
 </rule>
 

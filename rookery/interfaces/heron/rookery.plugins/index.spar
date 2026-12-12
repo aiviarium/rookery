@@ -500,7 +500,7 @@ rookery_plugins: sparrow.facet("rookery.plugins", version = "2.11.0", case = cam
     ],
     body = [{tabs = {id = "tabs", tabs = [
       {id = "installed", title = "Installed", icon = "puzzle", body = [{collection = {
-        id = "plugin-list", call = {method = plugins.list}, layout = table, density = compact, search = true,
+        id = "plugin-list", call = {method = plugins.list}, key = [id], layout = table, density = compact, search = true,
         item = {title = [label], subtitle = [version], summary = [description], status = [state], time = [updated_at], image = [icon]},
         columns = [[label], [id], [version], [state], [source], [updated_at]],
         sort = [{path = [label], label = "Name"}, {path = [updated_at], label = "Updated", descending = true}],
@@ -614,6 +614,6 @@ rookery_plugins: sparrow.facet("rookery.plugins", version = "2.11.0", case = cam
     }}],
   })
 
-  nav("plugins", {kind = page, title = "Plugins", icon = "puzzle", purpose = configure, group = "Operations", order = 710, keywords = ["extensions", "install", "sources", "features"],
+  nav("plugins", {kind = page, entries = "plugin-list", title = "Plugins", icon = "puzzle", purpose = configure, group = "Operations", order = 710, keywords = ["extensions", "install", "sources", "features"],
     summary = "What is installed, and where it comes from.", open = {view = ""}})
 }

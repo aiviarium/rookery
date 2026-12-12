@@ -805,7 +805,7 @@ rookery_services: sparrow.facet("rookery.services", version = "1.5.0", case = ca
     }}],
     body = [{tabs = {id = "tabs", tabs = [
       {id = "services", title = "Services", icon = "layers", body = [{collection = {
-        id = "all", call = {method = services.list}, path = [services], layout = table, density = compact, query = [text],
+        id = "all", call = {method = services.list}, path = [services], key = [id], layout = table, density = compact, query = [text],
         page = {token = [after], next = [next]},
         item = {title = [name], subtitle = [image], status = [state], time = [updated_at]},
         columns = [[name], [state], [host], [image], [revision], [deployed], [updated_at]],
@@ -965,6 +965,6 @@ rookery_services: sparrow.facet("rookery.services", version = "1.5.0", case = ca
     }}],
   })
 
-  nav("services", {kind = page, title = "Services", icon = "layers", purpose = operate, group = "Infrastructure", order = 140, keywords = ["containers", "docker", "deploy"],
+  nav("services", {kind = page, entries = "all", title = "Services", icon = "layers", purpose = operate, group = "Infrastructure", order = 140, keywords = ["containers", "docker", "deploy"],
     summary = "The containers Rookery runs on your hosts.", open = {view = ""}})
 }

@@ -123,7 +123,7 @@ rookery_secrets: sparrow.facet("rookery.secrets", version = "1.2.0", case = came
       id = "set", call = {method = set}, label = "Set a secret", icon = "plus", emphasis = primary, present = dialog, submit = "Seal",
     }}],
     body = [{collection = {
-      id = "secrets", call = {method = list}, layout = table, density = compact, search = true,
+      id = "secrets", call = {method = list}, key = [key], layout = table, density = compact, search = true,
       filters = [{path = [namespace], help = "Whose secrets: a plugin or a service."}, {path = [scope]}],
       item = {title = [key, name], subtitle = [key, namespace], time = [updated_at]},
       columns = [[key, namespace], [key, name], [key, scope], [updated_at], [updated_by]],
@@ -147,6 +147,6 @@ rookery_secrets: sparrow.facet("rookery.secrets", version = "1.2.0", case = came
     }}],
   })
 
-  nav("secrets", {kind = page, title = "Secrets", icon = "key-square", purpose = configure, group = "People and access", order = 350, keywords = ["passwords", "tokens", "sealed"],
+  nav("secrets", {kind = page, entries = "secrets", title = "Secrets", icon = "key-square", purpose = configure, group = "People and access", order = 350, keywords = ["passwords", "tokens", "sealed"],
     summary = "Values kept sealed.", open = {view = ""}})
 }

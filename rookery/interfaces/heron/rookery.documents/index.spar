@@ -405,7 +405,7 @@ rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.3.0", 
 @display("Documents")
 @icon("file-text")
 rookery_documents: sparrow.facet("rookery.documents", version = "2.3.0", case = camel, implements = rookery_documents_v2) {
-  annotation("sparrow.category", "Data")
+  annotation("sparrow.category", "Projects")
 
   // Documents hang off a place, a space or another document, so they are listed by that place's
   // address: from its page, or typed here.
@@ -531,6 +531,6 @@ rookery_documents: sparrow.facet("rookery.documents", version = "2.3.0", case = 
     ],
   })
 
-  nav("documents", {kind = page, title = "Documents", icon = "files", purpose = browse, group = "Data", order = 510, keywords = ["files", "text", "versions"],
+  nav("documents", {kind = page, title = "Documents", icon = "files", purpose = browse, group = "Projects", order = 2, keywords = ["files", "text", "versions"],
     summary = "Content kept in a place, with its versions.", open = {view = ""}})
 }

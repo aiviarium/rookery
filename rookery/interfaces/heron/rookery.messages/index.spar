@@ -461,15 +461,15 @@ rookery_messages_v1: sparrow.interface("rookery.messages", version = "1.2.0", ca
 // The facet of the interface, described for those who list facets
 // (rookery.clients.views.forms_from_types).
 /// Channels, and direct and group conversations, and their messages.
-@display("Messages")
+@display("Conversations")
 @icon("message-square")
 rookery_messages: sparrow.facet("rookery.messages", version = "1.2.0", case = camel, implements = rookery_messages_v1) {
-  annotation("sparrow.category", "Data")
+  annotation("sparrow.category", "Conversations")
 
   // The conversations the caller may read, and the one picked beside them: a list of channels and conversations, and
   // the messages of the one chosen.
   view("", {
-    title = "Messages",
+    title = "Conversations",
     summary = "Channels of the spaces you may read, and your direct and group conversations, latest first.",
     icon = "message-square",
     width = wide,
@@ -507,17 +507,68 @@ rookery_messages: sparrow.facet("rookery.messages", version = "1.2.0", case = ca
     rest = "More",
   })
 
+  // Each section lists only its kind. The main view keeps the combined inbox and archive.
+  view("channels", {
+    title = "Channels",
+    icon = "hash",
+    width = wide,
+    actions = [{form = {
+      id = "make", call = {method = create_channel}, label = "New channel", icon = "plus", emphasis = quiet, present = dialog, submit = "Create",
+      fields = [{path = [space]}, {path = [name], placeholder = "general"}, {path = [topic]}],
+      then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+    }}],
+    body = [{collection = {
+      id = "channels", call = {method = conversations, set = [{to = [kinds], from = "channel"}, {to = [archived], from = false}]}, key = [id], search = true, density = compact,
+      item = {title = [label], badges = [[unread], [mentions]]},
+      open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+      empty = "No channels yet.",
+    }}],
+  })
+
+  view("direct", {
+    title = "Direct conversations",
+    icon = "message-circle",
+    width = wide,
+    actions = [{form = {
+      id = "message-person", call = {method = open}, label = "Message someone", icon = "plus", emphasis = quiet, present = dialog, submit = "Open",
+      fields = [{path = [members], label = "To", help = "Choose one person or leave empty for yourself."}],
+      then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+    }}],
+    body = [{collection = {
+      id = "direct", call = {method = conversations, set = [{to = [kinds], from = "direct"}, {to = [archived], from = false}]}, key = [id], search = true, density = compact,
+      item = {title = [label], badges = [[unread], [mentions]]},
+      open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+      empty = "No direct conversations yet.",
+    }}],
+  })
+
+  view("groups", {
+    title = "Group conversations",
+    icon = "messages-square",
+    width = wide,
+    actions = [{form = {
+      id = "group", call = {method = open}, label = "Message a group", icon = "plus", emphasis = quiet, present = dialog, submit = "Open",
+      fields = [{path = [members]}, {path = [name], help = "Give the group a name to start a new one."}],
+      then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+    }}],
+    body = [{collection = {
+      id = "groups", call = {method = conversations, set = [{to = [kinds], from = "group"}, {to = [archived], from = false}]}, key = [id], search = true, density = compact,
+      item = {title = [label], badges = [[unread], [mentions]]},
+      open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+      empty = "No group conversations yet.",
+    }}],
+  })
+
   // The channels of one space, with the conversation picked beside them.
   view("of-space", {
-    title = "Messages",
-    icon = "message-square",
+    title = "Channels",
+    icon = "hash",
     input = SpaceId,
     width = wide,
     state = [{name = "picked", type = ConversationId}],
     body = [{split = {id = "chat", panes = [
       {id = "list", width = narrow, body = [
         {stack = {id = "tools", axis = horizontal, justify = between, align = center, density = compact, body = [
-          {text = {id = "title", text = "Channels", role = subheading}},
           {show = {id = "access", call = {method = channel_access, set = [{to = [space], from = {input = []}}]}, display = {fields = [], each = [
             {form = {
               id = "make", when = {holds = {item = [can_create]}},
@@ -529,6 +580,7 @@ rookery_messages: sparrow.facet("rookery.messages", version = "1.2.0", case = ca
         {collection = {
           id = "channels", call = {method = conversations, set = [{to = [spaces], from = {input = []}}, {to = [archived], from = false}]}, key = [id], search = true, density = compact, select = {state = "picked"},
           item = {title = [label], badges = [[unread], [mentions]]},
+          open = {view = "channel", input = {type = ChannelQuery, set = [{to = [space], from = {input = []}}, {to = [picked], from = {item = [id]}}]}},
           empty = "No channels yet.",
         }},
       ]},
@@ -546,6 +598,21 @@ rookery_messages: sparrow.facet("rookery.messages", version = "1.2.0", case = ca
     ]}}],
   })
 
+  // Check a direct link as well as a selection in the split view.
+  view("channel", {
+    title = "Channel",
+    icon = "hash",
+    input = ChannelQuery,
+    width = wide,
+    body = [{show = {
+      id = "selection", call = {method = channel_access, set = [{to = [], from = {input = []}}]},
+      display = {fields = [], each = [
+        {link = {id = "open", view = "conversation", present = inline, when = {holds = {item = [selected]}}, input = {type = ConversationId, set = [{to = [], from = {item = [selected]}}]}}},
+        {notice = {id = "unavailable", tone = info, text = "Channel unavailable in this space.", when = {not = {holds = {item = [selected]}}}}},
+      ]},
+    }}],
+  })
+
   view("new-channel", {
     title = "New channel",
     summary = "Everyone who can read the space can read its channels.",
@@ -558,7 +625,7 @@ rookery_messages: sparrow.facet("rookery.messages", version = "1.2.0", case = ca
         id = "make", when = {holds = {item = [can_create]}},
         call = {method = create_channel, set = [{to = [space], from = {input = []}}]}, label = "New channel", icon = "message-square-plus", emphasis = primary, present = inline, submit = "Create",
         fields = [{path = [name], placeholder = "general"}, {path = [topic]}],
-        then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
+        then = {view = "channel", input = {type = ChannelQuery, set = [{to = [space], from = {input = []}}, {to = [picked], from = {item = [id]}}]}},
       }},
     ]}}}],
   })
@@ -729,8 +796,12 @@ rookery_messages: sparrow.facet("rookery.messages", version = "1.2.0", case = ca
     ]}}}],
   })
 
-  nav("messages", {kind = page, title = "Messages", icon = "message-square", purpose = browse, group = "Data", order = 520, keywords = ["chat", "channels", "conversations", "dm"],
-    summary = "Channels and conversations.", open = {view = ""}})
-  nav("space-messages", {kind = page, destination = "channel", entries = "channels", opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Messages", icon = "message-square", purpose = browse, order = 20,
+  nav("messages", {kind = page, title = "Channels", icon = "hash", purpose = browse, group = "Conversations", order = 20, entries = "channels", keywords = ["chat", "messages"],
+    open = {view = "channels"}})
+  nav("direct", {kind = page, title = "Direct conversations", icon = "message-circle", purpose = browse, group = "Conversations", order = 21, entries = "direct", keywords = ["dm", "chat"],
+    open = {view = "direct"}})
+  nav("groups", {kind = page, title = "Group conversations", icon = "messages-square", purpose = browse, group = "Conversations", order = 22, entries = "groups", keywords = ["group chat"],
+    open = {view = "groups"}})
+  nav("space-messages", {kind = page, destination = "channel", entries = "channels", opens = keep, for = {kind = "space-info", facet = "rookery.spaces"}, title = "Channels", icon = "hash", purpose = browse, group = "Conversations", order = 20,
     open = {view = "of-space", input = {type = SpaceId, set = [{to = [], from = {item = []}}]}}})
 }

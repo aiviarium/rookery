@@ -232,6 +232,6 @@ rookery_notify: sparrow.facet("rookery.notify", version = "1.2.0", case = camel,
     rest = "More",
   })
 
-  nav("notifications", {kind = page, title = "Notifications", icon = "bell", purpose = browse, group = "Data", order = 590, keywords = ["inbox", "alerts"],
+  nav("notifications", {kind = page, entries = "unread-list", title = "Notifications", icon = "bell", purpose = browse, group = "Data", order = 590, keywords = ["inbox", "alerts"],
     summary = "What was sent to you.", badge = {call = {method = list, set = [{to = [unread_only], from = true}, {to = [limit], from = 1}]}, path = [unread]}, open = {view = ""}})
 }

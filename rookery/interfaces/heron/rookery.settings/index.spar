@@ -193,7 +193,7 @@ rookery_settings_v1: sparrow.interface("rookery.settings", version = "1.1.0", ca
 @display("Settings")
 @icon("settings")
 rookery_settings: sparrow.facet("rookery.settings", version = "1.1.0", case = camel, implements = rookery_settings_v1) {
-  annotation("sparrow.category", "Data")
+  annotation("sparrow.category", "Operations")
 
   // A namespace is Rookery or an app; a setting is opened by its namespace and key together. The
   // namespace picked is drawn beside the list.
@@ -206,6 +206,7 @@ rookery_settings: sparrow.facet("rookery.settings", version = "1.1.0", case = ca
     body = [{split = {id = "namespaces", panes = [
       {id = "list", title = "Namespaces", width = narrow, body = [{collection = {
         id = "all", call = {method = namespaces}, key = [namespace], search = true, density = compact, select = {state = "picked"},
+        open = {view = "namespace", input = {type = SettingsQuery, set = [{to = [namespace], from = {item = [namespace]}}]}},
         item = {title = [namespace], badges = [[count]]},
         empty = "No namespace declares settings.",
       }}]},
@@ -270,6 +271,6 @@ rookery_settings: sparrow.facet("rookery.settings", version = "1.1.0", case = ca
     ],
   })
 
-  nav("settings", {kind = page, title = "Settings", icon = "settings", purpose = configure, group = "Data", order = 580, keywords = ["preferences", "options", "namespaces"],
+  nav("settings", {kind = page, entries = "all", title = "Settings", icon = "settings", purpose = configure, group = "Operations", order = 760, keywords = ["preferences", "options", "namespaces"],
     summary = "What can be set, by namespace.", open = {view = ""}})
 }
