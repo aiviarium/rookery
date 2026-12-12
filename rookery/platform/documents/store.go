@@ -49,6 +49,7 @@ var Declarations = mustDeclarations(`{"collections": [
     {"name": "size", "type": "integer"},
     {"name": "sha256", "type": "bytes", "maxBytes": 32},
     {"name": "contentBlob", "type": "blob"},
+    {"name": "canReadText", "type": "boolean"},
     {"name": "preview", "type": "text", "maxLength": 4096},
     {"name": "searchBlob", "type": "blob"},
     {"name": "searchSize", "type": "integer"},
@@ -69,6 +70,7 @@ var Declarations = mustDeclarations(`{"collections": [
     {"name": "size", "type": "integer"},
     {"name": "sha256", "type": "bytes", "maxBytes": 32},
     {"name": "contentBlob", "type": "blob"},
+    {"name": "canReadText", "type": "boolean"},
     {"name": "preview", "type": "text", "maxLength": 4096},
     {"name": "searchBlob", "type": "blob"},
     {"name": "searchSize", "type": "integer"},
@@ -110,6 +112,7 @@ func documentOf(r data.Row) Document {
 	doc.Rank = str(r.Values["rank"])
 	doc.Revision = revisionOf(r)
 	doc.MediaType = str(r.Values["mediaType"])
+	doc.text, doc.textKnown = r.Values["canReadText"].(bool)
 	doc.Size = uintOf(r.Values["size"])
 	doc.SHA256, _ = r.Values["sha256"].([]byte)
 	doc.Preview = str(r.Values["preview"])

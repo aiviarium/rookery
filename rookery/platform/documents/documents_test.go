@@ -246,6 +246,9 @@ func contentAsText(t *testing.T, e *env) {
 	latin := e.create(t, documents.NewDocument{Content: typed("text/plain", []byte("caf\xe9"))})
 	_, err = e.docs.ReadText(e.ctx, latin.ID, nil, documents.PartContent)
 	is(t, "text that is not UTF-8", err, api.ErrPrecondition)
+	if !e.docs.CanReadText(e.ctx, doc) || e.docs.CanReadText(e.ctx, pdf) || e.docs.CanReadText(e.ctx, long) || e.docs.CanReadText(e.ctx, latin) {
+		t.Fatal("only small, valid UTF-8 text has a text view")
+	}
 }
 
 func textsGivenOrDerived(t *testing.T, e *env) {
@@ -452,6 +455,9 @@ func versionsNameContent(t *testing.T, e *env) {
 	if err != nil || before.Kind != documents.VersionRestore || before.MediaType != "text/markdown" || restored.Revision != 3 ||
 		restored.MediaType != "application/pdf" || restored.Preview != "One" {
 		t.Fatalf("restore: %+v %+v %v", before, restored, err)
+	}
+	if !e.docs.CanReadText(e.ctx, next) || e.docs.CanReadText(e.ctx, restored) {
+		t.Fatal("text availability did not follow the restored version")
 	}
 	if got := e.read(t, doc.ID, nil, documents.PartContent); got != "%PDF one" || e.text(t, doc.ID, documents.PartSearchText).Text != "first words" {
 		t.Fatalf("restored: %q", got)

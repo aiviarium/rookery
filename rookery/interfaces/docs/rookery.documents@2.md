@@ -4,9 +4,9 @@
 
 Documents of any media type, with metadata, a preview and a search text: records, content as a byte stream or as text with its revision, edits at the revision they read, texts that workers give later, and saved versions.
 
-- Version: 2.2.0
+- Version: 2.3.0
 - Implemented by: rookery.documents on node rookery
-- Hash: `01073d3b21f61baf3cc1c15fefe9a6860672460f5062e637b0ae29e3350ae32369`
+- Hash: `018b88d5ca32a35cf9fb5c843c1d309e547cea73275ba67e3f9924c9f8ae0f6fb3`
 - Vectors: [vectors/rookery.documents@2.json](../vectors/rookery.documents@2.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -114,6 +114,7 @@ struct 129. A document's record.
 | 14 | `updatedAt` | timestamp | When it last changed. |
 | 15 | `level` | [Level](#level) | The caller's level on it. |
 | 16 | `rank` | string, optional | Its place among the documents attached to the same entity, which lists sort by: compare ranks byte by byte. Rookery always sends it. |
+| 17 | `canReadText` | bool, optional | On get, whether this revision can be read as text. |
 
 ### Body
 
@@ -184,6 +185,9 @@ struct 135. A document's bytes.
 | 2 | `size` | uint | The size of the whole part in bytes. |
 | 3 | `revision` | uint | The revision of the content: at a saved version, the revision the document is at now. |
 | 4 | `data` | bytes stream | The bytes asked for. |
+| 5 | `filesFacet` | string, optional | The current page file, where the caller can reach it. |
+| 6 | `filesPath` | string, optional | Its path, including any suffix to distinguish it from another page. |
+| 7 | `filesRevision` | string, optional | Its current file revision, even when reading an older version. |
 
 ### ReadText
 

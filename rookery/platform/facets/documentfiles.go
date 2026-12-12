@@ -22,6 +22,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/platform/data"
 	"github.com/aiviarium/rookery/rookery/platform/documents"
+	"github.com/aiviarium/rookery/rookery/platform/internal/ids"
 )
 
 const directoryType = "inode/directory"
@@ -68,6 +69,7 @@ func (e pageEntry) stat() filesiface.Stat {
 	if !e.dir {
 		s.MediaType = e.doc.MediaType
 		s.Size = e.doc.Size
+		s.Revision = fmt.Sprintf("%x:%d", e.doc.ID, e.doc.Revision)
 	}
 	return s
 }
@@ -197,6 +199,58 @@ func (f documentFiles) lookup(ctx context.Context, p string) (pageEntry, error) 
 	return e, nil
 }
 
+// fileOf follows the page's actual ancestry, then walks the caller's
+// folders by identity. Which siblings are visible determines the suffix.
+func (f documentFiles) fileOf(ctx context.Context, doc documents.Document) (string, string) {
+	if doc.Space == nil || f.c.guest || f.d.Data == nil {
+		return "", ""
+	}
+	space, err := f.d.Data.Space(ctx, f.c.Actor, data.SpaceRef{ID: doc.Space})
+	if err != nil {
+		return "", ""
+	}
+	root := spaceEntry(space)
+	chain := [][16]byte{doc.ID}
+	seen := map[[16]byte]bool{doc.ID: true}
+	for parent := doc.Parent; parent != root.uri; {
+		rest, ok := strings.CutPrefix(parent, documents.Scheme+"://")
+		if !ok {
+			return "", ""
+		}
+		id, ok := ids.Parse(rest)
+		if !ok || seen[id] {
+			return "", ""
+		}
+		seen[id] = true
+		d, err := f.d.Documents.Get(ctx, id)
+		if err != nil {
+			return "", ""
+		}
+		chain = append(chain, id)
+		parent = d.Parent
+	}
+	p := "/" + space.Slug
+	for i := len(chain) - 1; i >= 0; i-- {
+		entries, err := f.folder(ctx, root)
+		if err != nil {
+			return "", ""
+		}
+		found := false
+		for name, child := range entries {
+			if child.doc.ID == chain[i] && child.dir == (i > 0) {
+				p += "/" + name
+				root = child
+				found = true
+				break
+			}
+		}
+		if !found {
+			return "", ""
+		}
+	}
+	return p, root.stat().Revision
+}
+
 func (f documentFiles) Stat(ctx context.Context, p string) (filesiface.Stat, error) {
 	e, err := f.lookup(ctx, p)
 	return e.stat(), err
@@ -283,6 +337,17 @@ func (f documentFiles) createPage(ctx context.Context, p string, in io.Reader, d
 }
 
 func (f documentFiles) Write(ctx context.Context, p string, in io.Reader, create, overwrite bool) (filesiface.Stat, error) {
+	return f.write(ctx, p, in, create, overwrite, "")
+}
+
+func (f documentFiles) Replace(ctx context.Context, p, revision string, in io.Reader) (filesiface.Stat, error) {
+	if revision == "" {
+		return filesiface.Stat{}, filesiface.ErrInvalid
+	}
+	return f.write(ctx, p, in, false, true, revision)
+}
+
+func (f documentFiles) write(ctx context.Context, p string, in io.Reader, create, overwrite bool, revision string) (filesiface.Stat, error) {
 	e, err := f.lookup(ctx, p)
 	if errors.Is(err, filesiface.ErrNotFound) {
 		if create {
@@ -304,8 +369,30 @@ func (f documentFiles) Write(ctx context.Context, p string, in io.Reader, create
 	if e.level < api.LevelUse {
 		return filesiface.Stat{}, filesiface.ErrDenied
 	}
-	d, err := f.d.Documents.Edit(ctx, e.doc.ID, e.doc.Revision, documents.Content{Data: in}, f.c.by())
+	var check func() error
+	if revision != "" {
+		if revision != e.stat().Revision {
+			return filesiface.Stat{}, filesiface.ErrConflict
+		}
+		check = func() error {
+			current, err := f.lookup(ctx, p)
+			if err != nil {
+				return err
+			}
+			if current.level < api.LevelUse {
+				return filesiface.ErrDenied
+			}
+			if current.stat().Revision != revision {
+				return filesiface.ErrConflict
+			}
+			return nil
+		}
+	}
+	d, err := f.d.Documents.EditIf(ctx, e.doc.ID, e.doc.Revision, documents.Content{Data: in}, f.c.by(), check)
 	if err != nil {
+		if errors.Is(err, filesiface.ErrDenied) || errors.Is(err, filesiface.ErrConflict) || errors.Is(err, filesiface.ErrNotFound) {
+			return filesiface.Stat{}, err
+		}
 		return filesiface.Stat{}, wire(blobErr(err))
 	}
 	f.changed(ctx, f.c, d)

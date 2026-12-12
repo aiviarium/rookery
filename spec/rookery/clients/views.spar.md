@@ -146,6 +146,10 @@ Code](#hosts.host_clients).
 <must_not>serve code, files or modules for a client to load, for itself or for a plugin, other than the [code assets of `rookery.host` and `rookery.hosts`](#hosts.host_clients)</must_not>
 </rule>
 
+<rule id="document_content" refs="system.server">
+<must>show metadata, preview, versions and a byte download on a document. Offer text content and editing only for a text media type of at most 1 MiB whose bytes are valid UTF-8. Offer editing only with use or manage on that document. For a full page download, including a version, name the current file by facet, path and revision where the caller can reach it. Resolve the file through the same folders and names as the files facet</must>
+</rule>
+
 <rule id="workspaces" refs="system.server">
 <must>open the hub on Home with the person's spaces, recent activity and summaries of hosts, machines and jobs. Where the person cannot see the audit facet, say that activity is unavailable. Offer each space as a workspace with an overview, documents, messages, linked hosts and machines, members, jobs, activity, settings and links. Mark the spaces collection as a project destination. Let clients switch projects in place and use the hosts and machines collections in their scoped pages as resource destinations, and channels in Messages as a channel destination. Keep the pages and their separate tabs available. Open the full space and machine lists with their creation actions from navigation. Let a person link a host or machine from its record by choosing the space. Name the space's folder on `rookery.documents.files` by its `files_path` and the host's folder on its own files facet by the agent's home</must>
 <then>an editor opening a space as a window starts in that project's documents. A host window starts in the agent's home or at the root where the agent has no home</then>

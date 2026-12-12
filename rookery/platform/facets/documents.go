@@ -50,6 +50,10 @@ func buildDocuments(d Deps) (*node.Facet, error) {
 }
 
 func (f *documentsFacet) info(doc documents.Document, l api.Level) value.Struct {
+	return f.documentInfo(doc, l, nil)
+}
+
+func (f *documentsFacet) documentInfo(doc documents.Document, l api.Level, text *bool) value.Struct {
 	m := map[string]any{"id": value.UUID(doc.ID), "uri": doc.URI(), "title": doc.Title, "parent": doc.Parent, "rank": doc.Rank,
 		"mediaType": doc.MediaType, "size": doc.Size, "sha256": doc.SHA256, "revision": doc.Revision, "metadata": f.valuesOut(doc.Metadata),
 		"createdAt": doc.CreatedAt, "createdBy": doc.CreatedBy, "updatedAt": doc.UpdatedAt, "level": f.levelOut(l)}
@@ -61,6 +65,9 @@ func (f *documentsFacet) info(doc documents.Document, l api.Level) value.Struct 
 	}
 	if doc.SearchSize > 0 {
 		m["searchSize"] = doc.SearchSize
+	}
+	if text != nil {
+		m["canReadText"] = *text
 	}
 	return f.mustStruct("DocumentInfo", m)
 }
@@ -224,7 +231,8 @@ func (f *documentsFacet) get(ctx context.Context, call *session.ServerCall, c ca
 	if err != nil {
 		return nil, err
 	}
-	return f.info(doc, l), nil
+	text := f.d.Documents.CanReadText(ctx, doc)
+	return f.documentInfo(doc, l, &text), nil
 }
 
 func (f *documentsFacet) list(ctx context.Context, call *session.ServerCall, c caller) (any, error) {
@@ -376,8 +384,14 @@ func (f *documentsFacet) read(ctx context.Context, call *session.ServerCall, c c
 		return nil, f.failed(err)
 	}
 	defer got.Reader.Close()
-	out := f.mustStruct("DocumentData", map[string]any{"id": value.UUID(doc.ID), "mediaType": got.MediaType, "size": got.Size,
-		"revision": got.Revision, "data": value.Token(readToken)})
+	m := map[string]any{"id": value.UUID(doc.ID), "mediaType": got.MediaType, "size": got.Size,
+		"revision": got.Revision, "data": value.Token(readToken)}
+	if f.part(in["part"]) == documents.PartContent && sval.Uint(in, "offset") == 0 && sval.Uint(in, "length") == 0 {
+		if path, rev := (documentFiles{f, c}).fileOf(ctx, doc); path != "" {
+			m["filesFacet"], m["filesPath"], m["filesRevision"] = "rookery.documents.files", path, rev
+		}
+	}
+	out := f.mustStruct("DocumentData", m)
 	if err := call.Respond(ctx, out); err != nil {
 		return nil, err
 	}

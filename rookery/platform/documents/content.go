@@ -55,7 +55,7 @@ func (d *Documents) keep(ctx context.Context, c Content) (api.Values, [][16]byte
 	}
 	put = append(put, content.ID)
 	vals := api.Values{"mediaType": mt, "size": int64(content.Size), "sha256": content.SHA256, "contentBlob": ids.Hex(content.ID),
-		"contentTitle": truncate(ix.Title, MaxTitle), "mentions": mentionsValue(ix.Mentions),
+		"canReadText": derived, "contentTitle": truncate(ix.Title, MaxTitle), "mentions": mentionsValue(ix.Mentions),
 		"preview": nil, "searchBlob": nil, "searchSize": nil}
 	switch {
 	case c.Preview != nil:
@@ -92,7 +92,7 @@ func (d *Documents) put(ctx context.Context, name, contentType string, r io.Read
 // row that holds them, and the blobs it made.
 func (d *Documents) link(ctx context.Context, from data.Row) (api.Values, [][16]byte, error) {
 	vals := api.Values{}
-	for _, f := range []string{"mediaType", "size", "sha256", "preview", "searchSize", "contentTitle", "mentions"} {
+	for _, f := range []string{"mediaType", "size", "sha256", "preview", "searchSize", "contentTitle", "mentions", "canReadText"} {
 		vals[f] = from.Values[f]
 	}
 	var made [][16]byte
@@ -200,6 +200,19 @@ type Text struct {
 	MediaType string
 	Text      string
 	Revision  uint64
+}
+
+// CanReadText reads bytes only for older documents that did not keep
+// the result of the check at the time of writing.
+func (d *Documents) CanReadText(ctx context.Context, doc Document) bool {
+	if doc.textKnown {
+		return doc.text
+	}
+	if !isText(doc.MediaType) || doc.Size > MaxText {
+		return false
+	}
+	got, err := d.ReadText(ctx, doc.ID, nil, PartContent)
+	return err == nil && got.Revision == doc.Revision
 }
 
 // ReadText reads a part of a document, or of one of its versions, as text.

@@ -145,6 +145,9 @@ func TestDocumentsFacet(t *testing.T) {
 			t.Fatalf("%v", doc)
 		}
 		d, got, err := read(mo, map[string]any{"id": doc["id"]})
+		if d["filesFacet"] != "rookery.documents.files" || !strings.HasSuffix(sval.String(d, "filesPath"), "/Field guide") || sval.String(d, "filesRevision") == "" {
+			t.Fatalf("no file target: %v", d)
+		}
 		if err != nil || !bytes.Equal(got, pdf) || d["mediaType"] != "application/pdf" || d["size"] != uint64(len(pdf)) || d["revision"] != uint64(1) {
 			t.Fatalf("%v: %d bytes, %v", d, len(got), err)
 		}
@@ -169,6 +172,9 @@ func TestDocumentsFacet(t *testing.T) {
 		got, err := readText(mo, map[string]any{"id": md["id"]})
 		if err != nil || got["text"] != "# Heron\n\nWading birds." || got["mediaType"] != "text/markdown" || got["revision"] != uint64(1) || got["title"] != "Heron" {
 			t.Fatalf("%v, %v", got, err)
+		}
+		if get(doc)["canReadText"] != false || get(md)["canReadText"] != true {
+			t.Fatal("text actions need text")
 		}
 		wantChanged(md, 1, "text/markdown")
 	})

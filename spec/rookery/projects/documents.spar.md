@@ -48,6 +48,10 @@ Values by name that apps and people attach to a [document](#projects.documents.d
 <must>keep a [document](#projects.documents.document)'s [content](#projects.documents.content) as a blob of the media type its writer gives, up to the blob size limit, and answer it as a byte stream from an offset and for a length</must>
 </rule>
 
+<rule id="text_available" refs="system.server">
+<must>report on `get` whether the content may be read as text. Keep the result of the UTF-8 and size checks with the content as it is written, including when saving or restoring a version. For earlier content with no result, check the bytes only for a text type within the size limit</must>
+</rule>
+
 <rule id="content_as_text" refs="system.server">
 <must>also take content as text of at most 1 MiB in place of a byte stream, and answer content of a [text type](#projects.documents.text_type) of at most 1 MiB as text, refusing other content with `failed_precondition`</must>
 <rationale>the bridges to HTTP, JSON-RPC, gRPC and Connect carry no byte streams, and most documents people and agents write are short text</rationale>
@@ -131,8 +135,12 @@ A [page](#projects.documents.page) as a file of `rookery.documents.files`: named
 <must>name each page in its folder by its title, with a `/` in it shown as `∕` and an empty title, `.` or `..` as `Untitled`, and where pages in one folder would have the same name give each after the first, in the order they were made, ` (2)`, ` (3)` and so on before its extension, so a name leads to one page and the same page keeps its name until a page before it goes</must>
 </rule>
 
+<rule id="file_revisions" refs="system.server">
+<must>answer a page file's stat and successful writes with a revision token that identifies both the page and its content revision. A write carrying that token must still have use on that page at that path. Check again once the bytes have arrived, including when a change to the record makes the write start again. Abort the write if the token no longer matches, even when another page has taken its place. Never create a page on a checked write</must>
+</rule>
+
 <rule id="file_writes" refs="system.server">
-<must>make a page at the end of the folder, with the title and media type its file name gives (`text/markdown` for `.md`, the type of the extension for others, `application/octet-stream` where there is none), when `write` names a file that is not there, replace the content of the page a file is at the revision it was at when the call began, failing with `aborted` where it moved, and make a page as `inode/directory`, with no content, for `makeDirectory`, with no folder made that the call did not name</must>
+<must>make a page at the end of the folder, with the title and media type its file name gives (`text/markdown` for `.md`, the type of the extension for others, `application/octet-stream` where there is none), when an unchecked `write` names a file that is not there, replace the content of the page a file is at the revision it was at when the call began, failing with `aborted` where it moved, and make a page as `inode/directory`, with no content, for `makeDirectory`, with no folder made that the call did not name</must>
 <then>a client makes the folders of a file from the top before it writes it, and two people who save one page never overwrite each other unseen</then>
 </rule>
 

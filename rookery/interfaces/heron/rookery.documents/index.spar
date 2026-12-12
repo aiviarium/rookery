@@ -79,6 +79,8 @@ DocumentInfo: type {
   level: Level
   /// Its place among the documents attached to the same entity, which lists sort by: compare ranks byte by byte. Rookery always sends it.
   rank?: String
+  /// On get, whether this revision can be read as text.
+  can_read_text?: Bool
 }
 
 /// Bytes to keep, as text or as a byte stream.
@@ -154,6 +156,7 @@ DocumentData: type {
   /// The document.
   id: DocumentId
   /// The media type of the bytes: the content's, or text/plain for the search text.
+  @role(media_type)
   media_type: String
   /// The size of the whole part in bytes.
   @unit("By")
@@ -162,6 +165,15 @@ DocumentData: type {
   revision: u64
   /// The bytes asked for.
   data: sparrow.ByteStream
+  /// The current page file, where the caller can reach it.
+  @role(facet)
+  files_facet?: String
+  /// Its path, including any suffix to distinguish it from another page.
+  @role(file_path)
+  files_path?: String
+  /// Its current file revision, even when reading an older version.
+  @role(file_revision)
+  files_revision?: String
 }
 
 /// What of a document to read as text.
@@ -301,7 +313,7 @@ RestoreVersion: type {
   version: Uuid
 }
 
-rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.2.0", case = camel, doc_key = "doc") {
+rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.3.0", case = camel, doc_key = "doc") {
   service(documents, id = 0, name = "Documents") {
     create = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "resource_exhausted"])
@@ -392,7 +404,7 @@ rookery_documents_v2: sparrow.interface("rookery.documents", version = "2.2.0", 
 /// Documents: content of any media type with metadata, a preview and a search text, and their versions.
 @display("Documents")
 @icon("file-text")
-rookery_documents: sparrow.facet("rookery.documents", version = "2.2.0", case = camel, implements = rookery_documents_v2) {
+rookery_documents: sparrow.facet("rookery.documents", version = "2.3.0", case = camel, implements = rookery_documents_v2) {
   annotation("sparrow.category", "Data")
 
   // Documents hang off a place, a space or another document, so they are listed by that place's
@@ -432,7 +444,7 @@ rookery_documents: sparrow.facet("rookery.documents", version = "2.2.0", case = 
       select = {state = "chosen", many = true},
       open = {view = "document", input = {type = DocumentId, set = [{to = [], from = {item = [id]}}]}},
       actions = [
-        {action = {id = "download", call = {method = read, set = [{to = [id], from = {item = [id]}}]}, label = "Download", icon = "download", menu = true}},
+        {action = {id = "download", call = {method = read, set = [{to = [id], from = {item = [id]}}]}, label = "Open or download", icon = "download", menu = true}},
         {link = {id = "inside", view = "of", label = "Documents inside it", icon = "folder-open", menu = true, input = {type = Uri, set = [{to = [], from = {item = [uri]}}]}}},
         {action = {
           id = "delete", call = {method = delete, set = [{to = [], from = {item = [id]}}]}, label = "Delete", icon = "trash-2", emphasis = danger, menu = true,
@@ -454,12 +466,7 @@ rookery_documents: sparrow.facet("rookery.documents", version = "2.2.0", case = 
     input = DocumentId,
     width = wide,
     actions = [
-      {form = {
-        id = "edit", call = {method = edit_text, set = [{to = [id], from = {input = []}}]}, load = {method = read_text, set = [{to = [id], from = {input = []}}]},
-        initial = [{to = [text], from = {item = [text]}}, {to = [revision], from = {item = [revision]}}],
-        label = "Edit the text", icon = "pencil", emphasis = primary, present = sheet, submit = "Save", fields = [{path = [text]}],
-      }},
-      {action = {id = "download", call = {method = read, set = [{to = [id], from = {input = []}}]}, label = "Download", icon = "download", emphasis = secondary}},
+      {action = {id = "download", call = {method = read, set = [{to = [id], from = {input = []}}]}, label = "Open or download", icon = "download", emphasis = secondary}},
       {menu = {id = "more", label = "More", icon = "ellipsis", items = [
         {form = {
           id = "rename", call = {method = update, set = [{to = [id], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
@@ -480,19 +487,30 @@ rookery_documents: sparrow.facet("rookery.documents", version = "2.2.0", case = 
       {show = {id = "document", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
         {record = {id = "head", item = {title = [title], subtitle = [media_type], time = [updated_at]},
           groups = [{fields = [[media_type], [size], [revision], [level], [updated_at], [created_by]], columns = 6}]}},
+        {form = {
+          id = "edit",
+          when = {all = [
+            {compare = {source = {item = [can_read_text]}, value = true}},
+            {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
+          ]},
+          call = {method = edit_text, set = [{to = [id], from = {input = []}}]}, load = {method = read_text, set = [{to = [id], from = {input = []}}]},
+          initial = [{to = [text], from = {item = [text]}}, {to = [revision], from = {item = [revision]}}],
+          label = "Edit the text", icon = "pencil", emphasis = primary, present = sheet, submit = "Save", fields = [{path = [text]}],
+        }},
+        {content = {id = "text", when = {compare = {source = {item = [can_read_text]}, value = true}}, call = {method = read_text, set = [{to = [id], from = {input = []}}]}, path = [text]}},
+        {show = {id = "preview", when = {compare = {source = {item = [can_read_text]}, value = false}}, display = {fields = [[preview]]}}},
         {stack = {id = "links", axis = horizontal, wrap = true, body = [
           {link = {id = "inside", view = "of", label = "Documents inside it", icon = "folder-open", emphasis = quiet, input = {type = Uri, set = [{to = [], from = {item = [uri]}}]}}},
           {link = {id = "access", facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", emphasis = quiet, input = {set = [{to = [], from = {item = [uri]}}]}}},
         ]}},
       ]}}},
       {tabs = {id = "tabs", tabs = [
-        {id = "content", title = "Content", icon = "file-text", body = [{content = {id = "text", call = {method = read_text, set = [{to = [id], from = {input = []}}]}, path = [text]}}]},
         {id = "versions", title = "Versions", icon = "history", body = [{collection = {
           id = "version-list", call = {method = versions, set = [{to = [], from = {input = []}}]}, key = [id], layout = table, density = compact,
           item = {title = [name], subtitle = [kind], time = [created_at]},
           columns = [[name], [kind], [created_at], [created_by], [size]],
           actions = [
-            {action = {id = "download-version", call = {method = read, set = [{to = [id], from = {input = []}}, {to = [version], from = {item = [id]}}]}, label = "Download", icon = "download", menu = true}},
+            {action = {id = "download-version", call = {method = read, set = [{to = [id], from = {input = []}}, {to = [version], from = {item = [id]}}]}, label = "Open or download", icon = "download", menu = true}},
             {action = {
               id = "restore", call = {method = restore, set = [{to = [id], from = {input = []}}, {to = [version], from = {item = [id]}}]}, label = "Go back to it", icon = "history", menu = true,
               confirm = "Make this version the document's content? The content it has now is saved first.",

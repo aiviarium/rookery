@@ -277,8 +277,8 @@
   },
   {
     "interface": "rookery.documents@2",
-    "version": "2.2.0",
-    "hash": "01073d3b21f61baf3cc1c15fefe9a6860672460f5062e637b0ae29e3350ae32369",
+    "version": "2.3.0",
+    "hash": "018b88d5ca32a35cf9fb5c843c1d309e547cea73275ba67e3f9924c9f8ae0f6fb3",
     "implementers": "rookery.documents on node rookery",
     "vectors": "vectors/rookery.documents@2.json",
     "docs": "docs/rookery.documents@2.md",

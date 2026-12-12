@@ -23,7 +23,7 @@ var (
 	Entities = define("rookery.entities", "1.1.0", "rookery.entities on node rookery",
 		"The things apps register by URI so others can resolve, search, read and reference them.")
 	// Documents is content of any media type.
-	Documents = define("rookery.documents", "2.2.0", "rookery.documents on node rookery",
+	Documents = define("rookery.documents", "2.3.0", "rookery.documents on node rookery",
 		"Documents of any media type, with metadata, a preview and a search text: records, content as a byte stream or as text with its revision, edits at the revision they read, texts that workers give later, and saved versions.")
 	// Messages is channels and conversations.
 	Messages = define("rookery.messages", "1.1.0", "rookery.messages on node rookery",

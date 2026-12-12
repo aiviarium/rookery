@@ -108,6 +108,8 @@ type Document struct {
 	CreatedBy  string
 	UpdatedAt  time.Time
 	UpdatedBy  string
+
+	text, textKnown bool // whether the content can be read as text, absent on older documents
 }
 
 // URI is the document's URI.
@@ -449,6 +451,12 @@ func (d *Documents) atRevision(ctx context.Context, id [16]byte, revision uint64
 // is at revision, and answers the document. Otherwise it changes nothing and
 // fails with a StaleError.
 func (d *Documents) Edit(ctx context.Context, id [16]byte, revision uint64, c Content, by string) (Document, error) {
+	return d.EditIf(ctx, id, revision, c, by, nil)
+}
+
+// EditIf runs check after taking the bytes, just before each attempt to
+// commit. A caller editing through a path can check it still leads here.
+func (d *Documents) EditIf(ctx context.Context, id [16]byte, revision uint64, c Content, by string, check func() error) (Document, error) {
 	var doc Document
 	var vals api.Values
 	var put [][16]byte
@@ -458,6 +466,11 @@ func (d *Documents) Edit(ctx context.Context, id [16]byte, revision uint64, c Co
 				c.MediaType = str(r.Values["mediaType"])
 			}
 			if vals, put, err = d.keep(ctx, c); err != nil {
+				return err
+			}
+		}
+		if check != nil {
+			if err := check(); err != nil {
 				return err
 			}
 		}

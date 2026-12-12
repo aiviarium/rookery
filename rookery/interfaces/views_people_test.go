@@ -495,3 +495,55 @@ func TestPlatformViewsConfirmWhatTheyDestroy(t *testing.T) {
 		}
 	}
 }
+
+// A document that cannot be read as text still has its ordinary byte
+// download and versions. Neither a content block nor a form loads it as text.
+func TestDocumentContent(t *testing.T) {
+	f := conform.Facet(interfaces.Documents, "")
+	v := authoredOf(t, f)["document"]
+	c := newChecker(t, f, "document", v)
+	info := schema.Named(c.typeNamed("DocumentInfo"))
+	check := func(w *viewsiface.Condition) {
+		t.Helper()
+		if w == nil || w.Tag != viewsiface.ConditionCompare || w.Compare.Source.Tag != viewsiface.SourceItem ||
+			c.names(info, w.Compare.Source.Item) != "canReadText" || w.Compare.Value.Tag != viewsiface.LiteralBool || !w.Compare.Value.Bool ||
+			w.Compare.Op != 0 && w.Compare.Op != viewsiface.OpEquals {
+			t.Fatalf("text command needs a true canReadText: %+v", w)
+		}
+	}
+	text := 0
+	isText := func(call *viewsiface.Call) bool {
+		if call == nil {
+			return false
+		}
+		m, _ := f.Method(call.Method)
+		return m.Name == "readText"
+	}
+	conform.Each(v, func(b *viewsiface.Content) {
+		if isText(b.Call) {
+			check(b.When)
+			text++
+		}
+	})
+	conform.Each(v, func(form *viewsiface.Form) {
+		if isText(form.Load) {
+			if form.When == nil || form.When.Tag != viewsiface.ConditionAll || len(form.When.All) < 2 {
+				t.Fatal("edit needs both text and access")
+			}
+			check(&form.When.All[0])
+			text++
+		}
+	})
+	if text != 2 {
+		t.Fatalf("%d guarded text calls", text)
+	}
+	noText := viewsiface.Served(f, v, func(m *schema.Method) bool { return m.Name != "readText" })
+	left := map[string]bool{}
+	for _, call := range callsOf(noText) {
+		m, _ := f.Method(call.Method)
+		left[m.Name] = true
+	}
+	if left["readText"] || left["editText"] || !left["get"] || !left["read"] || !left["versions"] {
+		t.Fatalf("without readText: %v", left)
+	}
+}
