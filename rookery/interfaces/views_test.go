@@ -1111,3 +1111,34 @@ func TestHostInvitationFields(t *testing.T) {
 		}
 	}
 }
+
+func TestAddSourceFields(t *testing.T) {
+	f := conform.Facet(interfaces.Plugins, "")
+	v := authoredOf(t, f)[""]
+	c := newChecker(t, f, "", v)
+	input := schema.Named(c.typeNamed("AddSource"))
+	offered := map[string]bool{}
+	var kinds []string
+	conform.Each(v, func(form *viewsiface.Form) {
+		if form.ID != "add" {
+			return
+		}
+		for _, field := range form.Fields {
+			name := c.names(input, field.Path)
+			offered[name] = true
+			if name == "kind" {
+				for _, choice := range field.Choices {
+					kinds = append(kinds, choice.Value.Text)
+				}
+			}
+		}
+	})
+	if !slices.Equal(kinds, []string{"folder", "git", "release"}) {
+		t.Errorf("add source offers %v", kinds)
+	}
+	for _, field := range f.Type(c.typeNamed("AddSource")).Fields {
+		if !field.Removed() && !offered[field.Name] {
+			t.Errorf("add source omits %s", field.Name)
+		}
+	}
+}

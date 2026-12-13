@@ -492,7 +492,15 @@ rookery_plugins: sparrow.facet("rookery.plugins", version = "2.11.0", case = cam
     width = wide,
     rest = "More",
     actions = [
-      {form = {id = "add", call = {method = add}, label = "Add a source", icon = "plus", emphasis = primary, present = dialog, submit = "Add", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
+      {form = {id = "add", call = {method = add}, label = "Add a source", icon = "plus", emphasis = primary, present = dialog, submit = "Add",
+        fields = [
+          {path = [kind], choices = [
+            {value = "folder", label = "Folder"}, {value = "git", label = "Git"}, {value = "release", label = "Release"},
+          ]},
+          {path = [location]}, {path = [ref]}, {path = [keys]}, {path = [releases]},
+          {path = [releaseUrl], label = "Release URL"},
+        ],
+        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
       {form = {id = "upload", call = {method = upload}, label = "Upload a plugin folder", icon = "upload", emphasis = secondary, present = dialog, submit = "Upload", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [job, id]}}]}}}},
       {menu = {id = "more", label = "More", icon = "ellipsis", items = [
         {form = {id = "check", call = {method = check}, label = "Look for newer commits", icon = "refresh-cw", present = dialog, submit = "Look", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},

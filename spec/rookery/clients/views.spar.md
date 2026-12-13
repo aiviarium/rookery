@@ -259,7 +259,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="plugins_views" refs="system.server">
-<must>author in `rookery.plugins` a main view that adds, uploads and checks a source, lists the installed plugins with turning them on and off and uninstalling them, and lists the sources, opening the view `source`; and a view `source`, whose input is a `SourceId`, that reviews, installs, accepts, checks, sets, trusts and removes it and lists its plugins with a search and paging</must>
+<must>author in `rookery.plugins` a main view that offers only Folder, Git and Release when adding a source, uploads and checks a source, lists the installed plugins with turning them on and off and uninstalling them, and lists the sources, opening the view `source`; and a view `source`, whose input is a `SourceId`, that reviews, installs, accepts, checks, sets, trusts and removes it and lists its plugins with a search and paging</must>
 </rule>
 
 <rule id="services_views" refs="system.server">
