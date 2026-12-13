@@ -1,7 +1,7 @@
 // rookery.machines 1.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// What provisioners made.
@@ -301,224 +301,532 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.7.0", case = ca
   annotation("sparrow.category", "Infrastructure")
 
   // Every machine, with the commands that start, stop and destroy them.
-  view("", {
-    title = "Machines",
-    summary = "Machines across all provisioners.",
+  @display("Machines")
+  main: view(
+    name = "",
     icon = "box",
-    width = wide,
-    state = [{name = "chosen", type = MachineId, many = true}],
-    actions = [{form = {
-      id = "make", call = {method = create}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
-      fields = [
-        {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-        {path = [provisioner], placeholder = "Select a provisioner", help = "Add engines in Profiles on a nest."},
-        {path = [profile], label = "Profile", help = "Workstation offers desktop and developer tools. None skips host enrollment."},
-        {path = [configuration], label = "Host configuration", parameters = {facet = [profile], variants = "rookery.featureconfig", method = 6, input = []}, help = "Host name defaults to the machine name."},
-        {path = [arguments], label = "Machine resources", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank to use the provisioner’s defaults."},
-      ],
-      then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
-    }}, {link = {id = "provisioners", facet = "rookery.provisioners", view = "", label = "Hub provisioners", icon = "blocks"}}],
-    body = [{collection = {
-      id = "machines", call = {method = list}, path = [machines], key = [id], layout = table, search = true,
-      item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
-      columns = [[name], [state], [provisioner], [address], [host], [created_at]],
-      sort = [{path = [name], label = "Name"}, {path = [created_at], label = "Newest", descending = true}, {path = [state], label = "State"}],
-      page = {token = [after], next = [next]},
-      select = {state = "chosen", many = true},
-      open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
-      actions = [
-        {action = {
-          id = "start", when = {compare = {source = {item = [state]}, value = "stopped"}}, call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "running"}]}, label = "Start", icon = "play", emphasis = secondary,
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {action = {
-          id = "stop", when = {compare = {source = {item = [state]}, value = "running"}}, call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "stopped"}]}, label = "Stop", icon = "square", menu = true,
-          confirm = "Stop this machine? What runs on it stops too.",
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {action = {
-          id = "destroy", call = {method = destroy, set = [{to = [], from = {item = [id]}}]}, label = "Destroy", icon = "trash-2", emphasis = danger, menu = true,
-          confirm = "Destroy this machine, its disks and its host?",
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-      ],
-      bulk = [
-        {action = {id = "start-chosen", call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "running"}]}, label = "Start", icon = "play"}},
-        {action = {
-          id = "stop-chosen", call = {method = set_power, set = [{to = [id], from = {item = [id]}}, {to = [state], from = "stopped"}]}, label = "Stop", icon = "square",
-          confirm = "Stop the machines you chose? What runs on them stops too.",
-        }},
-      ],
-      empty = "No machines yet: make one with a provisioner.",
-    }}],
+    summary = "Machines across all provisioners.",
     rest = "More",
-  })
+    width = wide,
+  ) {{
+    <state id="chosen" type={List(MachineId)} />
+    <actions>
+      <form
+        method="create"
+        id="make"
+        label="Create machine"
+        emphasis="primary"
+        icon="plus"
+        present="dialog"
+      >
+        <input field="name" help="Use letters, numbers and hyphens." placeholder="bench" />
+        <input
+          field="provisioner"
+          help="Add engines in Profiles on a nest."
+          placeholder="Select a provisioner"
+        />
+        <input
+          field="profile"
+          label="Profile"
+          help="Workstation offers desktop and developer tools. None skips host enrollment."
+        />
+        <input
+          field="configuration"
+          label="Host configuration"
+          help="Host name defaults to the machine name."
+        >
+          <parameters method={6} facet="profile" input={[]} variants="rookery.featureconfig" />
+        </input>
+        <input
+          field="arguments"
+          label="Machine resources"
+          help="Leave blank to use the provisioner’s defaults."
+        >
+          <parameters method={100} facet="provisioner" input={[3]} />
+        </input>
+        <success>
+          <open view="created" input={result} type={Created} />
+        </success>
+      </form>
+      <open
+        view=""
+        facet="rookery.provisioners"
+        id="provisioners"
+        label="Hub provisioners"
+        icon="blocks"
+      />
+    </actions>
+
+    <collection
+      call={list()}
+      id="machines"
+      columns={["name", "state", "provisioner", "address", "host", "created_at"]}
+      empty="No machines yet: make one with a provisioner."
+      key="id"
+      layout="table"
+      path="machines"
+      search
+      select={chosen}
+      many
+    >
+      <entry title="name" status="state" subtitle="provisioner" time="created_at" />
+      <sort field="name" label="Name" />
+      <sort field="created_at" label="Newest" descending />
+      <sort field="state" label="State" />
+      <views.page next="next" token="after" />
+      <open view="machine" input={item.id} type={MachineId} />
+      <actions>
+        <button
+          call={set_power(id = item.id, state = "running")}
+          id="start"
+          label="Start"
+          emphasis="secondary"
+          icon="play"
+          when={item.state == "stopped"}
+        >
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </button>
+        <button
+          call={set_power(id = item.id, state = "stopped")}
+          id="stop"
+          label="Stop"
+          confirm="Stop this machine? What runs on it stops too."
+          icon="square"
+          menu
+          when={item.state == "running"}
+        >
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </button>
+        <button
+          call={destroy(item.id)}
+          id="destroy"
+          label="Destroy"
+          confirm="Destroy this machine, its disks and its host?"
+          emphasis="danger"
+          icon="trash-2"
+          menu
+        >
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </button>
+      </actions>
+      <bulk>
+        <button
+          call={set_power(id = item.id, state = "running")}
+          id="start-chosen"
+          label="Start"
+          icon="play"
+        />
+        <button
+          call={set_power(id = item.id, state = "stopped")}
+          id="stop-chosen"
+          label="Stop"
+          confirm="Stop the machines you chose? What runs on them stops too."
+          icon="square"
+        />
+      </bulk>
+    </collection>
+  }}
 
   // The machines at a glance, for a page that gathers them.
-  view("glance", {
-    title = "Machines",
-    icon = "box",
-    body = [{card = {
-      id = "machines", title = "Machines", icon = "box", summary = "Provisioned machines and their status.", open = {view = ""},
-      body = [{collection = {
-        id = "fleet", call = {method = list}, path = [machines], key = [id], density = compact,
-        item = {title = [name], subtitle = [provisioner], status = [state]},
-        open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
-        empty = "No machines yet.",
-      }}],
-    }}],
-  })
+  @display("Machines")
+  glance: view(name = "glance", icon = "box") {{
+    <card
+      id="machines"
+      title="Machines"
+      icon="box"
+      summary="Provisioned machines and their status."
+    >
+      <open view="" />
+      <collection
+        call={list()}
+        id="fleet"
+        density="compact"
+        empty="No machines yet."
+        key="id"
+        path="machines"
+      >
+        <entry title="name" status="state" subtitle="provisioner" />
+        <open view="machine" input={item.id} type={MachineId} />
+      </collection>
+    </card>
+  }}
 
   // The machines linked to a project.
-  view("of-space", {
-    title = "Machines",
-    summary = "The machines linked to this space.",
+  @display("Machines")
+  of_space: view(
+    name = "of-space",
     icon = "box",
+    summary = "The machines linked to this space.",
     input = SpaceId,
     width = wide,
-    actions = [
-      {form = {
-        id = "make", call = {method = create, set = [{to = [space], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
-        fields = [
-          {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-          {path = [provisioner], placeholder = "Select a provisioner", help = "Add engines in Profiles on a nest."},
-          {path = [profile], label = "Profile", help = "Workstation offers desktop and developer tools. None skips host enrollment."},
-          {path = [configuration], label = "Host configuration", parameters = {facet = [profile], variants = "rookery.featureconfig", method = 6, input = []}, help = "Host name defaults to the machine name."},
-          {path = [arguments], label = "Machine resources", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank to use the provisioner’s defaults."},
-        ],
-        then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
-      }},
-      {link = {id = "provisioners", facet = "rookery.provisioners", view = "", label = "Hub provisioners", icon = "blocks"}},
-      {link = {id = "link", facet = "rookery.spaces", view = "links", label = "Manage links", icon = "link", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}},
-    ],
-    body = [{collection = {
-      id = "machines", call = {method = list, set = [{to = [space], from = {input = []}}]}, path = [machines], key = [id], layout = table, search = true,
-      item = {title = [name], subtitle = [provisioner], status = [state], time = [created_at]},
-      columns = [[name], [state], [provisioner], [address], [created_at]],
-      page = {token = [after], next = [next]},
-      open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
-      empty = "No machines linked.",
-    }}],
-  })
+  ) {{
+    <actions>
+      <form
+        method="create"
+        id="make"
+        label="Create machine"
+        emphasis="primary"
+        icon="plus"
+        present="dialog"
+      >
+        <bind field="space" value={input} />
+        <input field="name" help="Use letters, numbers and hyphens." placeholder="bench" />
+        <input
+          field="provisioner"
+          help="Add engines in Profiles on a nest."
+          placeholder="Select a provisioner"
+        />
+        <input
+          field="profile"
+          label="Profile"
+          help="Workstation offers desktop and developer tools. None skips host enrollment."
+        />
+        <input
+          field="configuration"
+          label="Host configuration"
+          help="Host name defaults to the machine name."
+        >
+          <parameters method={6} facet="profile" input={[]} variants="rookery.featureconfig" />
+        </input>
+        <input
+          field="arguments"
+          label="Machine resources"
+          help="Leave blank to use the provisioner’s defaults."
+        >
+          <parameters method={100} facet="provisioner" input={[3]} />
+        </input>
+        <success>
+          <open view="created" input={result} type={Created} />
+        </success>
+      </form>
+      <open
+        view=""
+        facet="rookery.provisioners"
+        id="provisioners"
+        label="Hub provisioners"
+        icon="blocks"
+      />
+      <open
+        view="links"
+        facet="rookery.spaces"
+        input={input}
+        id="link"
+        label="Manage links"
+        emphasis="secondary"
+        icon="link"
+      />
+    </actions>
 
-  view("created", {
-    title = "Machine setup",
-    icon = "box",
-    input = Created,
-    width = wide,
-    actions = [
-      {link = {id = "machine", view = "machine", label = "Open machine", icon = "box", emphasis = primary, input = {type = MachineId, set = [{to = [], from = {input = [machine]}}]}}},
-      {link = {id = "host", facet = "rookery.hosts", view = "host", label = "Open host", icon = "server", when = {holds = {input = [host]}}, input = {set = [{to = [], from = {input = [host]}}]}}},
-    ],
-    body = [{link = {id = "job", facet = "rookery.jobs", view = "job", present = inline, input = {set = [{to = [], from = {input = [job, id]}}]}}}],
-  })
+    <collection
+      call={list(space = input)}
+      id="machines"
+      columns={["name", "state", "provisioner", "address", "created_at"]}
+      empty="No machines linked."
+      key="id"
+      layout="table"
+      path="machines"
+      search
+    >
+      <entry title="name" status="state" subtitle="provisioner" time="created_at" />
+      <views.page next="next" token="after" />
+      <open view="machine" input={item.id} type={MachineId} />
+    </collection>
+  }}
+
+  @display("Machine setup")
+  created: view(name = "created", icon = "box", input = Created, width = wide) {{
+    <actions>
+      <open
+        view="machine"
+        input={input.machine}
+        id="machine"
+        type={MachineId}
+        label="Open machine"
+        emphasis="primary"
+        icon="box"
+      />
+      <open
+        view="host"
+        facet="rookery.hosts"
+        input={input.host}
+        id="host"
+        label="Open host"
+        icon="server"
+        when={holds(input.host)}
+      />
+    </actions>
+
+    <open view="job" facet="rookery.jobs" input={input.job.id} id="job" present="inline" />
+  }}
 
   // One machine: where it stands, where it is reached, its log as it is written, and what to do with it.
-  view("machine", {
-    title = "Machine",
-    icon = "box",
-    input = MachineId,
-    width = wide,
-    state = [{name = "tab", type = String, initial = "overview"}],
-    actions = [
-      {action = {id = "refresh", call = {method = refresh, set = [{to = [], from = {input = []}}]}, label = "Refresh", icon = "refresh-cw", emphasis = quiet}},
-      {form = {
-        id = "exec", call = {method = exec, set = [{to = [id], from = {input = []}}]}, label = "Run a command", icon = "square-terminal", emphasis = secondary, present = dialog, submit = "Run",
-        fields = [{path = [command], help = "Runs as root. Enter the program and each argument separately."}], result = {fields = [[exit], [stdout_text], [stderr_text]]},
-      }},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {action = {
-          id = "retry", call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry what failed", icon = "rotate-ccw",
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {action = {
-          id = "destroy", call = {method = destroy, set = [{to = [], from = {input = []}}]}, label = "Destroy", icon = "trash-2", emphasis = danger,
-          confirm = "Destroy this machine, its disks and its host?",
-          then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-      ]}},
-    ],
-    body = [
-      {show = {id = "machine", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {section = {id = "problem", title = "Needs attention", icon = "triangle-alert", emphasis = danger, when = {holds = {item = [problem]}}, body = [
-          {show = {id = "problem-detail", from = {item = [problem]}}},
-        ]}},
-        {record = {id = "head", item = {title = [name], status = [state], time = [created_at]}, groups = [{fields = [[spaces]], columns = 1}],
-          actions = [
-            {action = {
-              id = "start", when = {compare = {source = {item = [state]}, value = "stopped"}}, call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = "running"}]}, label = "Start", icon = "play", emphasis = primary,
-              then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-            }},
-            {action = {
-              id = "stop", when = {compare = {source = {item = [state]}, value = "running"}}, call = {method = set_power, set = [{to = [id], from = {input = []}}, {to = [state], from = "stopped"}]}, label = "Stop", icon = "square", emphasis = secondary,
-              confirm = "Stop this machine? What runs on it stops too.",
-              then = {facet = "rookery.jobs", view = "job", input = {set = [{to = [], from = {item = [id]}}]}},
-            }},
-            {link = {id = "link-space", facet = "rookery.spaces", view = "link", label = "Link to a space", icon = "link", present = dialog, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}}],
-        }},
-        {link = {id = "connections", facet = "rookery.hosts", view = "connections", present = inline, when = {holds = {item = [host]}}, input = {set = [{to = [], from = {item = [host]}}]}}},
-        {text = {id = "no-host", role = caption, when = {not = {holds = {item = [host]}}}, text = "Terminal access requires joining as a host at creation. Desktop access also requires Shared desktop in the workstation profile."}},
-      ]}}},
-      {tabs = {id = "tabs", state = "tab", tabs = [
-        {id = "overview", title = "Overview", icon = "layout-dashboard", body = [
-          {show = {id = "facts", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-            {grid = {id = "cards", tile = medium, body = [
-              {card = {id = "where", title = "Where it is", icon = "map-pin", body = [{show = {id = "where-fields", display = {fields = [[address], [endpoints], [host], [level]]}}}]}},
-              {card = {id = "engine", title = "Made by", icon = "blocks", body = [{show = {id = "engine-fields", display = {fields = [[provisioner], [external_id], [created_at], [checked_at]]}}}]}},
-              {card = {id = "arguments", title = "Settings", icon = "sliders-horizontal", body = [{show = {id = "argument-values", from = {item = [arguments]}}}]}},
-            ]}},
-          ]}}},
-        ]},
-        {id = "log", title = "Log", icon = "scroll-text", body = [{collection = {
-          id = "log-lines",
-          call = {method = logs, set = [{to = [id], from = {input = []}}, {to = [tail], from = 200}, {to = [follow], from = true}]},
-          item = {title = [text], time = [at], status = [level], subtitle = [step]}, layout = log,
-          empty = "No log lines yet.",
-        }}]},
-        {id = "jobs", title = "Jobs", icon = "workflow", body = [{show = {id = "jobs-of", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-          {link = {id = "machine-jobs", facet = "rookery.jobs", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
-        ]}}}]},
-        {id = "activity", title = "Activity", icon = "history", body = [{show = {id = "activity-of", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-          {link = {id = "machine-activity", facet = "rookery.audit", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
-        ]}}}]},
-        {id = "access", title = "Access", icon = "lock", body = [{show = {id = "access-of", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-          {link = {id = "machine-access", facet = "rookery.access", view = "resource", present = inline, when = {holds = {item = [uri]}}, input = {set = [{to = [], from = {item = [uri]}}]}}},
-        ]}}}]},
-      ]}},
-    ],
-  })
+  @display("Machine")
+  machine: view(name = "machine", icon = "box", input = MachineId, width = wide) {{
+    <state id="tab" type={String} initial="overview" />
+    <actions>
+      <button
+        call={refresh(input)}
+        id="refresh"
+        label="Refresh"
+        emphasis="quiet"
+        icon="refresh-cw"
+      />
+      <form
+        method="exec"
+        id="exec"
+        label="Run a command"
+        emphasis="secondary"
+        icon="square-terminal"
+        present="dialog"
+        submit="Run"
+      >
+        <bind field="id" value={input} />
+        <input
+          field="command"
+          help="Runs as root. Enter the program and each argument separately."
+        />
+        <result fields={["exit", "stdout_text", "stderr_text"]} />
+      </form>
+      <menu id="more" label="More" icon="ellipsis">
+        <button call={retry(input)} id="retry" label="Retry what failed" icon="rotate-ccw">
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </button>
+        <button
+          call={destroy(input)}
+          id="destroy"
+          label="Destroy"
+          confirm="Destroy this machine, its disks and its host?"
+          emphasis="danger"
+          icon="trash-2"
+        >
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </button>
+      </menu>
+    </actions>
 
-  view("create", {
-    title = "Create machine",
-    icon = "box",
-    input = ProvisionerId,
-    body = [{form = {
-      id = "make", call = {method = create, set = [{to = [provisioner], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = inline,
-      fields = [
-        {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-        {path = [profile], label = "Profile", help = "Workstation offers desktop and developer tools. None skips host enrollment."},
-        {path = [configuration], label = "Host configuration", parameters = {facet = [profile], variants = "rookery.featureconfig", method = 6, input = []}, help = "Host name defaults to the machine name."},
-        {path = [arguments], label = "Machine resources", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank to use the provisioner’s defaults."},
-      ],
-      then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
-    }}],
-  })
+    <value call={get(input)} id="machine">
+      <display>
+        <each>
+          <views.section
+            id="problem"
+            title="Needs attention"
+            emphasis="danger"
+            icon="triangle-alert"
+            when={holds(item.problem)}
+          >
+            <value id="problem-detail" from={item.problem} />
+          </views.section>
+          <record id="head">
+            <entry title="name" status="state" time="created_at" />
+            <views.group columns={1} fields={["spaces"]} />
+            <actions>
+              <button
+                call={set_power(id = input, state = "running")}
+                id="start"
+                label="Start"
+                emphasis="primary"
+                icon="play"
+                when={item.state == "stopped"}
+              >
+                <success>
+                  <open view="job" facet="rookery.jobs" input={result.id} />
+                </success>
+              </button>
+              <button
+                call={set_power(id = input, state = "stopped")}
+                id="stop"
+                label="Stop"
+                confirm="Stop this machine? What runs on it stops too."
+                emphasis="secondary"
+                icon="square"
+                when={item.state == "running"}
+              >
+                <success>
+                  <open view="job" facet="rookery.jobs" input={result.id} />
+                </success>
+              </button>
+              <open
+                view="link"
+                facet="rookery.spaces"
+                input={item.uri}
+                id="link-space"
+                label="Link to a space"
+                icon="link"
+                present="dialog"
+                when={holds(item.uri)}
+              />
+            </actions>
+          </record>
+          <open
+            view="connections"
+            facet="rookery.hosts"
+            input={item.host}
+            id="connections"
+            present="inline"
+            when={holds(item.host)}
+          />
+          <text
+            id="no-host"
+            text="Terminal access requires joining as a host at creation. Desktop access also requires Shared desktop in the workstation profile."
+            role="caption"
+            when={not holds(item.host)}
+          />
+        </each>
+      </display>
+    </value>
+    <reactive.tabs id="tabs" state={tab}>
+      <reactive.tab id="overview" title="Overview" icon="layout-dashboard">
+        <value call={get(input)} id="facts">
+          <display>
+            <each>
+              <grid id="cards" tile="medium">
+                <card id="where" title="Where it is" icon="map-pin">
+                  <value id="where-fields">
+                    <display fields={["address", "endpoints", "host", "level"]} />
+                  </value>
+                </card>
+                <card id="engine" title="Made by" icon="blocks">
+                  <value id="engine-fields">
+                    <display fields={["provisioner", "external_id", "created_at", "checked_at"]} />
+                  </value>
+                </card>
+                <card id="arguments" title="Settings" icon="sliders-horizontal">
+                  <value id="argument-values" from={item.arguments} />
+                </card>
+              </grid>
+            </each>
+          </display>
+        </value>
+      </reactive.tab>
+      <reactive.tab id="log" title="Log" icon="scroll-text">
+        <collection
+          call={logs(id = input, tail = 200, follow = true)}
+          id="log-lines"
+          empty="No log lines yet."
+          layout="log"
+        >
+          <entry title="text" status="level" subtitle="step" time="at" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="jobs" title="Jobs" icon="workflow">
+        <value call={get(input)} id="jobs-of">
+          <display>
+            <each>
+              <open
+                view="of-subject"
+                facet="rookery.jobs"
+                input={item.uri}
+                id="machine-jobs"
+                present="inline"
+              />
+            </each>
+          </display>
+        </value>
+      </reactive.tab>
+      <reactive.tab id="activity" title="Activity" icon="history">
+        <value call={get(input)} id="activity-of">
+          <display>
+            <each>
+              <open
+                view="of-subject"
+                facet="rookery.audit"
+                input={item.uri}
+                id="machine-activity"
+                present="inline"
+              />
+            </each>
+          </display>
+        </value>
+      </reactive.tab>
+      <reactive.tab id="access" title="Access" icon="lock">
+        <value call={get(input)} id="access-of">
+          <display>
+            <each>
+              <open
+                view="resource"
+                facet="rookery.access"
+                input={item.uri}
+                id="machine-access"
+                present="inline"
+                when={holds(item.uri)}
+              />
+            </each>
+          </display>
+        </value>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
+
+  @display("Create machine")
+  create: view(name = "create", icon = "box", input = ProvisionerId) {{
+    <form
+      method="create"
+      id="make"
+      label="Create machine"
+      emphasis="primary"
+      icon="plus"
+      present="inline"
+    >
+      <bind field="provisioner" value={input} />
+      <input field="name" help="Use letters, numbers and hyphens." placeholder="bench" />
+      <input
+        field="profile"
+        label="Profile"
+        help="Workstation offers desktop and developer tools. None skips host enrollment."
+      />
+      <input
+        field="configuration"
+        label="Host configuration"
+        help="Host name defaults to the machine name."
+      >
+        <parameters method={6} facet="profile" input={[]} variants="rookery.featureconfig" />
+      </input>
+      <input
+        field="arguments"
+        label="Machine resources"
+        help="Leave blank to use the provisioner’s defaults."
+      >
+        <parameters method={100} facet="provisioner" input={[3]} />
+      </input>
+      <success>
+        <open view="created" input={result} type={Created} />
+      </success>
+    </form>
+  }}
 
   // The machines one provisioner made.
-  view("of-provisioner", {
-    title = "Machines of a provisioner",
-    summary = "The machines one provisioner made.",
+  @display("Machines of a provisioner")
+  of_provisioner: view(
+    name = "of-provisioner",
     icon = "box",
+    summary = "The machines one provisioner made.",
     input = ProvisionerId,
     width = wide,
-    body = [{collection = {
-      id = "machines", call = {method = of_provisioner, set = [{to = [], from = {input = []}}]}, path = [machines], key = [id], layout = table, search = true,
-      item = {title = [name], status = [state], time = [created_at]},
-      columns = [[name], [state], [address], [host], [created_at]],
-      open = {view = "machine", input = {type = MachineId, set = [{to = [], from = {item = [id]}}]}},
-      empty = "This provisioner has made no machine.",
-    }}],
-  })
+  ) {{
+    <collection
+      call={of_provisioner(input)}
+      id="machines"
+      columns={["name", "state", "address", "host", "created_at"]}
+      empty="This provisioner has made no machine."
+      key="id"
+      layout="table"
+      path="machines"
+      search
+    >
+      <entry title="name" status="state" time="created_at" />
+      <open view="machine" input={item.id} type={MachineId} />
+    </collection>
+  }}
 
   nav("machines", {kind = collection, destination = "resource", entries = "machines", title = "Machines", icon = "box", purpose = browse, group = "Infrastructure", order = 100,
     open = {view = ""}, summary = "Manage machines across provisioners.", keywords = ["vm", "containers", "incus", "docker"],

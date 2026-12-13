@@ -1,8 +1,9 @@
 # Views {#views}
 
 People reach Rookery through views, Sparrow's `sparrow.views` values, that a stock renderer draws: the hub derives a
-view of every facet from its schema and descriptions, and a few facets author theirs in their
-interface's tree. Rookery publishes no web module, web build or client code of its own, besides the code assets
+view of every facet from its schema and descriptions, and facets author their own as Sparrow markup in their
+interface trees. Each named view uses the same service methods and types as the command line.
+The projection supplies the standard view value to every renderer. Rookery publishes no web module, web build or client code of its own, besides the code assets
 that its host facets bring so that a stock client can reach a host: [a desktop, a terminal and a module for VS
 Code](#hosts.host_clients).
 

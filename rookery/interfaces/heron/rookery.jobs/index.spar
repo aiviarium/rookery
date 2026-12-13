@@ -1,7 +1,7 @@
 // rookery.jobs 1.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// Jobs and how to follow them.
@@ -332,174 +332,334 @@ rookery_jobs: sparrow.facet("rookery.jobs", version = "1.4.0", case = camel, imp
   annotation("sparrow.category", "Jobs")
 
   // Every job the caller may see, newest first, narrowed by the filters above the entries.
-  view("", {
-    title = "Jobs",
-    summary = "Long work Rookery runs for you, newest first, and how each piece went.",
+  @display("Jobs")
+  main: view(
+    name = "",
     icon = "workflow",
-    width = wide,
-    body = [{collection = {
-      id = "queue", call = {method = list}, path = [jobs], key = [id], layout = table, search = true,
-      filters = [
-        {path = [states], label = "State", help = "Only jobs in these states. Leave empty for all."},
-        {path = [kinds], label = "Kind", help = "Only jobs of these kinds, such as apply. Leave empty for all."},
-        {path = [subject], label = "On", help = "Only the jobs on one thing, such as host://<32 hex digits>."},
-        {path = [created_by], label = "Made by", help = "Only the jobs this person, group or node made."},
-        {path = [parent], label = "Started by", help = "Only the jobs this job started."},
-      ],
-      item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]},
-      columns = [[kind], [subject], [state], [created_at], [started_at]],
-      sort = [{path = [created_at], label = "Newest", descending = true}, {path = [state], label = "State"}, {path = [kind], label = "Kind"}],
-      page = {token = [after], next = [next]},
-      open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-      actions = [
-        {action = {
-          id = "retry", call = {method = retry, set = [{to = [], from = {item = [id]}}]}, label = "Retry", icon = "rotate-ccw", emphasis = secondary,
-          when = {all = [{holds = {item = [can_control]}}, {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]}]},
-          confirm = "Retry this job as a new job?",
-          then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {action = {
-          id = "cancel", call = {method = cancel, set = [{to = [], from = {item = [id]}}]}, label = "Cancel", icon = "circle-x", emphasis = danger, menu = true,
-          when = {all = [{holds = {item = [can_control]}}, {not = {holds = {item = [cancel_requested]}}}, {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]}]},
-          confirm = "Cancel this job? A running job stops at its next check.",
-        }},
-      ],
-      empty = "No jobs match: none has run yet, or the filters leave none.",
-    }}],
+    summary = "Long work Rookery runs for you, newest first, and how each piece went.",
     rest = "More",
-  })
+    width = wide,
+  ) {{
+    <collection
+      call={list()}
+      id="queue"
+      columns={["kind", "subject", "state", "created_at", "started_at"]}
+      empty="No jobs match: none has run yet, or the filters leave none."
+      key="id"
+      layout="table"
+      path="jobs"
+      search
+    >
+      <entry title="kind" person="created_by" status="state" subtitle="subject" time="created_at" />
+      <sort field="created_at" label="Newest" descending />
+      <sort field="state" label="State" />
+      <sort field="kind" label="Kind" />
+      <filter field="states" label="State" help="Only jobs in these states. Leave empty for all." />
+      <filter
+        field="kinds"
+        label="Kind"
+        help="Only jobs of these kinds, such as apply. Leave empty for all."
+      />
+      <filter
+        field="subject"
+        label="On"
+        help="Only the jobs on one thing, such as host://<32 hex digits>."
+      />
+      <filter
+        field="created_by"
+        label="Made by"
+        help="Only the jobs this person, group or node made."
+      />
+      <filter field="parent" label="Started by" help="Only the jobs this job started." />
+      <views.page next="next" token="after" />
+      <open view="job" input={item.id} type={JobId} />
+      <actions>
+        <button
+          call={retry(item.id)}
+          id="retry"
+          label="Retry"
+          confirm="Retry this job as a new job?"
+          emphasis="secondary"
+          icon="rotate-ccw"
+          when={holds(item.can_control) and (item.state == "failed" or item.state == "cancelled")}
+        >
+          <success>
+            <open view="job" input={result.id} type={JobId} />
+          </success>
+        </button>
+        <button
+          call={cancel(item.id)}
+          id="cancel"
+          label="Cancel"
+          confirm="Cancel this job? A running job stops at its next check."
+          emphasis="danger"
+          icon="circle-x"
+          menu
+          when={holds(item.can_control) and not holds(item.cancel_requested) and (item.state == "queued" or item.state == "running")}
+        />
+      </actions>
+    </collection>
+  }}
 
   // One queue for the project, even when it links many resources.
-  view("of-space", {
-    title = "Jobs",
-    summary = "Work on this space and its linked resources, newest first.",
+  @display("Jobs")
+  of_space: view(
+    name = "of-space",
     icon = "workflow",
+    summary = "Work on this space and its linked resources, newest first.",
     input = SpaceId,
     width = wide,
-    actions = [{link = {id = "link", facet = "rookery.spaces", view = "links", label = "Manage links", icon = "link", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}}],
-    body = [{collection = {
-      id = "jobs", call = {method = list, set = [{to = [space], from = {input = []}}]}, path = [jobs], key = [id], density = compact, search = true,
-      item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]},
-      page = {token = [after], next = [next]},
-      open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-      actions = [
-        {action = {
-          id = "retry", call = {method = retry, set = [{to = [], from = {item = [id]}}]}, label = "Retry", icon = "rotate-ccw", emphasis = secondary,
-          when = {all = [{holds = {item = [can_control]}}, {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]}]},
-          confirm = "Retry this job as a new job?",
-          then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {action = {
-          id = "cancel", call = {method = cancel, set = [{to = [], from = {item = [id]}}]}, label = "Cancel", icon = "circle-x", emphasis = danger, menu = true,
-          when = {all = [{holds = {item = [can_control]}}, {not = {holds = {item = [cancel_requested]}}}, {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]}]},
-          confirm = "Cancel this job? A running job stops at its next check.",
-        }},
-      ],
-      empty = "No jobs on this space or its linked resources.",
-    }}],
-  })
+  ) {{
+    <actions>
+      <open
+        view="links"
+        facet="rookery.spaces"
+        input={input}
+        id="link"
+        label="Manage links"
+        emphasis="secondary"
+        icon="link"
+      />
+    </actions>
+
+    <collection
+      call={list(space = input)}
+      id="jobs"
+      density="compact"
+      empty="No jobs on this space or its linked resources."
+      key="id"
+      path="jobs"
+      search
+    >
+      <entry title="kind" person="created_by" status="state" subtitle="subject" time="created_at" />
+      <views.page next="next" token="after" />
+      <open view="job" input={item.id} type={JobId} />
+      <actions>
+        <button
+          call={retry(item.id)}
+          id="retry"
+          label="Retry"
+          confirm="Retry this job as a new job?"
+          emphasis="secondary"
+          icon="rotate-ccw"
+          when={holds(item.can_control) and (item.state == "failed" or item.state == "cancelled")}
+        >
+          <success>
+            <open view="job" input={result.id} type={JobId} />
+          </success>
+        </button>
+        <button
+          call={cancel(item.id)}
+          id="cancel"
+          label="Cancel"
+          confirm="Cancel this job? A running job stops at its next check."
+          emphasis="danger"
+          icon="circle-x"
+          menu
+          when={holds(item.can_control) and not holds(item.cancel_requested) and (item.state == "queued" or item.state == "running")}
+        />
+      </actions>
+    </collection>
+  }}
 
   // The jobs that are running now, for a page that gathers them.
-  view("glance", {
-    title = "Jobs",
-    icon = "workflow",
-    body = [{card = {
-      id = "jobs", title = "Running jobs", icon = "workflow", summary = "What Rookery is doing for you now.", open = {view = ""},
-      body = [{collection = {
-        id = "running", call = {method = list, set = [{to = [states], from = "running"}]}, path = [jobs], key = [id], density = compact,
-        item = {title = [kind], subtitle = [subject], status = [state], time = [started_at]},
-        open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-        empty = "Nothing is running.",
-      }}],
-    }}],
-  })
+  @display("Jobs")
+  glance: view(name = "glance", icon = "workflow") {{
+    <card
+      id="jobs"
+      title="Running jobs"
+      icon="workflow"
+      summary="What Rookery is doing for you now."
+    >
+      <open view="" />
+      <collection
+        call={list(states = "running")}
+        id="running"
+        density="compact"
+        empty="Nothing is running."
+        key="id"
+        path="jobs"
+      >
+        <entry title="kind" status="state" subtitle="subject" time="started_at" />
+        <open view="job" input={item.id} type={JobId} />
+      </collection>
+    </card>
+  }}
 
   // The jobs on one thing, by its address: a space, a host or a machine.
-  view("of-subject", {
-    title = "Jobs",
-    summary = "The jobs on one thing, newest first.",
+  @display("Jobs")
+  of_subject: view(
+    name = "of-subject",
     icon = "workflow",
+    summary = "The jobs on one thing, newest first.",
     input = Uri,
     width = wide,
-    body = [{collection = {
-      id = "jobs", call = {method = list, set = [{to = [subject], from = {input = []}}]}, path = [jobs], key = [id], layout = table,
-      item = {title = [kind], status = [state], time = [created_at], person = [created_by]},
-      columns = [[kind], [state], [created_at], [finished_at]],
-      page = {token = [after], next = [next]},
-      open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-      empty = "No job has run on it.",
-    }}],
-  })
+  ) {{
+    <collection
+      call={list(subject = input)}
+      id="jobs"
+      columns={["kind", "state", "created_at", "finished_at"]}
+      empty="No job has run on it."
+      key="id"
+      layout="table"
+      path="jobs"
+    >
+      <entry title="kind" person="created_by" status="state" time="created_at" />
+      <views.page next="next" token="after" />
+      <open view="job" input={item.id} type={JobId} />
+    </collection>
+  }}
 
   // One job: where it is, its steps, its log as it runs, and the jobs it started.
-  view("job", {
-    title = "Job",
-    summary = "One job: where it is, its steps and its log, which follows it as it runs.",
+  @display("Job")
+  job: view(
+    name = "job",
     icon = "workflow",
+    summary = "One job: where it is, its steps and its log, which follows it as it runs.",
     input = JobId,
     width = wide,
-    state = [{name = "tab", type = String, initial = "log"}],
-    actions = [
-      {form = {
-        id = "read-log", call = {method = log, set = [{to = [id], from = {input = []}}]}, label = "Read part of the log", icon = "scroll-text", present = sheet, submit = "Read",
-        result = {path = [items]},
-      }},
-    ],
-    body = [
-      {show = {id = "job", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {record = {id = "head", item = {title = [kind], subtitle = [subject], status = [state], time = [created_at], person = [created_by]}, groups = [{fields = [[id]], columns = 1}],
-          actions = [
-            {action = {
-              id = "retry", call = {method = retry, set = [{to = [], from = {input = []}}]}, label = "Retry", icon = "rotate-ccw", emphasis = primary,
-              when = {all = [{holds = {item = [can_control]}}, {any = [{compare = {source = {item = [state]}, value = "failed"}}, {compare = {source = {item = [state]}, value = "cancelled"}}]}]},
-              confirm = "Retry this job as a new job?",
-              then = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-            }},
-            {action = {
-              id = "cancel", call = {method = cancel, set = [{to = [], from = {input = []}}]}, label = "Cancel", icon = "circle-x", emphasis = danger, menu = true,
-              when = {all = [{holds = {item = [can_control]}}, {not = {holds = {item = [cancel_requested]}}}, {any = [{compare = {source = {item = [state]}, value = "queued"}}, {compare = {source = {item = [state]}, value = "running"}}]}]},
-              confirm = "Cancel this job? A running job stops at its next check.",
-            }},
-          ],
-        }},
-        {grid = {id = "numbers", columns = 3, tile = narrow, body = [
-          {metric = {id = "done", path = [progress, done], of = [progress, total], label = "Progress", when = {holds = {item = [progress]}}}},
-          {metric = {id = "attempt", path = [attempt], of = [max_attempts], label = "Attempt"}},
-          {metric = {id = "state", path = [state], label = "State"}},
-        ]}},
-        {section = {id = "failure", title = "It failed", icon = "triangle-alert", emphasis = danger, when = {holds = {item = [failure]}}, body = [
-          {show = {id = "failure-detail", from = {item = [failure]}}},
-        ]}},
-      ]}}},
-      {tabs = {id = "tabs", state = "tab", tabs = [
-        {id = "log", title = "Log", icon = "scroll-text", body = [{collection = {
-          id = "log-lines", call = {method = watch, set = [{to = [id], from = {input = []}}, {to = [log], from = true}]}, path = [log], key = [seq],
-          follow = {after = [after], done = [progress, done], total = [progress, total], note = [progress, note]},
-          item = {title = [text], time = [at], status = [level], subtitle = [step]}, layout = log,
-          empty = "No log lines yet.",
-        }}]},
-        {id = "steps", title = "Steps", icon = "list-checks", body = [{collection = {
-          id = "step-list", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [steps], key = [id], layout = timeline,
-          item = {title = [name], status = [state], subtitle = [summary], time = [started_at]},
-          empty = "This job has no steps.",
-        }}]},
-        {id = "details", title = "Details", icon = "info", body = [{show = {id = "details-fields", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-          {grid = {id = "detail-cards", tile = medium, body = [
-            {card = {id = "run", title = "Run", icon = "play", body = [{show = {id = "run-fields", display = {fields = [[cancel_requested], [run_at], [started_at], [finished_at], [parent]]}}}]}},
-            {card = {id = "parameters", title = "Parameters", icon = "sliders-horizontal", body = [{show = {id = "parameter-values", from = {item = [params]}}}]}},
-            {card = {id = "outcome", title = "Outcome", icon = "flag", body = [{show = {id = "outcome-fields", display = {fields = [[progress], [result]]}}}]}},
-          ]}},
-        ]}}}]},
-        {id = "started", title = "Started by this job", icon = "git-fork", body = [{collection = {
-          id = "children", call = {method = list, set = [{to = [parent], from = {input = []}}]}, path = [jobs], key = [id], layout = table,
-          item = {title = [kind], subtitle = [subject], status = [state], time = [created_at]},
-          columns = [[kind], [subject], [state], [created_at]],
-          open = {view = "job", input = {type = JobId, set = [{to = [], from = {item = [id]}}]}},
-          empty = "This job started no other job.",
-        }}]},
-      ]}},
-    ],
-  })
+  ) {{
+    <state id="tab" type={String} initial="log" />
+    <actions>
+      <form
+        method="log"
+        id="read-log"
+        label="Read part of the log"
+        icon="scroll-text"
+        present="sheet"
+        submit="Read"
+      >
+        <bind field="id" value={input} />
+        <result path="items" />
+      </form>
+    </actions>
+
+    <value call={get(input)} id="job">
+      <display>
+        <each>
+          <record id="head">
+            <entry
+              title="kind"
+              person="created_by"
+              status="state"
+              subtitle="subject"
+              time="created_at"
+            />
+            <views.group columns={1} fields={["id"]} />
+            <actions>
+              <button
+                call={retry(input)}
+                id="retry"
+                label="Retry"
+                confirm="Retry this job as a new job?"
+                emphasis="primary"
+                icon="rotate-ccw"
+                when={holds(item.can_control) and (item.state == "failed" or item.state == "cancelled")}
+              >
+                <success>
+                  <open view="job" input={result.id} type={JobId} />
+                </success>
+              </button>
+              <button
+                call={cancel(input)}
+                id="cancel"
+                label="Cancel"
+                confirm="Cancel this job? A running job stops at its next check."
+                emphasis="danger"
+                icon="circle-x"
+                menu
+                when={holds(item.can_control) and not holds(item.cancel_requested) and (item.state == "queued" or item.state == "running")}
+              />
+            </actions>
+          </record>
+          <grid id="numbers" columns={3} tile="narrow">
+            <metric
+              id="done"
+              label="Progress"
+              of="progress.total"
+              path="progress.done"
+              when={holds(item.progress)}
+            />
+            <metric id="attempt" label="Attempt" of="max_attempts" path="attempt" />
+            <metric id="state" label="State" path="state" />
+          </grid>
+          <views.section
+            id="failure"
+            title="It failed"
+            emphasis="danger"
+            icon="triangle-alert"
+            when={holds(item.failure)}
+          >
+            <value id="failure-detail" from={item.failure} />
+          </views.section>
+        </each>
+      </display>
+    </value>
+    <reactive.tabs id="tabs" state={tab}>
+      <reactive.tab id="log" title="Log" icon="scroll-text">
+        <collection
+          call={watch(id = input, log = true)}
+          id="log-lines"
+          empty="No log lines yet."
+          key="seq"
+          layout="log"
+          path="log"
+        >
+          <entry title="text" status="level" subtitle="step" time="at" />
+          <follow after="after" done="progress.done" note="progress.note" total="progress.total" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="steps" title="Steps" icon="list-checks">
+        <collection
+          call={get(input)}
+          id="step-list"
+          empty="This job has no steps."
+          key="id"
+          layout="timeline"
+          path="steps"
+        >
+          <entry title="name" status="state" subtitle="summary" time="started_at" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="details" title="Details" icon="info">
+        <value call={get(input)} id="details-fields">
+          <display>
+            <each>
+              <grid id="detail-cards" tile="medium">
+                <card id="run" title="Run" icon="play">
+                  <value id="run-fields">
+                    <display fields={["cancel_requested", "run_at", "started_at", "finished_at", "parent"]} />
+                  </value>
+                </card>
+                <card id="parameters" title="Parameters" icon="sliders-horizontal">
+                  <value id="parameter-values" from={item.params} />
+                </card>
+                <card id="outcome" title="Outcome" icon="flag">
+                  <value id="outcome-fields">
+                    <display fields={["progress", "result"]} />
+                  </value>
+                </card>
+              </grid>
+            </each>
+          </display>
+        </value>
+      </reactive.tab>
+      <reactive.tab id="started" title="Started by this job" icon="git-fork">
+        <collection
+          call={list(parent = input)}
+          id="children"
+          columns={["kind", "subject", "state", "created_at"]}
+          empty="This job started no other job."
+          key="id"
+          layout="table"
+          path="jobs"
+        >
+          <entry title="kind" status="state" subtitle="subject" time="created_at" />
+          <open view="job" input={item.id} type={JobId} />
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   nav("jobs", {kind = page, entries = "queue", title = "Jobs", icon = "workflow", purpose = operate, group = "Jobs", order = 200, keywords = ["tasks", "queue", "progress"],
     summary = "Long work Rookery runs, and how each piece went.", open = {view = ""}})

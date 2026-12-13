@@ -1,7 +1,7 @@
 // rookery.spaces 1.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Spaces.
@@ -230,266 +230,459 @@ rookery_spaces: sparrow.facet("rookery.spaces", version = "1.4.0", case = camel,
   annotation("sparrow.category", "Projects")
 
   // Every space the caller may view, as a tree through their parents.
-  view("", {
-    title = "Spaces",
-    summary = "Organize projects in spaces. Nested spaces inherit access and settings from their parents.",
+  @display("Spaces")
+  main: view(
+    name = "",
     icon = "house",
-    width = wide,
-    actions = [{form = {
-      id = "make", call = {method = create}, label = "New space", icon = "folder-plus", emphasis = primary, present = dialog, submit = "Create",
-      summary = "A space is a project, a team's place or anything that holds documents, messages and machines.",
-      fields = [
-        {path = [name], placeholder = "Garden planner"},
-        {path = [kind], help = "What it is for. A plugin can add kinds.", options = {call = {method = kinds}, key = [kind], item = {title = [label], subtitle = [description]}}},
-        {path = [parent], help = "The space to make it in. Leave empty for the top."},
-        {path = [description], control = multiline},
-        {path = [slug]},
-        {path = [key], help = "Two to ten capital letters or digits, which never change."},
-      ],
-      then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
-    }}],
-    body = [{collection = {
-      id = "spaces", call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
-      item = {title = [name], subtitle = [description], status = [level]},
-      columns = [[name], [kind], [key], [level], [archived]],
-      sort = [{path = [name], label = "Name"}, {path = [created_at], label = "Newest", descending = true}],
-      open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
-      actions = [
-        {action = {
-          id = "put-away", call = {method = update, set = [{to = [id], from = {item = [id]}}, {to = [archived], from = true}]},
-          label = "Archive", icon = "archive", menu = true, enabled = {not = {compare = {source = {item = [archived]}, value = true}}},
-          undo = {method = update, set = [{to = [id], from = {item = [id]}}, {to = [archived], from = false}]},
-        }},
-        {action = {
-          id = "bring-back", call = {method = update, set = [{to = [id], from = {item = [id]}}, {to = [archived], from = false}]},
-          label = "Restore", icon = "archive-restore", menu = true, when = {compare = {source = {item = [archived]}, value = true}},
-        }},
-      ],
-      empty = "You can see no space yet: make the first.",
-    }}],
+    summary = "Organize projects in spaces. Nested spaces inherit access and settings from their parents.",
     rest = "More",
-  })
+    width = wide,
+  ) {{
+    <actions>
+      <form
+        method="create"
+        id="make"
+        label="New space"
+        emphasis="primary"
+        icon="folder-plus"
+        present="dialog"
+        submit="Create"
+        summary="A space is a project, a team's place or anything that holds documents, messages and machines."
+      >
+        <input field="name" placeholder="Garden planner" />
+        <input field="kind" help="What it is for. A plugin can add kinds.">
+          <options call={kinds()} key="kind">
+            <entry title="label" subtitle="description" />
+          </options>
+        </input>
+        <input field="parent" help="The space to make it in. Leave empty for the top." />
+        <input field="description" control="multiline" />
+        <input field="slug" />
+        <input field="key" help="Two to ten capital letters or digits, which never change." />
+        <success>
+          <open view="space" input={result.id} type={SpaceId} />
+        </success>
+      </form>
+    </actions>
+
+    <collection
+      call={list()}
+      id="spaces"
+      columns={["name", "kind", "key", "level", "archived"]}
+      empty="You can see no space yet: make the first."
+      key="id"
+      layout="tree"
+      parent="parent"
+      search
+    >
+      <entry title="name" status="level" subtitle="description" />
+      <sort field="name" label="Name" />
+      <sort field="created_at" label="Newest" descending />
+      <open view="space" input={item.id} type={SpaceId} />
+      <actions>
+        <button
+          call={update(id = item.id, archived = true)}
+          id="put-away"
+          label="Archive"
+          icon="archive"
+          menu
+          undo={update(id = item.id, archived = false)}
+          enabled={not (item.archived == true)}
+        />
+        <button
+          call={update(id = item.id, archived = false)}
+          id="bring-back"
+          label="Restore"
+          icon="archive-restore"
+          menu
+          when={item.archived == true}
+        />
+      </actions>
+    </collection>
+  }}
 
   // The person's start page: what is running, and what they work on.
-  view("home", {
-    title = "Home",
-    summary = "What is running across your hosts and machines, and the spaces you work in.",
+  @display("Home")
+  home: view(
+    name = "home",
     icon = "layout-dashboard",
+    summary = "What is running across your hosts and machines, and the spaces you work in.",
     width = wide,
-    actions = [
-      {link = {id = "spaces", view = "", label = "All spaces", icon = "house", emphasis = quiet}},
-      {form = {
-        id = "make", call = {method = create, set = [{to = [kind], from = "project"}]}, label = "New project", icon = "folder-plus", emphasis = primary, present = dialog, submit = "Create",
-        fields = [{path = [name], placeholder = "Garden planner"}, {path = [description], control = multiline}],
-        then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
-      }},
-    ],
-    body = [
-      {grid = {id = "glance", tile = medium, body = [
-        {link = {id = "hosts", facet = "rookery.hosts", view = "glance", present = inline}},
-        {link = {id = "machines", facet = "rookery.machines", view = "glance", present = inline}},
-        {link = {id = "jobs", facet = "rookery.jobs", view = "glance", present = inline}},
-      ]}},
-      {split = {id = "main", panes = [
-        {id = "projects", title = "Your spaces", body = [{collection = {
-          id = "mine", call = {method = list}, key = [id], parent = [parent], layout = tree, search = true,
-          item = {title = [name], subtitle = [description], status = [level]},
-          open = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
-          empty = "You are in no space yet: make one.",
-        }}]},
-        {id = "recent", title = "Recent activity", width = medium, body = [
-          {link = {id = "audit", facet = "rookery.audit", label = "Activity is unavailable for this account.", view = "recent", present = inline}},
-        ]},
-      ]}},
-    ],
-  })
+  ) {{
+    <actions>
+      <open view="" id="spaces" label="All spaces" emphasis="quiet" icon="house" />
+      <form
+        method="create"
+        id="make"
+        label="New project"
+        emphasis="primary"
+        icon="folder-plus"
+        present="dialog"
+        submit="Create"
+      >
+        <bind field="kind" value={"project"} />
+        <input field="name" placeholder="Garden planner" />
+        <input field="description" control="multiline" />
+        <success>
+          <open view="space" input={result.id} type={SpaceId} />
+        </success>
+      </form>
+    </actions>
+
+    <grid id="glance" tile="medium">
+      <open view="glance" facet="rookery.hosts" id="hosts" present="inline" />
+      <open view="glance" facet="rookery.machines" id="machines" present="inline" />
+      <open view="glance" facet="rookery.jobs" id="jobs" present="inline" />
+    </grid>
+    <split id="main">
+      <pane id="projects" title="Your spaces">
+        <collection
+          call={list()}
+          id="mine"
+          empty="You are in no space yet: make one."
+          key="id"
+          layout="tree"
+          parent="parent"
+          search
+        >
+          <entry title="name" status="level" subtitle="description" />
+          <open view="space" input={item.id} type={SpaceId} />
+        </collection>
+      </pane>
+      <pane id="recent" title="Recent activity" width="medium">
+        <open
+          view="recent"
+          facet="rookery.audit"
+          id="audit"
+          label="Activity is unavailable for this account."
+          present="inline"
+        />
+      </pane>
+    </split>
+  }}
 
   // One space: what it is, who it is for, and a way into each of its pages.
-  view("space", {
-    title = "Overview",
-    icon = "layout-dashboard",
-    input = SpaceId,
-    width = wide,
-    actions = [
-      {form = {
-        id = "edit", call = {method = update, set = [{to = [id], from = {input = []}}]},
-        load = {method = get, set = [{to = [id], from = {input = []}}]},
-        initial = [{to = [name], from = {item = [name]}}, {to = [description], from = {item = [description]}}],
-        label = "Edit", icon = "pencil", present = dialog, submit = "Save",
-        fields = [{path = [name]}, {path = [description], control = multiline}],
-      }},
-      {form = {
-        id = "make-inside", call = {method = create, set = [{to = [parent], from = {input = []}}]},
-        label = "New subspace", icon = "folder-plus", present = dialog, submit = "Create",
-        fields = [{path = [name]}, {path = [kind], options = {call = {method = kinds}, key = [kind], item = {title = [label], subtitle = [description]}}}, {path = [description], control = multiline}, {path = [key]}],
-        then = {view = "space", input = {type = SpaceId, set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {link = {id = "settings", view = "settings", label = "Settings", icon = "settings", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}},
-        {action = {
-          id = "put-away", call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = true}]},
-          label = "Archive", icon = "archive", confirm = "Archive this space? You can restore it later.",
-          undo = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
-        }},
-      ]}},
-    ],
-    body = [
-      {show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
-        {notice = {id = "archived", tone = caution, title = "Archived", text = "Restore this space in Settings.", when = {compare = {source = {item = [archived]}, value = true}}}},
-        {record = {id = "facts", item = {title = [name], subtitle = [description], status = [level]}, groups = [
-          {fields = [[kind], [key], [owner], [created_at]], columns = 4},
-        ], actions = [
-          {link = {
-            id = "new-channel", facet = "rookery.messages", view = "new-channel", label = "New channel", icon = "message-square-plus", present = dialog,
-            when = {all = [
-              {not = {holds = {item = [archived]}}},
-              {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
-            ]},
-            input = {set = [{to = [], from = {input = []}}]},
-          }},
-        ]}},
-      ]}}},
-      {divider = {id = "pages", label = "Pages"}},
-      {grid = {id = "doors", tile = narrow, body = [
-        {card = {id = "documents", title = "Documents", icon = "file-text", summary = "Notes, files and pages, with their versions.", open = {view = "documents", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}, body = []}},
-        {card = {id = "messages", title = "Channels", icon = "hash", open = {facet = "rookery.messages", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
-        {card = {id = "hosts", title = "Hosts", icon = "server", summary = "Linked hosts and their status.", open = {facet = "rookery.hosts", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
-        {card = {id = "machines", title = "Machines", icon = "box", summary = "Linked machines and their status.", open = {facet = "rookery.machines", view = "of-space", input = {set = [{to = [], from = {input = []}}]}}, body = []}},
-        {card = {id = "access", title = "Members", icon = "lock", summary = "Who may view, use and manage it.", open = {view = "access", input = {type = SpaceId, set = [{to = [], from = {input = []}}]}}, body = []}},
-      ]}},
-    ],
-  })
+  @display("Overview")
+  space: view(name = "space", icon = "layout-dashboard", input = SpaceId, width = wide) {{
+    <actions>
+      <form
+        method="update"
+        id="edit"
+        label="Edit"
+        icon="pencil"
+        load={get(id = input)}
+        present="dialog"
+        submit="Save"
+      >
+        <bind field="id" value={input} />
+        <input field="name" />
+        <input field="description" control="multiline" />
+        <initial field="name" value={loaded.name} />
+        <initial field="description" value={loaded.description} />
+      </form>
+      <form
+        method="create"
+        id="make-inside"
+        label="New subspace"
+        icon="folder-plus"
+        present="dialog"
+        submit="Create"
+      >
+        <bind field="parent" value={input} />
+        <input field="name" />
+        <input field="kind">
+          <options call={kinds()} key="kind">
+            <entry title="label" subtitle="description" />
+          </options>
+        </input>
+        <input field="description" control="multiline" />
+        <input field="key" />
+        <success>
+          <open view="space" input={result.id} type={SpaceId} />
+        </success>
+      </form>
+      <menu id="more" label="More" icon="ellipsis">
+        <open
+          view="settings"
+          input={input}
+          id="settings"
+          type={SpaceId}
+          label="Settings"
+          icon="settings"
+        />
+        <button
+          call={update(id = input, archived = true)}
+          id="put-away"
+          label="Archive"
+          confirm="Archive this space? You can restore it later."
+          icon="archive"
+          undo={update(id = input, archived = false)}
+        />
+      </menu>
+    </actions>
+
+    <value call={get(id = input)} id="space">
+      <display>
+        <each>
+          <notice
+            id="archived"
+            title="Archived"
+            text="Restore this space in Settings."
+            tone="caution"
+            when={item.archived == true}
+          />
+          <record id="facts">
+            <entry title="name" status="level" subtitle="description" />
+            <views.group columns={4} fields={["kind", "key", "owner", "created_at"]} />
+            <actions>
+              <open
+                view="new-channel"
+                facet="rookery.messages"
+                input={input}
+                id="new-channel"
+                label="New channel"
+                icon="message-square-plus"
+                present="dialog"
+                when={not holds(item.archived) and (item.level == "use" or item.level == "manage")}
+              />
+            </actions>
+          </record>
+        </each>
+      </display>
+    </value>
+    <views.divider id="pages" label="Pages" />
+    <grid id="doors" tile="narrow">
+      <card
+        id="documents"
+        title="Documents"
+        icon="file-text"
+        summary="Notes, files and pages, with their versions."
+      >
+        <open view="documents" input={input} type={SpaceId} />
+      </card>
+      <card id="messages" title="Channels" icon="hash">
+        <open view="of-space" facet="rookery.messages" input={input} />
+      </card>
+      <card id="hosts" title="Hosts" icon="server" summary="Linked hosts and their status.">
+        <open view="of-space" facet="rookery.hosts" input={input} />
+      </card>
+      <card id="machines" title="Machines" icon="box" summary="Linked machines and their status.">
+        <open view="of-space" facet="rookery.machines" input={input} />
+      </card>
+      <card id="access" title="Members" icon="lock" summary="Who may view, use and manage it.">
+        <open view="access" input={input} type={SpaceId} />
+      </card>
+    </grid>
+  }}
 
   // The documents of a space, drawn by the documents facet.
-  view("documents", {
-    title = "Documents",
-    icon = "file-text",
-    input = SpaceId,
-    width = wide,
-    body = [{show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
-      {link = {id = "documents", facet = "rookery.documents", view = "of", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
-    ]}}}],
-  })
+  @display("Documents")
+  documents: view(name = "documents", icon = "file-text", input = SpaceId, width = wide) {{
+    <value call={get(id = input)} id="space">
+      <display>
+        <each>
+          <open
+            view="of"
+            facet="rookery.documents"
+            input={item.uri}
+            id="documents"
+            present="inline"
+          />
+        </each>
+      </display>
+    </value>
+  }}
 
   // Who holds which level on a space, drawn by the access facet.
-  view("access", {
-    title = "Members",
-    summary = "Who may view, use and manage the space. Its parents' grants apply here too.",
+  @display("Members")
+  access: view(
+    name = "access",
     icon = "lock",
+    summary = "Who may view, use and manage the space. Its parents' grants apply here too.",
     input = SpaceId,
     width = wide,
-    body = [{show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
-      {link = {id = "grants", facet = "rookery.access", view = "resource", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
-    ]}}}],
-  })
+  ) {{
+    <value call={get(id = input)} id="space">
+      <display>
+        <each>
+          <open
+            view="resource"
+            facet="rookery.access"
+            input={item.uri}
+            id="grants"
+            present="inline"
+          />
+        </each>
+      </display>
+    </value>
+  }}
 
   // The jobs about a space and the things linked to it.
-  view("jobs", {
-    title = "Jobs",
-    summary = "Jobs for this space and its linked resources.",
+  @display("Jobs")
+  jobs: view(
+    name = "jobs",
     icon = "workflow",
+    summary = "Jobs for this space and its linked resources.",
     input = SpaceId,
     width = wide,
-    body = [
-      {show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
-        {card = {id = "space-jobs", title = "Space jobs", icon = "house", body = [
-          {link = {id = "space-jobs-list", facet = "rookery.jobs", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
-        ]}},
-      ]}}},
-      {collection = {
-        id = "linked", call = {method = links, set = [{to = [space], from = {input = []}}]}, path = [links], key = [uri], layout = list,
-        each = [{card = {id = "linked-jobs", icon = "link", title = "Linked resource", body = [
-          {show = {id = "uri", from = {item = [uri]}}},
-          {link = {id = "jobs", facet = "rookery.jobs", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
-        ]}}],
-        empty = "Nothing is linked to this space.",
-      }},
-    ],
-  })
+  ) {{
+    <value call={get(id = input)} id="space">
+      <display>
+        <each>
+          <card id="space-jobs" title="Space jobs" icon="house">
+            <open
+              view="of-subject"
+              facet="rookery.jobs"
+              input={item.uri}
+              id="space-jobs-list"
+              present="inline"
+            />
+          </card>
+        </each>
+      </display>
+    </value>
+    <collection
+      call={links(space = input)}
+      id="linked"
+      empty="Nothing is linked to this space."
+      key="uri"
+      layout="list"
+      path="links"
+    >
+      <each>
+        <card id="linked-jobs" title="Linked resource" icon="link">
+          <value id="uri" from={item.uri} />
+          <open
+            view="of-subject"
+            facet="rookery.jobs"
+            input={item.uri}
+            id="jobs"
+            present="inline"
+          />
+        </card>
+      </each>
+    </collection>
+  }}
 
   // What was done in a space and to the things linked to it, from the audit record.
-  view("activity", {
-    title = "Activity",
-    summary = "What people and programs did in the space.",
+  @display("Activity")
+  activity: view(
+    name = "activity",
     icon = "history",
+    summary = "What people and programs did in the space.",
     input = SpaceId,
     width = wide,
-    body = [{show = {id = "space", call = {method = get, set = [{to = [id], from = {input = []}}]}, display = {each = [
-      {link = {id = "audit", facet = "rookery.audit", label = "Activity is unavailable for this account.", view = "of-subject", present = inline, input = {set = [{to = [], from = {item = [uri]}}]}}},
-    ]}}}],
-  })
+  ) {{
+    <value call={get(id = input)} id="space">
+      <display>
+        <each>
+          <open
+            view="of-subject"
+            facet="rookery.audit"
+            input={item.uri}
+            id="audit"
+            label="Activity is unavailable for this account."
+            present="inline"
+          />
+        </each>
+      </display>
+    </value>
+  }}
 
   // The settings of a space, as one form, and what can't be undone apart.
-  view("settings", {
-    title = "Settings",
-    icon = "settings",
-    input = SpaceId,
-    width = narrow,
-    body = [
-      {form = {
-        id = "edit", call = {method = update, set = [{to = [id], from = {input = []}}]},
-        load = {method = get, set = [{to = [id], from = {input = []}}]},
-        initial = [{to = [name], from = {item = [name]}}, {to = [slug], from = {item = [slug]}}, {to = [description], from = {item = [description]}}],
-        present = inline, submit = "Save",
-        fields = [{path = [name]}, {path = [slug]}, {path = [description], control = multiline}],
-      }},
-      {section = {id = "placing", title = "Where it sits", icon = "folder-input", body = [
-        {form = {
-          id = "move", call = {method = update, set = [{to = [id], from = {input = []}}]},
-          label = "Move the space", icon = "folder-input", present = dialog, submit = "Move",
-          fields = [{path = [parent], help = "The space to move it into."}, {path = [top_level], help = "Move it out of its parent, to the top."}],
-        }},
-      ]}},
-      {section = {id = "danger", title = "Archive", icon = "triangle-alert", emphasis = danger, collapsed = true, body = [
-        {action = {
-          id = "put-away", call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = true}]},
-          label = "Archive space", icon = "archive", emphasis = danger, confirm = "Archive this space? You can restore it later.",
-          undo = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
-        }},
-        {action = {
-          id = "bring-back", call = {method = update, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
-          label = "Restore space", icon = "archive-restore",
-        }},
-      ]}},
-    ],
-  })
+  @display("Settings")
+  settings: view(name = "settings", icon = "settings", input = SpaceId, width = narrow) {{
+    <form method="update" id="edit" load={get(id = input)} present="inline" submit="Save">
+      <bind field="id" value={input} />
+      <input field="name" />
+      <input field="slug" />
+      <input field="description" control="multiline" />
+      <initial field="name" value={loaded.name} />
+      <initial field="slug" value={loaded.slug} />
+      <initial field="description" value={loaded.description} />
+    </form>
+    <views.section id="placing" title="Where it sits" icon="folder-input">
+      <form
+        method="update"
+        id="move"
+        label="Move the space"
+        icon="folder-input"
+        present="dialog"
+        submit="Move"
+      >
+        <bind field="id" value={input} />
+        <input field="parent" help="The space to move it into." />
+        <input field="top_level" help="Move it out of its parent, to the top." />
+      </form>
+    </views.section>
+    <views.section id="danger" title="Archive" collapsed emphasis="danger" icon="triangle-alert">
+      <button
+        call={update(id = input, archived = true)}
+        id="put-away"
+        label="Archive space"
+        confirm="Archive this space? You can restore it later."
+        emphasis="danger"
+        icon="archive"
+        undo={update(id = input, archived = false)}
+      />
+      <button
+        call={update(id = input, archived = false)}
+        id="bring-back"
+        label="Restore space"
+        icon="archive-restore"
+      />
+    </views.section>
+  }}
 
-  view("link", {
-    title = "Link to a space",
-    icon = "link",
-    input = Uri,
-    width = narrow,
-    body = [{form = {
-      id = "link", call = {method = link, set = [{to = [uri], from = {input = []}}]},
-      present = inline, submit = "Link",
-      fields = [{path = [space]}, {path = [label], help = "How the resource is used in this space."}],
-    }}],
-  })
+  @display("Link to a space")
+  link: view(name = "link", icon = "link", input = Uri, width = narrow) {{
+    <form method="link" id="link" present="inline" submit="Link">
+      <bind field="uri" value={input} />
+      <input field="space" />
+      <input field="label" help="How the resource is used in this space." />
+    </form>
+  }}
 
   // The things linked to a space: hosts, machines or anything with an address.
-  view("links", {
-    title = "Links",
-    summary = "Link hosts and machines from their details, or enter a resource address here. Linking a resource does not grant access.",
+  @display("Links")
+  links: view(
+    name = "links",
     icon = "link",
+    summary = "Link hosts and machines from their details, or enter a resource address here. Linking a resource does not grant access.",
     input = SpaceId,
     width = wide,
-    body = [{collection = {
-      id = "links", call = {method = links, set = [{to = [space], from = {input = []}}]}, path = [links], key = [uri], search = true,
-      item = {title = [uri], subtitle = [label], person = [created_by], time = [created_at]},
-      columns = [[uri], [label], [created_by], [created_at]], layout = table,
-      page = {token = [after], next = [next]},
-      actions = [{action = {
-        id = "unlink", call = {method = unlink, set = [{to = [space], from = {input = []}}, {to = [uri], from = {item = [uri]}}]},
-        label = "Unlink", icon = "unlink", emphasis = danger, menu = true, confirm = "Remove this link from the space?",
-        undo = {method = link, set = [{to = [space], from = {input = []}}, {to = [uri], from = {item = [uri]}}, {to = [label], from = {item = [label]}}]},
-      }}],
-      add = {id = "link", call = {method = link, set = [{to = [space], from = {input = []}}]}, label = "Link by address", icon = "link", present = dialog, fields = [
-        {path = [uri], placeholder = "host://0189..."},
-        {path = [label], help = "How the resource is used in this space."},
-      ]},
-      empty = "Nothing is linked to this space.",
-    }}],
-  })
+  ) {{
+    <collection
+      call={links(space = input)}
+      id="links"
+      columns={["uri", "label", "created_by", "created_at"]}
+      empty="Nothing is linked to this space."
+      key="uri"
+      layout="table"
+      path="links"
+      search
+    >
+      <entry title="uri" person="created_by" subtitle="label" time="created_at" />
+      <views.page next="next" token="after" />
+      <add method="link" id="link" label="Link by address" icon="link" present="dialog">
+        <bind field="space" value={input} />
+        <input field="uri" placeholder="host://0189..." />
+        <input field="label" help="How the resource is used in this space." />
+      </add>
+      <actions>
+        <button
+          call={unlink(space = input, uri = item.uri)}
+          id="unlink"
+          label="Unlink"
+          confirm="Remove this link from the space?"
+          emphasis="danger"
+          icon="unlink"
+          menu
+          undo={link(space = input, uri = item.uri, label = item.label)}
+        />
+      </actions>
+    </collection>
+  }}
 
   // Where each page of a space stands, and where the spaces are among the places.
   nav("home", {kind = page, title = "Home", icon = "layout-dashboard", purpose = home, group = "Projects", order = 1, open = {view = "home"}, keywords = ["start", "dashboard", "overview"]})

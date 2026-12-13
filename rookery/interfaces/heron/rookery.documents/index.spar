@@ -1,7 +1,7 @@
 // rookery.documents 2.1.0: documents of any media type, with metadata, a
 // preview and a search text, their content kept as blobs.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Documents: content of any media type with an id, a title, metadata, a preview and a search text, and their versions.
@@ -409,127 +409,299 @@ rookery_documents: sparrow.facet("rookery.documents", version = "2.3.0", case = 
 
   // Documents hang off a place, a space or another document, so they are listed by that place's
   // address: from its page, or typed here.
-  view("", {
-    title = "Documents",
-    summary = "Content of any type kept in a place, with its versions. Open the documents of a space from the space, or of any place by its address.",
+  @display("Documents")
+  main: view(
+    name = "",
     icon = "files",
-    width = wide,
-    state = [{name = "place", type = Uri}],
-    body = [
-      {input = {id = "place-input", state = "place", label = "Place", placeholder = "space://0189...", help = "The address of a space or of a document."}},
-      {notice = {id = "pick", tone = info, title = "Type the address of a place", text = "Its documents show here. A space's own page lists them without an address.", when = {not = {holds = {state = {name = "place"}}}}}},
-      {link = {id = "of-place", view = "of", present = inline, when = {holds = {state = {name = "place"}}}, input = {type = Uri, set = [{to = [], from = {state = {name = "place"}}}]}}},
-    ],
+    summary = "Content of any type kept in a place, with its versions. Open the documents of a space from the space, or of any place by its address.",
     rest = "More",
-  })
+    width = wide,
+  ) {{
+    <state id="place" type={Uri?} />
+
+    <input
+      id="place-input"
+      label="Place"
+      help="The address of a space or of a document."
+      placeholder="space://0189..."
+      state={place}
+    />
+    <notice
+      id="pick"
+      title="Type the address of a place"
+      text="Its documents show here. A space's own page lists them without an address."
+      tone="info"
+      when={not holds(place)}
+    />
+    <open view="of" input={place} id="of-place" type={Uri} present="inline" when={holds(place)} />
+  }}
 
   // The documents inside one place: a table to search and sort, a document opened as a sheet beside it.
-  view("of", {
-    title = "Documents",
-    summary = "What is kept in this place, with the newest first.",
+  @display("Documents")
+  of: view(
+    name = "of",
     icon = "files",
+    summary = "What is kept in this place, with the newest first.",
     input = Uri,
     width = wide,
-    state = [{name = "chosen", type = DocumentId, many = true}],
-    actions = [{form = {
-      id = "new", call = {method = create_text, set = [{to = [parent], from = {input = []}}]}, label = "New text document", icon = "file-plus", emphasis = primary, present = dialog, submit = "Create",
-      fields = [{path = [title]}, {path = [media_type], help = "text/markdown unless you say otherwise."}, {path = [text]}],
-      then = {view = "document", input = {type = DocumentId, set = [{to = [], from = {item = [id]}}]}},
-    }}],
-    body = [{collection = {
-      id = "documents", call = {method = list, set = [{to = [], from = {input = []}}]}, key = [id], layout = table, search = true, density = compact,
-      item = {title = [title], subtitle = [media_type], time = [updated_at]},
-      columns = [[title], [media_type], [size], [level], [updated_at]],
-      sort = [{path = [updated_at], label = "Updated", descending = true}, {path = [title], label = "Title"}, {path = [size], label = "Size"}],
-      select = {state = "chosen", many = true},
-      open = {view = "document", input = {type = DocumentId, set = [{to = [], from = {item = [id]}}]}},
-      actions = [
-        {action = {id = "download", call = {method = read, set = [{to = [id], from = {item = [id]}}]}, label = "Open or download", icon = "download", menu = true}},
-        {link = {id = "inside", view = "of", label = "Documents inside it", icon = "folder-open", menu = true, input = {type = Uri, set = [{to = [], from = {item = [uri]}}]}}},
-        {action = {
-          id = "delete", call = {method = delete, set = [{to = [], from = {item = [id]}}]}, label = "Delete", icon = "trash-2", emphasis = danger, menu = true,
-          confirm = "Delete this document and its versions?",
-        }},
-      ],
-      bulk = [{action = {
-        id = "delete-many", call = {method = delete, set = [{to = [], from = {item = [id]}}]}, label = "Delete", icon = "trash-2", emphasis = danger,
-        confirm = "Delete these documents and their versions?",
-      }}],
-      empty = "No documents here yet.",
-    }}],
-  })
+  ) {{
+    <state id="chosen" type={List(DocumentId)} />
+    <actions>
+      <form
+        method="create_text"
+        id="new"
+        label="New text document"
+        emphasis="primary"
+        icon="file-plus"
+        present="dialog"
+        submit="Create"
+      >
+        <bind field="parent" value={input} />
+        <input field="title" />
+        <input field="media_type" help="text/markdown unless you say otherwise." />
+        <input field="text" />
+        <success>
+          <open view="document" input={result.id} type={DocumentId} />
+        </success>
+      </form>
+    </actions>
+
+    <collection
+      call={list(input)}
+      id="documents"
+      columns={["title", "media_type", "size", "level", "updated_at"]}
+      density="compact"
+      empty="No documents here yet."
+      key="id"
+      layout="table"
+      search
+      select={chosen}
+      many
+    >
+      <entry title="title" subtitle="media_type" time="updated_at" />
+      <sort field="updated_at" label="Updated" descending />
+      <sort field="title" label="Title" />
+      <sort field="size" label="Size" />
+      <open view="document" input={item.id} type={DocumentId} />
+      <actions>
+        <button
+          call={read(id = item.id)}
+          id="download"
+          label="Open or download"
+          icon="download"
+          menu
+        />
+        <open
+          view="of"
+          input={item.uri}
+          id="inside"
+          type={Uri}
+          label="Documents inside it"
+          icon="folder-open"
+          menu
+        />
+        <button
+          call={delete(item.id)}
+          id="delete"
+          label="Delete"
+          confirm="Delete this document and its versions?"
+          emphasis="danger"
+          icon="trash-2"
+          menu
+        />
+      </actions>
+      <bulk>
+        <button
+          call={delete(item.id)}
+          id="delete-many"
+          label="Delete"
+          confirm="Delete these documents and their versions?"
+          emphasis="danger"
+          icon="trash-2"
+        />
+      </bulk>
+    </collection>
+  }}
 
   // One document: its content first, its versions and the details beside it.
-  view("document", {
-    title = "Document",
-    icon = "file-text",
-    input = DocumentId,
-    width = wide,
-    actions = [
-      {action = {id = "download", call = {method = read, set = [{to = [id], from = {input = []}}]}, label = "Open or download", icon = "download", emphasis = secondary}},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {form = {
-          id = "rename", call = {method = update, set = [{to = [id], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
-          initial = [{to = [title], from = {item = [title]}}], label = "Rename", icon = "tag", present = dialog, submit = "Rename", fields = [{path = [title]}],
-        }},
-        {form = {
-          id = "move", call = {method = update, set = [{to = [id], from = {input = []}}]}, label = "Move", icon = "folder-input", present = dialog, submit = "Move",
-          fields = [{path = [parent], help = "The address of the space or document to move it to."}, {path = [after]}, {path = [before]}],
-        }},
-        {form = {id = "save-version", call = {method = save_version, set = [{to = [id], from = {input = []}}]}, label = "Save a version", icon = "save", present = dialog, submit = "Save"}},
-        {action = {
-          id = "delete", call = {method = delete, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", emphasis = danger,
-          confirm = "Delete this document and its versions?", then = {view = ""},
-        }},
-      ]}},
-    ],
-    body = [
-      {show = {id = "document", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {record = {id = "head", item = {title = [title], subtitle = [media_type], time = [updated_at]},
-          groups = [{fields = [[media_type], [size], [revision], [level], [updated_at], [created_by]], columns = 6}]}},
-        {form = {
-          id = "edit",
-          when = {all = [
-            {compare = {source = {item = [can_read_text]}, value = true}},
-            {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
-          ]},
-          call = {method = edit_text, set = [{to = [id], from = {input = []}}]}, load = {method = read_text, set = [{to = [id], from = {input = []}}]},
-          initial = [{to = [text], from = {item = [text]}}, {to = [revision], from = {item = [revision]}}],
-          label = "Edit the text", icon = "pencil", emphasis = primary, present = sheet, submit = "Save", fields = [{path = [text]}],
-        }},
-        {content = {id = "text", when = {compare = {source = {item = [can_read_text]}, value = true}}, call = {method = read_text, set = [{to = [id], from = {input = []}}]}, path = [text]}},
-        {show = {id = "preview", when = {compare = {source = {item = [can_read_text]}, value = false}}, display = {fields = [[preview]]}}},
-        {stack = {id = "links", axis = horizontal, wrap = true, body = [
-          {link = {id = "inside", view = "of", label = "Documents inside it", icon = "folder-open", emphasis = quiet, input = {type = Uri, set = [{to = [], from = {item = [uri]}}]}}},
-          {link = {id = "access", facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", emphasis = quiet, input = {set = [{to = [], from = {item = [uri]}}]}}},
-        ]}},
-      ]}}},
-      {tabs = {id = "tabs", tabs = [
-        {id = "versions", title = "Versions", icon = "history", body = [{collection = {
-          id = "version-list", call = {method = versions, set = [{to = [], from = {input = []}}]}, key = [id], layout = table, density = compact,
-          item = {title = [name], subtitle = [kind], time = [created_at]},
-          columns = [[name], [kind], [created_at], [created_by], [size]],
-          actions = [
-            {action = {id = "download-version", call = {method = read, set = [{to = [id], from = {input = []}}, {to = [version], from = {item = [id]}}]}, label = "Open or download", icon = "download", menu = true}},
-            {action = {
-              id = "restore", call = {method = restore, set = [{to = [id], from = {input = []}}, {to = [version], from = {item = [id]}}]}, label = "Go back to it", icon = "history", menu = true,
-              confirm = "Make this version the document's content? The content it has now is saved first.",
-            }},
-          ],
-          empty = "No version has been saved.",
-        }}]},
-        {id = "details", title = "Details", icon = "info", body = [
-          {show = {id = "detail-cards", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-            {grid = {id = "cards", tile = medium, body = [
-              {card = {id = "place", title = "Where it is", icon = "map-pin", body = [{show = {id = "place-fields", display = {fields = [[uri], [space], [parent]]}}}]}},
-              {card = {id = "history", title = "History", icon = "history", body = [{show = {id = "history-fields", display = {fields = [[created_at], [created_by], [updated_at]]}}}]}},
-              {card = {id = "content-info", title = "Content", icon = "file", body = [{show = {id = "content-fields", display = {fields = [[preview], [metadata], [sha256]]}}}]}},
-            ]}},
-          ]}}},
-        ]},
-      ]}},
-    ],
-  })
+  @display("Document")
+  document: view(name = "document", icon = "file-text", input = DocumentId, width = wide) {{
+    <actions>
+      <button
+        call={read(id = input)}
+        id="download"
+        label="Open or download"
+        emphasis="secondary"
+        icon="download"
+      />
+      <menu id="more" label="More" icon="ellipsis">
+        <form
+          method="update"
+          id="rename"
+          label="Rename"
+          icon="tag"
+          load={get(input)}
+          present="dialog"
+          submit="Rename"
+        >
+          <bind field="id" value={input} />
+          <input field="title" />
+          <initial field="title" value={loaded.title} />
+        </form>
+        <form
+          method="update"
+          id="move"
+          label="Move"
+          icon="folder-input"
+          present="dialog"
+          submit="Move"
+        >
+          <bind field="id" value={input} />
+          <input field="parent" help="The address of the space or document to move it to." />
+          <input field="after" />
+          <input field="before" />
+        </form>
+        <form
+          method="save_version"
+          id="save-version"
+          label="Save a version"
+          icon="save"
+          present="dialog"
+          submit="Save"
+        >
+          <bind field="id" value={input} />
+        </form>
+        <button
+          call={delete(input)}
+          id="delete"
+          label="Delete"
+          confirm="Delete this document and its versions?"
+          emphasis="danger"
+          icon="trash-2"
+        >
+          <success>
+            <open view="" />
+          </success>
+        </button>
+      </menu>
+    </actions>
+
+    <value call={get(input)} id="document">
+      <display>
+        <each>
+          <record id="head">
+            <entry title="title" subtitle="media_type" time="updated_at" />
+            <views.group
+              columns={6}
+              fields={["media_type", "size", "revision", "level", "updated_at", "created_by"]}
+            />
+          </record>
+          <form
+            method="edit_text"
+            id="edit"
+            label="Edit the text"
+            emphasis="primary"
+            icon="pencil"
+            load={read_text(id = input)}
+            present="sheet"
+            submit="Save"
+            when={item.can_read_text == true and (item.level == "use" or item.level == "manage")}
+          >
+            <bind field="id" value={input} />
+            <input field="text" />
+            <initial field="text" value={loaded.text} />
+            <initial field="revision" value={loaded.revision} />
+          </form>
+          <content
+            call={read_text(id = input)}
+            id="text"
+            path="text"
+            when={item.can_read_text == true}
+          />
+          <value id="preview" when={item.can_read_text == false}>
+            <display fields={["preview"]} />
+          </value>
+          <stack id="links" axis="horizontal" wrap>
+            <open
+              view="of"
+              input={item.uri}
+              id="inside"
+              type={Uri}
+              label="Documents inside it"
+              emphasis="quiet"
+              icon="folder-open"
+            />
+            <open
+              view="resource"
+              facet="rookery.access"
+              input={item.uri}
+              id="access"
+              label="Who has access"
+              emphasis="quiet"
+              icon="lock"
+            />
+          </stack>
+        </each>
+      </display>
+    </value>
+    <reactive.tabs id="tabs">
+      <reactive.tab id="versions" title="Versions" icon="history">
+        <collection
+          call={versions(input)}
+          id="version-list"
+          columns={["name", "kind", "created_at", "created_by", "size"]}
+          density="compact"
+          empty="No version has been saved."
+          key="id"
+          layout="table"
+        >
+          <entry title="name" subtitle="kind" time="created_at" />
+          <actions>
+            <button
+              call={read(id = input, version = item.id)}
+              id="download-version"
+              label="Open or download"
+              icon="download"
+              menu
+            />
+            <button
+              call={restore(id = input, version = item.id)}
+              id="restore"
+              label="Go back to it"
+              confirm="Make this version the document's content? The content it has now is saved first."
+              icon="history"
+              menu
+            />
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="details" title="Details" icon="info">
+        <value call={get(input)} id="detail-cards">
+          <display>
+            <each>
+              <grid id="cards" tile="medium">
+                <card id="place" title="Where it is" icon="map-pin">
+                  <value id="place-fields">
+                    <display fields={["uri", "space", "parent"]} />
+                  </value>
+                </card>
+                <card id="history" title="History" icon="history">
+                  <value id="history-fields">
+                    <display fields={["created_at", "created_by", "updated_at"]} />
+                  </value>
+                </card>
+                <card id="content-info" title="Content" icon="file">
+                  <value id="content-fields">
+                    <display fields={["preview", "metadata", "sha256"]} />
+                  </value>
+                </card>
+              </grid>
+            </each>
+          </display>
+        </value>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   nav("documents", {kind = page, title = "Documents", icon = "files", purpose = browse, group = "Projects", order = 2, keywords = ["files", "text", "versions"],
     summary = "Content kept in a place, with its versions.", open = {view = ""}})

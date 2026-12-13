@@ -1,7 +1,7 @@
 // rookery.secrets 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// Secrets.
@@ -114,38 +114,80 @@ rookery_secrets: sparrow.facet("rookery.secrets", version = "1.2.0", case = came
 
   // A secret is named by its namespace, name and scope together, so there is no one id to open it
   // with, and each secret is acted on in its row.
-  view("", {
-    title = "Secrets",
-    summary = "Values Rookery keeps sealed: registry logins, host passwords and what plugins ask for. A global secret belongs to its namespace, a personal one to the person who set it.",
+  @display("Secrets")
+  main: view(
+    name = "",
     icon = "key-square",
+    summary = "Values Rookery keeps sealed: registry logins, host passwords and what plugins ask for. A global secret belongs to its namespace, a personal one to the person who set it.",
     width = wide,
-    actions = [{form = {
-      id = "set", call = {method = set}, label = "Set a secret", icon = "plus", emphasis = primary, present = dialog, submit = "Seal",
-    }}],
-    body = [{collection = {
-      id = "secrets", call = {method = list}, key = [key], layout = table, density = compact, search = true,
-      filters = [{path = [namespace], help = "Whose secrets: a plugin or a service."}, {path = [scope]}],
-      item = {title = [key, name], subtitle = [key, namespace], time = [updated_at]},
-      columns = [[key, namespace], [key, name], [key, scope], [updated_at], [updated_by]],
-      sort = [{path = [updated_at], label = "Updated", descending = true}, {path = [key, name], label = "Name"}],
-      actions = [
-        {action = {id = "show", call = {method = get, set = [{to = [], from = {item = [key]}}]}, label = "Show the value", icon = "eye", menu = true, result = {}}},
-        {form = {
-          id = "change", call = {method = set, set = [{to = [key], from = {item = [key]}}]}, label = "Change the value", icon = "pencil", menu = true, present = dialog, submit = "Seal",
-          fields = [{path = [value]}],
-        }},
-        {form = {
-          id = "rename", call = {method = rename, set = [{to = [key], from = {item = [key]}}]}, label = "Rename", icon = "tag", menu = true, present = dialog, submit = "Rename",
-          fields = [{path = [name]}],
-        }},
-        {action = {
-          id = "delete", call = {method = delete, set = [{to = [], from = {item = [key]}}]}, label = "Delete", icon = "trash-2", emphasis = danger, menu = true,
-          confirm = "Delete this secret? Whatever uses it stops working, and the value can't be brought back.",
-        }},
-      ],
-      empty = "No secrets yet.",
-    }}],
-  })
+  ) {{
+    <actions>
+      <form
+        method="set"
+        id="set"
+        label="Set a secret"
+        emphasis="primary"
+        icon="plus"
+        present="dialog"
+        submit="Seal"
+      />
+    </actions>
+
+    <collection
+      call={list()}
+      id="secrets"
+      columns={["key.namespace", "key.name", "key.scope", "updated_at", "updated_by"]}
+      density="compact"
+      empty="No secrets yet."
+      key="key"
+      layout="table"
+      search
+    >
+      <entry title="key.name" subtitle="key.namespace" time="updated_at" />
+      <sort field="updated_at" label="Updated" descending />
+      <sort field="key.name" label="Name" />
+      <filter field="namespace" help="Whose secrets: a plugin or a service." />
+      <filter field="scope" />
+      <actions>
+        <button call={get(item.key)} id="show" label="Show the value" icon="eye" menu>
+          <result />
+        </button>
+        <form
+          method="set"
+          id="change"
+          label="Change the value"
+          icon="pencil"
+          menu
+          present="dialog"
+          submit="Seal"
+        >
+          <bind field="key" value={item.key} />
+          <input field="value" />
+        </form>
+        <form
+          method="rename"
+          id="rename"
+          label="Rename"
+          icon="tag"
+          menu
+          present="dialog"
+          submit="Rename"
+        >
+          <bind field="key" value={item.key} />
+          <input field="name" />
+        </form>
+        <button
+          call={delete(item.key)}
+          id="delete"
+          label="Delete"
+          confirm="Delete this secret? Whatever uses it stops working, and the value can't be brought back."
+          emphasis="danger"
+          icon="trash-2"
+          menu
+        />
+      </actions>
+    </collection>
+  }}
 
   nav("secrets", {kind = page, entries = "secrets", title = "Secrets", icon = "key-square", purpose = configure, group = "People and access", order = 350, keywords = ["passwords", "tokens", "sealed"],
     summary = "Values kept sealed.", open = {view = ""}})

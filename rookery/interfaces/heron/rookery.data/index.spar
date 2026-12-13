@@ -1,7 +1,7 @@
 // rookery.data 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Reading and writing rows.
@@ -726,69 +726,147 @@ rookery_data: sparrow.facet("rookery.data", version = "1.2.0", case = camel, imp
   annotation("sparrow.category", "Data")
 
   // The collections apps declare; each opens to its rows and its trash.
-  view("", {
-    title = "Collections",
-    summary = "Open a collection to browse its rows or expand its fields to see the schema.",
+  @display("Collections")
+  main: view(
+    name = "",
     icon = "database",
-    width = wide,
-    body = [{collection = {
-      id = "collections", call = {method = collections}, key = [collection], layout = table, density = compact, search = true, group = [collection, namespace],
-      item = {title = [collection, name], subtitle = [collection, namespace]},
-      columns = [[collection, name], [kind], [scope], [trash], [fields]],
-      open = {view = "rows", input = {type = CollectionRef, set = [{to = [namespace], from = {item = [collection, namespace]}}, {to = [name], from = {item = [collection, name]}}]}},
-      empty = "No app has declared a collection.",
-    }}],
+    summary = "Open a collection to browse its rows or expand its fields to see the schema.",
     rest = "More",
-  })
-
-  view("rows", {
-    title = "Rows",
-    icon = "table-2",
-    input = CollectionRef,
     width = wide,
-    actions = [
-      {form = {
-        id = "add", call = {method = insert, set = [{to = [collection], from = {input = []}}]}, label = "Add a row", icon = "plus", emphasis = primary, present = dialog, submit = "Add",
-        fields = [{path = [space], help = "For a collection of spaces."}, {path = [values], help = "The fields of the row."}],
-      }},
-      {form = {
-        id = "count", call = {method = count, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = false}]}, label = "Count rows", icon = "calculator", emphasis = secondary, present = dialog, submit = "Count",
-        fields = [{path = [search]}], result = {},
-      }},
-    ],
-    body = [{tabs = {id = "tabs", tabs = [
-      {id = "rows", title = "Rows", icon = "table-2", body = [{collection = {
-        id = "live-rows", call = {method = find, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = false}]}, path = [rows], key = [id], layout = table, density = compact, query = [search],
-        page = {token = [after], next = [next]},
-        item = {title = [id], subtitle = [created_by], time = [updated_at]},
-        columns = [[id], [rev], [space], [created_at], [created_by], [updated_at], [values]],
-        actions = [
-          {form = {id = "change", call = {method = update, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "Change", icon = "pencil", menu = true, present = dialog, submit = "Change", fields = [{path = [patch], help = "The fields to set."}]}},
-          {form = {
-            id = "history", call = {method = history, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "History", icon = "history", menu = true, present = sheet,
-            result = {path = [entries], fields = [[rev], [at], [by], [changes]]},
-          }},
-          {action = {
-            id = "delete", call = {method = delete, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}, {to = [purge], from = false}]}, label = "Delete", icon = "trash-2", emphasis = danger, menu = true,
-            confirm = "Delete this row? It goes to the trash where the collection has one, and is gone for good where it has none.",
-          }},
-          {action = {
-            id = "purge", call = {method = delete, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}, {to = [purge], from = true}]}, label = "Delete for good", icon = "flame", emphasis = danger, menu = true,
-            confirm = "Delete this row for good, with its history? It cannot be brought back.",
-          }},
-        ],
-        empty = "No rows.",
-      }}]},
-      {id = "trash", title = "Trash", icon = "trash", body = [{collection = {
-        id = "trashed-rows", call = {method = find, set = [{to = [collection], from = {input = []}}, {to = [trashed], from = true}]}, path = [rows], key = [id], layout = table, density = compact, query = [search],
-        page = {token = [after], next = [next]},
-        item = {title = [id], time = [deleted_at]},
-        columns = [[id], [deleted_at], [updated_by], [values]],
-        actions = [{action = {id = "restore", call = {method = restore, set = [{to = [collection], from = {input = []}}, {to = [id], from = {item = [id]}}]}, label = "Bring back", icon = "undo-2", emphasis = primary}}],
-        empty = "Nothing in the trash. Rows deleted from a collection that keeps a trash wait here.",
-      }}]},
-    ]}}],
-  })
+  ) {{
+    <collection
+      call={collections()}
+      id="collections"
+      columns={["collection.name", "kind", "scope", "trash", "fields"]}
+      density="compact"
+      empty="No app has declared a collection."
+      group="collection.namespace"
+      key="collection"
+      layout="table"
+      search
+    >
+      <entry title="collection.name" subtitle="collection.namespace" />
+      <open view="rows" type={CollectionRef}>
+        <bind field="namespace" value={item.collection.namespace} />
+        <bind field="name" value={item.collection.name} />
+      </open>
+    </collection>
+  }}
+
+  @display("Rows")
+  rows: view(name = "rows", icon = "table-2", input = CollectionRef, width = wide) {{
+    <actions>
+      <form
+        method="insert"
+        id="add"
+        label="Add a row"
+        emphasis="primary"
+        icon="plus"
+        present="dialog"
+        submit="Add"
+      >
+        <bind field="collection" value={input} />
+        <input field="space" help="For a collection of spaces." />
+        <input field="values" help="The fields of the row." />
+      </form>
+      <form
+        method="count"
+        id="count"
+        label="Count rows"
+        emphasis="secondary"
+        icon="calculator"
+        present="dialog"
+        submit="Count"
+      >
+        <bind field="collection" value={input} />
+        <bind field="trashed" value={false} />
+        <input field="search" />
+        <result />
+      </form>
+    </actions>
+
+    <reactive.tabs id="tabs">
+      <reactive.tab id="rows" title="Rows" icon="table-2">
+        <collection
+          call={find(collection = input, trashed = false)}
+          id="live-rows"
+          columns={["id", "rev", "space", "created_at", "created_by", "updated_at", "values"]}
+          density="compact"
+          empty="No rows."
+          key="id"
+          layout="table"
+          path="rows"
+          query="search"
+        >
+          <entry title="id" subtitle="created_by" time="updated_at" />
+          <views.page next="next" token="after" />
+          <actions>
+            <form
+              method="update"
+              id="change"
+              label="Change"
+              icon="pencil"
+              menu
+              present="dialog"
+              submit="Change"
+            >
+              <bind field="collection" value={input} />
+              <bind field="id" value={item.id} />
+              <input field="patch" help="The fields to set." />
+            </form>
+            <form method="history" id="history" label="History" icon="history" menu present="sheet">
+              <bind field="collection" value={input} />
+              <bind field="id" value={item.id} />
+              <result fields={["rev", "at", "by", "changes"]} path="entries" />
+            </form>
+            <button
+              call={delete(collection = input, id = item.id, purge = false)}
+              id="delete"
+              label="Delete"
+              confirm="Delete this row? It goes to the trash where the collection has one, and is gone for good where it has none."
+              emphasis="danger"
+              icon="trash-2"
+              menu
+            />
+            <button
+              call={delete(collection = input, id = item.id, purge = true)}
+              id="purge"
+              label="Delete for good"
+              confirm="Delete this row for good, with its history? It cannot be brought back."
+              emphasis="danger"
+              icon="flame"
+              menu
+            />
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="trash" title="Trash" icon="trash">
+        <collection
+          call={find(collection = input, trashed = true)}
+          id="trashed-rows"
+          columns={["id", "deleted_at", "updated_by", "values"]}
+          density="compact"
+          empty="Nothing in the trash. Rows deleted from a collection that keeps a trash wait here."
+          key="id"
+          layout="table"
+          path="rows"
+          query="search"
+        >
+          <entry title="id" time="deleted_at" />
+          <views.page next="next" token="after" />
+          <actions>
+            <button
+              call={restore(collection = input, id = item.id)}
+              id="restore"
+              label="Bring back"
+              emphasis="primary"
+              icon="undo-2"
+            />
+          </actions>
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   nav("data", {kind = page, entries = "collections", title = "Collections", icon = "database", purpose = browse, group = "Data", order = 490, keywords = ["rows", "tables", "records"],
     summary = "What apps keep, with its rows and trash.", open = {view = ""}})

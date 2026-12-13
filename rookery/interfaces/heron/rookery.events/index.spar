@@ -1,7 +1,7 @@
 // rookery.events 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Events, at most once.
@@ -93,26 +93,45 @@ rookery_events: sparrow.facet("rookery.events", version = "1.1.0", case = camel,
 
   // Events are sent at most once to those subscribed at the moment, so there is nothing to list:
   // listen to see them, and publish to send one.
-  view("", {
-    title = "Events",
-    summary = "Named events apps send to each other, at most once, to those listening now. Listen to see them as they come, or send one.",
+  @display("Events")
+  main: view(
+    name = "",
     icon = "radio",
-    width = wide,
-    state = [{name = "names", type = String, many = true}],
-    actions = [{form = {
-      id = "send", call = {method = publish}, label = "Send an event", icon = "send", emphasis = primary, present = dialog, submit = "Send",
-      summary = "Only those who are listening now get it.", result = {fields = [[delivered], [dropped]]},
-    }}],
-    body = [
-      {input = {id = "names-input", state = "names", label = "Listen to", help = "Names, or prefixes ending in *, such as notes.*"}},
-      {collection = {
-        id = "heard", call = {method = subscribe, set = [{to = [names], from = {state = {name = "names"}}}]}, layout = log,
-        item = {title = [name], subtitle = [source], time = [at]},
-        empty = "Waiting for the next event.",
-      }},
-    ],
+    summary = "Named events apps send to each other, at most once, to those listening now. Listen to see them as they come, or send one.",
     rest = "More",
-  })
+    width = wide,
+  ) {{
+    <state id="names" type={List(String)} />
+    <actions>
+      <form
+        method="publish"
+        id="send"
+        label="Send an event"
+        emphasis="primary"
+        icon="send"
+        present="dialog"
+        submit="Send"
+        summary="Only those who are listening now get it."
+      >
+        <result fields={["delivered", "dropped"]} />
+      </form>
+    </actions>
+
+    <input
+      id="names-input"
+      label="Listen to"
+      help="Names, or prefixes ending in *, such as notes.*"
+      state={names}
+    />
+    <collection
+      call={subscribe(names = names)}
+      id="heard"
+      empty="Waiting for the next event."
+      layout="log"
+    >
+      <entry title="name" subtitle="source" time="at" />
+    </collection>
+  }}
 
   nav("events", {kind = page, title = "Events", icon = "radio", purpose = operate, group = "Data", order = 570, keywords = ["publish", "subscribe"],
     summary = "Events apps send to each other.", open = {view = ""}})

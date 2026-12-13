@@ -1,7 +1,7 @@
 // rookery.provisioners 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// The provisioners at the hub.
@@ -69,45 +69,97 @@ rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.
 rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.2.0", case = camel, implements = rookery_provisioners_v1) {
   annotation("sparrow.category", "Infrastructure")
 
-  view("", {
-    title = "Provisioners",
+  @display("Provisioners")
+  main: view(
+    name = "",
+    icon = "blocks",
     summary = "Machine engines by host.",
-    actions = [
-      {link = {id = "profiles", label = "Host profiles", facet = "rookery.profiles", view = "", icon = "list-checks", emphasis = primary}},
-      {link = {id = "add", label = "Add a host", facet = "rookery.hosts", view = "add", icon = "plus"}},
-    ],
-    icon = "blocks",
-    width = wide,
     rest = "More",
-    body = [{collection = {
-      id = "provisioners", call = {method = list}, key = [facet], layout = table, density = compact, search = true,
-      item = {title = [label], subtitle = [type], summary = [description]},
-      columns = [[label], [type], [node], [machines], [level]],
-      sort = [{path = [label], label = "Name"}, {path = [machines], label = "Machines", descending = true}],
-      open = {view = "provisioner", input = {type = ProvisionerId, set = [{to = [], from = {item = [facet]}}]}},
-      actions = [{action = {id = "check", call = {method = check, set = [{to = [], from = {item = [facet]}}]}, label = "Check", icon = "heart-pulse", menu = true, result = {}}}],
-      empty = "Add a nest or choose one in Host profiles. Enable a machine engine such as Incus, then apply the profile.",
-    }}],
-  })
+    width = wide,
+  ) {{
+    <actions>
+      <open
+        view=""
+        facet="rookery.profiles"
+        id="profiles"
+        label="Host profiles"
+        emphasis="primary"
+        icon="list-checks"
+      />
+      <open view="add" facet="rookery.hosts" id="add" label="Add a host" icon="plus" />
+    </actions>
 
-  view("provisioner", {
-    title = "Provisioner",
-    summary = "Whether this provisioner can make machines now, and the way to what it made.",
+    <collection
+      call={list()}
+      id="provisioners"
+      columns={["label", "type", "node", "machines", "level"]}
+      density="compact"
+      empty="Add a nest or choose one in Host profiles. Enable a machine engine such as Incus, then apply the profile."
+      key="facet"
+      layout="table"
+      search
+    >
+      <entry title="label" subtitle="type" summary="description" />
+      <sort field="label" label="Name" />
+      <sort field="machines" label="Machines" descending />
+      <open view="provisioner" input={item.facet} type={ProvisionerId} />
+      <actions>
+        <button call={check(item.facet)} id="check" label="Check" icon="heart-pulse" menu>
+          <result />
+        </button>
+      </actions>
+    </collection>
+  }}
+
+  @display("Provisioner")
+  provisioner: view(
+    name = "provisioner",
     icon = "blocks",
+    summary = "Whether this provisioner can make machines now, and the way to what it made.",
     input = ProvisionerId,
     width = wide,
-    actions = [
-      {link = {id = "make", view = "create", facet = "rookery.machines", label = "Create machine", icon = "plus", emphasis = primary, input = {set = [{to = [], from = {input = []}}]}}},
-      {link = {id = "machines", view = "of-provisioner", facet = "rookery.machines", label = "Machines it made", icon = "boxes", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}},
-      {link = {id = "engine", view = "", facet = {input = []}, label = "Engine commands", icon = "wrench", menu = true}},
-    ],
-    body = [
-      {show = {id = "provisioner", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {record = {id = "head", item = {title = [label], subtitle = [type], summary = [description]}, groups = [{fields = [[facet], [node], [machines], [level]], columns = 4}]}},
-      ]}}},
-      {card = {id = "health", title = "Health", icon = "heart-pulse", summary = "Whether the engine answers and can make machines now.", body = [{show = {id = "health-show", call = {method = check, set = [{to = [], from = {input = []}}]}}}]}},
-    ],
-  })
+  ) {{
+    <actions>
+      <open
+        view="create"
+        facet="rookery.machines"
+        input={input}
+        id="make"
+        label="Create machine"
+        emphasis="primary"
+        icon="plus"
+      />
+      <open
+        view="of-provisioner"
+        facet="rookery.machines"
+        input={input}
+        id="machines"
+        label="Machines it made"
+        emphasis="secondary"
+        icon="boxes"
+      />
+      <open view="" facet={input} id="engine" label="Engine commands" icon="wrench" menu />
+    </actions>
+
+    <value call={get(input)} id="provisioner">
+      <display>
+        <each>
+          <record id="head">
+            <entry title="label" subtitle="type" summary="description" />
+            <views.group columns={4} fields={["facet", "node", "machines", "level"]} />
+          </record>
+        </each>
+      </display>
+    </value>
+    <card
+      id="health"
+      title="Health"
+      icon="heart-pulse"
+      summary="Whether the engine answers and can make machines now."
+    >
+      <value call={check(input)} id="health-show" />
+    </card>
+  }}
 
   nav("provisioners", {kind = page, destination = "resource", entries = "provisioners", title = "Provisioners", icon = "blocks", purpose = browse, group = "Infrastructure", order = 120, keywords = ["engines", "incus", "docker"],
     summary = "What can make machines.", open = {view = ""}})

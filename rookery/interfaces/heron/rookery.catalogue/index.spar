@@ -1,7 +1,7 @@
 // rookery.catalogue 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// The curated package catalogue and a search across it and a host.
@@ -103,35 +103,56 @@ rookery_catalogue_v1: sparrow.interface("rookery.catalogue", version = "1.1.0", 
 rookery_catalogue: sparrow.facet("rookery.catalogue", version = "1.1.0", case = camel, implements = rookery_catalogue_v1) {
   annotation("sparrow.category", "Operations")
 
-  view("", {
-    title = "Catalogue",
-    summary = "Browse curated packages or search on a host.",
+  @display("Catalogue")
+  main: view(
+    name = "",
     icon = "library",
-    width = wide,
+    summary = "Browse curated packages or search on a host.",
     rest = "More",
-    actions = [{form = {
-      id = "search", call = {method = search}, label = "Search a package source", icon = "search", emphasis = secondary, present = sheet, submit = "Search",
-      fields = [
-        {path = [text], label = "Package"},
-        {path = [source], label = "Source", control = choice, choices = [
-          {value = "apt", label = "APT"}, {value = "npm", label = "npm"}, {value = "pipx", label = "pipx"},
-        ]},
-        {path = [host], label = "Host", placeholder = "First online workstation"},
-      ],
-      result = {fields = [[host], [note], [items]]},
-    }}],
-    body = [{collection = {
-      id = "entries", call = {method = list}, path = [items], key = [id], layout = table, density = compact, query = [text],
-      page = {token = [cursor], next = [next]},
-      filters = [
-        {path = [group], label = "Group", help = "Only this group, such as office or cli."},
-        {path = [sources], label = "Sources", help = "Only these sources, such as apt or npm. Empty: every source."},
-      ],
-      item = {title = [label], subtitle = [id], summary = [description], badges = [[group]]},
-      columns = [[label], [id], [group], [description], [size], [curated]],
-      empty = "The catalogue has no entry that matches.",
-    }}],
-  })
+    width = wide,
+  ) {{
+    <actions>
+      <form
+        method="search"
+        id="search"
+        label="Search a package source"
+        emphasis="secondary"
+        icon="search"
+        present="sheet"
+        submit="Search"
+      >
+        <input field="text" label="Package" />
+        <input field="source" label="Source" control="choice">
+          <choice value="apt" label="APT" />
+          <choice value="npm" label="npm" />
+          <choice value="pipx" label="pipx" />
+        </input>
+        <input field="host" label="Host" placeholder="First online workstation" />
+        <result fields={["host", "note", "items"]} />
+      </form>
+    </actions>
+
+    <collection
+      call={list()}
+      id="entries"
+      columns={["label", "id", "group", "description", "size", "curated"]}
+      density="compact"
+      empty="The catalogue has no entry that matches."
+      key="id"
+      layout="table"
+      path="items"
+      query="text"
+    >
+      <entry title="label" badges={["group"]} subtitle="id" summary="description" />
+      <filter field="group" label="Group" help="Only this group, such as office or cli." />
+      <filter
+        field="sources"
+        label="Sources"
+        help="Only these sources, such as apt or npm. Empty: every source."
+      />
+      <views.page next="next" token="cursor" />
+    </collection>
+  }}
 
   nav("catalogue", {kind = page, title = "Catalogue", icon = "library", purpose = configure, group = "Operations", order = 730, keywords = ["packages", "apt", "npm"],
     summary = "The packages offered to hosts.", open = {view = ""}})

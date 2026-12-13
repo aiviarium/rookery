@@ -1,7 +1,7 @@
 // rookery.settings 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Settings.
@@ -197,79 +197,164 @@ rookery_settings: sparrow.facet("rookery.settings", version = "1.1.0", case = ca
 
   // A namespace is Rookery or an app; a setting is opened by its namespace and key together. The
   // namespace picked is drawn beside the list.
-  view("", {
-    title = "Settings",
+  @display("Settings")
+  main: view(
+    name = "",
+    icon = "settings",
     summary = "What can be set, by namespace: Rookery's own and each app's. A value is set at a layer, such as the installation, a space or one person, and the narrowest layer wins.",
-    icon = "settings",
-    width = wide,
-    state = [{name = "picked", type = String}],
-    body = [{split = {id = "namespaces", panes = [
-      {id = "list", title = "Namespaces", width = narrow, body = [{collection = {
-        id = "all", call = {method = namespaces}, key = [namespace], search = true, density = compact, select = {state = "picked"},
-        open = {view = "namespace", input = {type = SettingsQuery, set = [{to = [namespace], from = {item = [namespace]}}]}},
-        item = {title = [namespace], badges = [[count]]},
-        empty = "No namespace declares settings.",
-      }}]},
-      {id = "namespace", body = [
-        {notice = {id = "pick", tone = info, title = "Pick a namespace", text = "Its settings show here.", when = {not = {holds = {state = {name = "picked"}}}}}},
-        {link = {id = "open", view = "namespace", present = inline, when = {holds = {state = {name = "picked"}}}, input = {type = SettingsQuery, set = [{to = [namespace], from = {state = {name = "picked"}}}]}}},
-      ]},
-    ]}}],
     rest = "More",
-  })
-
-  view("namespace", {
-    title = "Settings",
-    icon = "settings",
-    input = SettingsQuery,
     width = wide,
-    body = [{collection = {
-      id = "settings", call = {method = list, set = [{to = [], from = {input = []}}]}, layout = table, density = compact, search = true, group = [declaration, category],
-      item = {title = [declaration, title], subtitle = [key], status = [from]},
-      columns = [[declaration, title], [key], [value], [from], [locked]],
-      sort = [{path = [declaration, title], label = "Title"}, {path = [key], label = "Key"}],
-      open = {view = "setting", input = {type = SettingKey, set = [{to = [namespace], from = {item = [namespace]}}, {to = [key], from = {item = [key]}}]}},
-      actions = [{form = {
-        id = "set", call = {method = set, set = [{to = [namespace], from = {item = [namespace]}}, {to = [key], from = {item = [key]}}]}, label = "Set a value", icon = "pencil", menu = true, present = dialog, submit = "Set",
-        fields = [{path = [scope], help = "Where it applies. Default and global ones apply to everyone."}, {path = [space], help = "For the space and member scopes."}, {path = [value]}, {path = [locked], help = "Stop narrower layers from changing it."}],
-      }}],
-      empty = "This namespace declares no settings.",
-    }}],
-  })
+  ) {{
+    <state id="picked" type={String?} />
 
-  view("setting", {
-    title = "Setting",
-    icon = "sliders-horizontal",
-    input = SettingKey,
-    width = wide,
-    actions = [
-      {form = {
-        id = "set", call = {method = set, set = [{to = [namespace], from = {input = [namespace]}}, {to = [key], from = {input = [key]}}]}, label = "Set a value", icon = "pencil", emphasis = primary, present = dialog, submit = "Set",
-        fields = [{path = [scope], help = "Where it applies. Default and global ones apply to everyone."}, {path = [space], help = "For the space and member scopes."}, {path = [value]}, {path = [locked], help = "Stop narrower layers from changing it."}],
-      }},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [{form = {
-        id = "reset", call = {method = reset, set = [{to = [namespace], from = {input = [namespace]}}, {to = [key], from = {input = [key]}}]}, label = "Take a value away", icon = "undo-2", emphasis = danger, present = dialog, submit = "Take away",
-        confirm = "Take this value away, so the next layer shows through?", fields = [{path = [scope]}, {path = [space]}],
-      }}]}},
-    ],
-    body = [
-      {show = {id = "setting", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {record = {
-          id = "head", item = {title = [declaration, title], subtitle = [declaration, description]},
-          groups = [{fields = [[value], [from], [locked], [declaration, default]], columns = 4}],
-        }},
-        {grid = {id = "cards", tile = medium, body = [
-          {card = {id = "about", title = "About it", icon = "info", body = [{show = {id = "about-fields", display = {fields = [[declaration, type], [declaration, category], [declaration, unit], [declaration, choices], [declaration, minimum], [declaration, maximum], [namespace], [key]]}}}]}},
-        ]}},
-      ]}}},
-      {section = {id = "layers-section", title = "Layers", summary = "From the weakest to the narrowest. A layer that is set shows its value.", body = [{collection = {
-        id = "layers", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [layers], layout = table, density = compact,
-        item = {title = [scope], subtitle = [space], status = [scope]},
-        columns = [[scope], [space], [set], [value], [locked]],
-        empty = "No layer holds it.",
-      }}]}},
-    ],
-  })
+    <split id="namespaces">
+      <pane id="list" title="Namespaces" width="narrow">
+        <collection
+          call={namespaces()}
+          id="all"
+          density="compact"
+          empty="No namespace declares settings."
+          key="namespace"
+          search
+          select={picked}
+        >
+          <entry title="namespace" badges={["count"]} />
+          <open view="namespace" type={SettingsQuery}>
+            <bind field="namespace" value={item.namespace} />
+          </open>
+        </collection>
+      </pane>
+      <pane id="namespace">
+        <notice
+          id="pick"
+          title="Pick a namespace"
+          text="Its settings show here."
+          tone="info"
+          when={not holds(picked)}
+        />
+        <open view="namespace" id="open" type={SettingsQuery} present="inline" when={holds(picked)}>
+          <bind field="namespace" value={picked} />
+        </open>
+      </pane>
+    </split>
+  }}
+
+  @display("Settings")
+  namespace: view(name = "namespace", icon = "settings", input = SettingsQuery, width = wide) {{
+    <collection
+      call={list(input)}
+      id="settings"
+      columns={["declaration.title", "key", "value", "from", "locked"]}
+      density="compact"
+      empty="This namespace declares no settings."
+      group="declaration.category"
+      layout="table"
+      search
+    >
+      <entry title="declaration.title" status="from" subtitle="key" />
+      <sort field="declaration.title" label="Title" />
+      <sort field="key" label="Key" />
+      <open view="setting" type={SettingKey}>
+        <bind field="namespace" value={item.namespace} />
+        <bind field="key" value={item.key} />
+      </open>
+      <actions>
+        <form
+          method="set"
+          id="set"
+          label="Set a value"
+          icon="pencil"
+          menu
+          present="dialog"
+          submit="Set"
+        >
+          <bind field="namespace" value={item.namespace} />
+          <bind field="key" value={item.key} />
+          <input
+            field="scope"
+            help="Where it applies. Default and global ones apply to everyone."
+          />
+          <input field="space" help="For the space and member scopes." />
+          <input field="value" />
+          <input field="locked" help="Stop narrower layers from changing it." />
+        </form>
+      </actions>
+    </collection>
+  }}
+
+  @display("Setting")
+  setting: view(name = "setting", icon = "sliders-horizontal", input = SettingKey, width = wide) {{
+    <actions>
+      <form
+        method="set"
+        id="set"
+        label="Set a value"
+        emphasis="primary"
+        icon="pencil"
+        present="dialog"
+        submit="Set"
+      >
+        <bind field="namespace" value={input.namespace} />
+        <bind field="key" value={input.key} />
+        <input field="scope" help="Where it applies. Default and global ones apply to everyone." />
+        <input field="space" help="For the space and member scopes." />
+        <input field="value" />
+        <input field="locked" help="Stop narrower layers from changing it." />
+      </form>
+      <menu id="more" label="More" icon="ellipsis">
+        <form
+          method="reset"
+          id="reset"
+          label="Take a value away"
+          confirm="Take this value away, so the next layer shows through?"
+          emphasis="danger"
+          icon="undo-2"
+          present="dialog"
+          submit="Take away"
+        >
+          <bind field="namespace" value={input.namespace} />
+          <bind field="key" value={input.key} />
+          <input field="scope" />
+          <input field="space" />
+        </form>
+      </menu>
+    </actions>
+
+    <value call={get(input)} id="setting">
+      <display>
+        <each>
+          <record id="head">
+            <entry title="declaration.title" subtitle="declaration.description" />
+            <views.group columns={4} fields={["value", "from", "locked", "declaration.default"]} />
+          </record>
+          <grid id="cards" tile="medium">
+            <card id="about" title="About it" icon="info">
+              <value id="about-fields">
+                <display fields={["declaration.type", "declaration.category", "declaration.unit", "declaration.choices", "declaration.minimum", "declaration.maximum", "namespace", "key"]} />
+              </value>
+            </card>
+          </grid>
+        </each>
+      </display>
+    </value>
+    <views.section
+      id="layers-section"
+      title="Layers"
+      summary="From the weakest to the narrowest. A layer that is set shows its value."
+    >
+      <collection
+        call={get(input)}
+        id="layers"
+        columns={["scope", "space", "set", "value", "locked"]}
+        density="compact"
+        empty="No layer holds it."
+        layout="table"
+        path="layers"
+      >
+        <entry title="scope" status="scope" subtitle="space" />
+      </collection>
+    </views.section>
+  }}
 
   nav("settings", {kind = page, entries = "all", title = "Settings", icon = "settings", purpose = configure, group = "Operations", order = 760, keywords = ["preferences", "options", "namespaces"],
     summary = "What can be set, by namespace.", open = {view = ""}})

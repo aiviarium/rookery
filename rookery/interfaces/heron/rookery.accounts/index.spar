@@ -1,7 +1,7 @@
 // rookery.accounts 1.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// The accounts at the embedded issuer, for administrators, and every signed-in person's own credentials. A server that trusts another issuer answers every method with unavailable.
@@ -233,58 +233,152 @@ rookery_accounts: sparrow.facet("rookery.accounts", version = "1.4.0", case = ca
 
   // The issuer has no call for one account, so each account is acted on in its row. The links the
   // issuer makes are shown where the call that makes them is, for the administrator to pass on.
-  view("", {
-    title = "Accounts",
-    summary = "Who can sign in at this server's own sign-in service, and how each signs in. Administrators invite people and change what they may do; everyone manages their own credentials.",
+  @display("Accounts")
+  main: view(
+    name = "",
     icon = "key-round",
+    summary = "Who can sign in at this server's own sign-in service, and how each signs in. Administrators invite people and change what they may do; everyone manages their own credentials.",
     width = wide,
-    actions = [
-      {form = {
-        id = "invite", call = {method = invite, set = [{to = [mail], from = false}]}, label = "Invite someone", icon = "user-plus", emphasis = primary, present = dialog, submit = "Invite",
-        fields = [{path = [email]}, {path = [name]}, {path = [role], help = "admin, ops or member. Member by default."}],
-        result = {fields = [[link], [account]]},
-      }},
-      {action = {id = "add-way", call = {method = credential_link}, label = "Add a way for me to sign in", icon = "key-round", emphasis = secondary, result = {fields = [[link], [expires_at]]}}},
-    ],
-    body = [{tabs = {id = "tabs", tabs = [
-      {id = "accounts", title = "Accounts", icon = "users", body = [{collection = {
-        id = "all", call = {method = list}, path = [accounts], key = [subject], layout = table, density = compact, search = true,
-        page = {token = [after], next = [next]},
-        item = {title = [name], subtitle = [login], status = [state]},
-        columns = [[name], [login], [email], [role], [state]],
-        sort = [{path = [name], label = "Name"}, {path = [role], label = "Role"}, {path = [state], label = "State"}],
-        actions = [
-          {form = {
-            id = "change-role", call = {method = set_role, set = [{to = [subject], from = {item = [subject]}}]}, initial = [{to = [role], from = {item = [role]}}],
-            label = "Change role", icon = "shield", menu = true, present = dialog, submit = "Change", fields = [{path = [role], help = "admin, ops or member."}],
-          }},
-          {action = {
-            id = "stop", call = {method = deactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Stop sign-in", icon = "user-x", emphasis = danger, menu = true,
-            confirm = "Stop this account from signing in?", when = {not = {compare = {source = {item = [state]}, value = "inactive"}}},
-            undo = {method = reactivate, set = [{to = [], from = {item = [subject]}}]},
-          }},
-          {action = {id = "allow", call = {method = reactivate, set = [{to = [], from = {item = [subject]}}]}, label = "Allow sign-in", icon = "user-check", menu = true, when = {compare = {source = {item = [state]}, value = "inactive"}}}},
-          {action = {id = "unlock", call = {method = unlock, set = [{to = [], from = {item = [subject]}}]}, label = "Unlock", icon = "lock-open", menu = true, when = {compare = {source = {item = [state]}, value = "locked"}}}},
-          {action = {
-            id = "reset", call = {method = reset, set = [{to = [subject], from = {item = [subject]}}, {to = [mail], from = false}]}, label = "Reset sign-in", icon = "rotate-ccw", emphasis = danger, menu = true,
-            confirm = "End this account's sessions, and make a link to set new credentials?", result = {fields = [[link]]},
-          }},
-          {action = {id = "remove", call = {method = remove, set = [{to = [], from = {item = [subject]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true, confirm = "Remove this account? They can no longer sign in."}},
-        ],
-        empty = "No accounts. If the server trusts another issuer, its people are managed there.",
-      }}]},
-      {id = "credentials", title = "Your sign-in", icon = "fingerprint", body = [
-        {text = {id = "credentials-help", text = "The passkeys and password you sign in with. Add one before you remove another: the last one stays."}},
-        {collection = {
-          id = "mine", call = {method = credentials}, key = [id], layout = table, density = compact,
-          item = {title = [name], subtitle = [kind], time = [last_used_at]},
-          columns = [[name], [kind], [created_at], [last_used_at]],
-          actions = [{action = {id = "remove-credential", call = {method = remove_credential, set = [{to = [], from = {item = [id]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true, confirm = "Remove this way of signing in?"}}],
-          empty = "No credentials.",
-        }},
-      ]},
-    ]}}],
-  })
+  ) {{
+    <actions>
+      <form
+        method="invite"
+        id="invite"
+        label="Invite someone"
+        emphasis="primary"
+        icon="user-plus"
+        present="dialog"
+        submit="Invite"
+      >
+        <bind field="mail" value={false} />
+        <input field="email" />
+        <input field="name" />
+        <input field="role" help="admin, ops or member. Member by default." />
+        <result fields={["link", "account"]} />
+      </form>
+      <button
+        call={credential_link()}
+        id="add-way"
+        label="Add a way for me to sign in"
+        emphasis="secondary"
+        icon="key-round"
+      >
+        <result fields={["link", "expires_at"]} />
+      </button>
+    </actions>
+
+    <reactive.tabs id="tabs">
+      <reactive.tab id="accounts" title="Accounts" icon="users">
+        <collection
+          call={list()}
+          id="all"
+          columns={["name", "login", "email", "role", "state"]}
+          density="compact"
+          empty="No accounts. If the server trusts another issuer, its people are managed there."
+          key="subject"
+          layout="table"
+          path="accounts"
+          search
+        >
+          <entry title="name" status="state" subtitle="login" />
+          <sort field="name" label="Name" />
+          <sort field="role" label="Role" />
+          <sort field="state" label="State" />
+          <views.page next="next" token="after" />
+          <actions>
+            <form
+              method="set_role"
+              id="change-role"
+              label="Change role"
+              icon="shield"
+              menu
+              present="dialog"
+              submit="Change"
+            >
+              <bind field="subject" value={item.subject} />
+              <input field="role" help="admin, ops or member." />
+              <initial field="role" value={loaded.role} />
+            </form>
+            <button
+              call={deactivate(item.subject)}
+              id="stop"
+              label="Stop sign-in"
+              confirm="Stop this account from signing in?"
+              emphasis="danger"
+              icon="user-x"
+              menu
+              undo={reactivate(item.subject)}
+              when={not (item.state == "inactive")}
+            />
+            <button
+              call={reactivate(item.subject)}
+              id="allow"
+              label="Allow sign-in"
+              icon="user-check"
+              menu
+              when={item.state == "inactive"}
+            />
+            <button
+              call={unlock(item.subject)}
+              id="unlock"
+              label="Unlock"
+              icon="lock-open"
+              menu
+              when={item.state == "locked"}
+            />
+            <button
+              call={reset(subject = item.subject, mail = false)}
+              id="reset"
+              label="Reset sign-in"
+              confirm="End this account's sessions, and make a link to set new credentials?"
+              emphasis="danger"
+              icon="rotate-ccw"
+              menu
+            >
+              <result fields={["link"]} />
+            </button>
+            <button
+              call={remove(item.subject)}
+              id="remove"
+              label="Remove"
+              confirm="Remove this account? They can no longer sign in."
+              emphasis="danger"
+              icon="trash-2"
+              menu
+            />
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="credentials" title="Your sign-in" icon="fingerprint">
+        <text
+          id="credentials-help"
+          text="The passkeys and password you sign in with. Add one before you remove another: the last one stays."
+        />
+        <collection
+          call={credentials()}
+          id="mine"
+          columns={["name", "kind", "created_at", "last_used_at"]}
+          density="compact"
+          empty="No credentials."
+          key="id"
+          layout="table"
+        >
+          <entry title="name" subtitle="kind" time="last_used_at" />
+          <actions>
+            <button
+              call={remove_credential(item.id)}
+              id="remove-credential"
+              label="Remove"
+              confirm="Remove this way of signing in?"
+              emphasis="danger"
+              icon="trash-2"
+              menu
+            />
+          </actions>
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   nav("accounts", {kind = page, entries = "all", title = "Accounts", icon = "key-round", purpose = configure, group = "People and access", order = 330, keywords = ["sign in", "invite", "roles", "passkeys"],
     summary = "Who can sign in, and how.", open = {view = ""}})

@@ -1,7 +1,7 @@
 // rookery.messages 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Channels, and direct and group conversations.
@@ -468,333 +468,685 @@ rookery_messages: sparrow.facet("rookery.messages", version = "1.2.0", case = ca
 
   // The conversations the caller may read, and the one picked beside them: a list of channels and conversations, and
   // the messages of the one chosen.
-  view("", {
-    title = "Conversations",
-    summary = "Channels of the spaces you may read, and your direct and group conversations, latest first.",
+  @display("Conversations")
+  main: view(
+    name = "",
     icon = "message-square",
+    summary = "Channels of the spaces you may read, and your direct and group conversations, latest first.",
+    rest = "More",
     width = wide,
     fill = true,
-    state = [{name = "picked", type = ConversationId}, {name = "archived", type = Bool, initial = false}],
-    actions = [
-      {form = {
-        id = "make", call = {method = create_channel}, label = "New channel", icon = "plus", emphasis = quiet, present = dialog, submit = "Create",
-        fields = [{path = [space]}, {path = [name], placeholder = "general"}, {path = [topic]}],
-        write = [{state = "picked", from = {item = [id]}}],
-      }},
-      {form = {
-        id = "message-people", call = {method = open}, label = "Message people", icon = "message-circle", emphasis = secondary, present = dialog, submit = "Open",
-        fields = [{path = [members], help = "Pick the people. One for a direct conversation, two to 49 for a group."}, {path = [name], help = "Give a name to make a new group."}],
-        write = [{state = "picked", from = {item = [id]}}],
-      }},
-    ],
-    body = [{split = {id = "chat", panes = [
-      {id = "list", title = "Conversations", width = narrow, body = [
-        {input = {id = "show-archived", state = "archived", label = "Archived too", control = toggle}},
-        {collection = {
-          id = "conversations", call = {method = conversations, set = [{to = [archived], from = {state = {name = "archived"}}}]}, key = [id], search = true, density = compact,
-          group = [kind], select = {state = "picked"},
-          open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-          item = {title = [label], badges = [[unread], [mentions]]},
-          sort = [{path = [last_message_at], label = "Latest", descending = true}, {path = [name], label = "Name"}],
-          empty = "No conversations yet.",
-        }},
-      ]},
-      {id = "conversation", body = [
-        {notice = {id = "pick", tone = info, text = "Choose a conversation.", when = {not = {holds = {state = {name = "picked"}}}}}},
-        {link = {id = "open", view = "conversation", present = inline, when = {holds = {state = {name = "picked"}}}, input = {type = ConversationId, set = [{to = [], from = {state = {name = "picked"}}}]}}},
-      ]},
-    ]}}],
-    rest = "More",
-  })
+  ) {{
+    <state id="picked" type={ConversationId?} />
+    <state id="archived" type={Bool} initial={false} />
+    <actions>
+      <form
+        method="create_channel"
+        id="make"
+        label="New channel"
+        emphasis="quiet"
+        icon="plus"
+        present="dialog"
+        submit="Create"
+      >
+        <input field="space" />
+        <input field="name" placeholder="general" />
+        <input field="topic" />
+        <success>
+          <set target={picked} value={result.id} />
+        </success>
+      </form>
+      <form
+        method="open"
+        id="message-people"
+        label="Message people"
+        emphasis="secondary"
+        icon="message-circle"
+        present="dialog"
+        submit="Open"
+      >
+        <input
+          field="members"
+          help="Pick the people. One for a direct conversation, two to 49 for a group."
+        />
+        <input field="name" help="Give a name to make a new group." />
+        <success>
+          <set target={picked} value={result.id} />
+        </success>
+      </form>
+    </actions>
+
+    <split id="chat">
+      <pane id="list" title="Conversations" width="narrow">
+        <input id="show-archived" label="Archived too" control="toggle" state={archived} />
+        <collection
+          call={conversations(archived = archived)}
+          id="conversations"
+          density="compact"
+          empty="No conversations yet."
+          group="kind"
+          key="id"
+          search
+          select={picked}
+        >
+          <entry title="label" badges={["unread", "mentions"]} />
+          <sort field="last_message_at" label="Latest" descending />
+          <sort field="name" label="Name" />
+          <open view="conversation" input={item.id} type={ConversationId} />
+        </collection>
+      </pane>
+      <pane id="conversation">
+        <notice id="pick" text="Choose a conversation." tone="info" when={not holds(picked)} />
+        <open
+          view="conversation"
+          input={picked}
+          id="open"
+          type={ConversationId}
+          present="inline"
+          when={holds(picked)}
+        />
+      </pane>
+    </split>
+  }}
 
   // Each section lists only its kind. The main view keeps the combined inbox and archive.
-  view("channels", {
-    title = "Channels",
-    icon = "hash",
-    width = wide,
-    actions = [{form = {
-      id = "make", call = {method = create_channel}, label = "New channel", icon = "plus", emphasis = quiet, present = dialog, submit = "Create",
-      fields = [{path = [space]}, {path = [name], placeholder = "general"}, {path = [topic]}],
-      then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-    }}],
-    body = [{collection = {
-      id = "channels", call = {method = conversations, set = [{to = [kinds], from = "channel"}, {to = [archived], from = false}]}, key = [id], search = true, density = compact,
-      item = {title = [label], badges = [[unread], [mentions]]},
-      open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-      empty = "No channels yet.",
-    }}],
-  })
+  @display("Channels")
+  channels: view(name = "channels", icon = "hash", width = wide) {{
+    <actions>
+      <form
+        method="create_channel"
+        id="make"
+        label="New channel"
+        emphasis="quiet"
+        icon="plus"
+        present="dialog"
+        submit="Create"
+      >
+        <input field="space" />
+        <input field="name" placeholder="general" />
+        <input field="topic" />
+        <success>
+          <open view="conversation" input={result.id} type={ConversationId} />
+        </success>
+      </form>
+    </actions>
 
-  view("direct", {
-    title = "Direct conversations",
-    icon = "message-circle",
-    width = wide,
-    actions = [{form = {
-      id = "message-person", call = {method = open}, label = "Message someone", icon = "plus", emphasis = quiet, present = dialog, submit = "Open",
-      fields = [{path = [members], label = "To", help = "Choose one person or leave empty for yourself."}],
-      then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-    }}],
-    body = [{collection = {
-      id = "direct", call = {method = conversations, set = [{to = [kinds], from = "direct"}, {to = [archived], from = false}]}, key = [id], search = true, density = compact,
-      item = {title = [label], badges = [[unread], [mentions]]},
-      open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-      empty = "No direct conversations yet.",
-    }}],
-  })
+    <collection
+      call={conversations(kinds = "channel", archived = false)}
+      id="channels"
+      density="compact"
+      empty="No channels yet."
+      key="id"
+      search
+    >
+      <entry title="label" badges={["unread", "mentions"]} />
+      <open view="conversation" input={item.id} type={ConversationId} />
+    </collection>
+  }}
 
-  view("groups", {
-    title = "Group conversations",
-    icon = "messages-square",
-    width = wide,
-    actions = [{form = {
-      id = "group", call = {method = open}, label = "Message a group", icon = "plus", emphasis = quiet, present = dialog, submit = "Open",
-      fields = [{path = [members]}, {path = [name], help = "Give the group a name to start a new one."}],
-      then = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-    }}],
-    body = [{collection = {
-      id = "groups", call = {method = conversations, set = [{to = [kinds], from = "group"}, {to = [archived], from = false}]}, key = [id], search = true, density = compact,
-      item = {title = [label], badges = [[unread], [mentions]]},
-      open = {view = "conversation", input = {type = ConversationId, set = [{to = [], from = {item = [id]}}]}},
-      empty = "No group conversations yet.",
-    }}],
-  })
+  @display("Direct conversations")
+  direct: view(name = "direct", icon = "message-circle", width = wide) {{
+    <actions>
+      <form
+        method="open"
+        id="message-person"
+        label="Message someone"
+        emphasis="quiet"
+        icon="plus"
+        present="dialog"
+        submit="Open"
+      >
+        <input field="members" label="To" help="Choose one person or leave empty for yourself." />
+        <success>
+          <open view="conversation" input={result.id} type={ConversationId} />
+        </success>
+      </form>
+    </actions>
+
+    <collection
+      call={conversations(kinds = "direct", archived = false)}
+      id="direct"
+      density="compact"
+      empty="No direct conversations yet."
+      key="id"
+      search
+    >
+      <entry title="label" badges={["unread", "mentions"]} />
+      <open view="conversation" input={item.id} type={ConversationId} />
+    </collection>
+  }}
+
+  @display("Group conversations")
+  groups: view(name = "groups", icon = "messages-square", width = wide) {{
+    <actions>
+      <form
+        method="open"
+        id="group"
+        label="Message a group"
+        emphasis="quiet"
+        icon="plus"
+        present="dialog"
+        submit="Open"
+      >
+        <input field="members" />
+        <input field="name" help="Give the group a name to start a new one." />
+        <success>
+          <open view="conversation" input={result.id} type={ConversationId} />
+        </success>
+      </form>
+    </actions>
+
+    <collection
+      call={conversations(kinds = "group", archived = false)}
+      id="groups"
+      density="compact"
+      empty="No group conversations yet."
+      key="id"
+      search
+    >
+      <entry title="label" badges={["unread", "mentions"]} />
+      <open view="conversation" input={item.id} type={ConversationId} />
+    </collection>
+  }}
 
   // The channels of one space, with the conversation picked beside them.
-  view("of-space", {
-    title = "Channels",
-    icon = "hash",
-    input = SpaceId,
-    width = wide,
-    state = [{name = "picked", type = ConversationId}],
-    body = [{split = {id = "chat", panes = [
-      {id = "list", width = narrow, body = [
-        {stack = {id = "tools", axis = horizontal, justify = between, align = center, density = compact, body = [
-          {show = {id = "access", call = {method = channel_access, set = [{to = [space], from = {input = []}}]}, display = {fields = [], each = [
-            {form = {
-              id = "make", when = {holds = {item = [can_create]}},
-              call = {method = create_channel, set = [{to = [space], from = {input = []}}]}, label = "New channel", icon = "plus", emphasis = quiet, present = dialog, submit = "Create",
-              fields = [{path = [name], placeholder = "general"}, {path = [topic]}], write = [{state = "picked", from = {item = [id]}}],
-            }},
-          ]}}},
-        ]}},
-        {collection = {
-          id = "channels", call = {method = conversations, set = [{to = [spaces], from = {input = []}}, {to = [archived], from = false}]}, key = [id], search = true, density = compact, select = {state = "picked"},
-          item = {title = [label], badges = [[unread], [mentions]]},
-          open = {view = "channel", input = {type = ChannelQuery, set = [{to = [space], from = {input = []}}, {to = [picked], from = {item = [id]}}]}},
-          empty = "No channels yet.",
-        }},
-      ]},
-      {id = "conversation", body = [
-        {notice = {id = "pick", tone = info, text = "Choose a channel.", when = {not = {holds = {state = {name = "picked"}}}}}},
-        {show = {
-          id = "selection", when = {holds = {state = {name = "picked"}}},
-          call = {method = channel_access, set = [{to = [space], from = {input = []}}, {to = [picked], from = {state = {name = "picked"}}}]},
-          display = {fields = [], each = [
-            {link = {id = "open", view = "conversation", present = inline, when = {holds = {item = [selected]}}, input = {type = ConversationId, set = [{to = [], from = {item = [selected]}}]}}},
-            {notice = {id = "unavailable", tone = info, text = "Channel unavailable in this space.", when = {not = {holds = {item = [selected]}}}}},
-          ]},
-        }},
-      ]},
-    ]}}],
-  })
+  @display("Channels")
+  of_space: view(name = "of-space", icon = "hash", input = SpaceId, width = wide) {{
+    <state id="picked" type={ConversationId?} />
+
+    <split id="chat">
+      <pane id="list" width="narrow">
+        <stack id="tools" align="center" axis="horizontal" density="compact" justify="between">
+          <value call={channel_access(space = input)} id="access">
+            <display fields={[]}>
+              <each>
+                <form
+                  method="create_channel"
+                  id="make"
+                  label="New channel"
+                  emphasis="quiet"
+                  icon="plus"
+                  present="dialog"
+                  submit="Create"
+                  when={holds(item.can_create)}
+                >
+                  <bind field="space" value={input} />
+                  <input field="name" placeholder="general" />
+                  <input field="topic" />
+                  <success>
+                    <set target={picked} value={result.id} />
+                  </success>
+                </form>
+              </each>
+            </display>
+          </value>
+        </stack>
+        <collection
+          call={conversations(spaces = input, archived = false)}
+          id="channels"
+          density="compact"
+          empty="No channels yet."
+          key="id"
+          search
+          select={picked}
+        >
+          <entry title="label" badges={["unread", "mentions"]} />
+          <open view="channel" type={ChannelQuery}>
+            <bind field="space" value={input} />
+            <bind field="picked" value={item.id} />
+          </open>
+        </collection>
+      </pane>
+      <pane id="conversation">
+        <notice id="pick" text="Choose a channel." tone="info" when={not holds(picked)} />
+        <value
+          call={channel_access(space = input, picked = picked)}
+          id="selection"
+          when={holds(picked)}
+        >
+          <display fields={[]}>
+            <each>
+              <open
+                view="conversation"
+                input={item.selected}
+                id="open"
+                type={ConversationId}
+                present="inline"
+                when={holds(item.selected)}
+              />
+              <notice
+                id="unavailable"
+                text="Channel unavailable in this space."
+                tone="info"
+                when={not holds(item.selected)}
+              />
+            </each>
+          </display>
+        </value>
+      </pane>
+    </split>
+  }}
 
   // Check a direct link as well as a selection in the split view.
-  view("channel", {
-    title = "Channel",
-    icon = "hash",
-    input = ChannelQuery,
-    width = wide,
-    body = [{show = {
-      id = "selection", call = {method = channel_access, set = [{to = [], from = {input = []}}]},
-      display = {fields = [], each = [
-        {link = {id = "open", view = "conversation", present = inline, when = {holds = {item = [selected]}}, input = {type = ConversationId, set = [{to = [], from = {item = [selected]}}]}}},
-        {notice = {id = "unavailable", tone = info, text = "Channel unavailable in this space.", when = {not = {holds = {item = [selected]}}}}},
-      ]},
-    }}],
-  })
+  @display("Channel")
+  channel: view(name = "channel", icon = "hash", input = ChannelQuery, width = wide) {{
+    <value call={channel_access(input)} id="selection">
+      <display fields={[]}>
+        <each>
+          <open
+            view="conversation"
+            input={item.selected}
+            id="open"
+            type={ConversationId}
+            present="inline"
+            when={holds(item.selected)}
+          />
+          <notice
+            id="unavailable"
+            text="Channel unavailable in this space."
+            tone="info"
+            when={not holds(item.selected)}
+          />
+        </each>
+      </display>
+    </value>
+  }}
 
-  view("new-channel", {
-    title = "New channel",
-    summary = "Everyone who can read the space can read its channels.",
+  @display("New channel")
+  new_channel: view(
+    name = "new-channel",
     icon = "message-square-plus",
+    summary = "Everyone who can read the space can read its channels.",
     input = SpaceId,
     width = narrow,
-    body = [{show = {id = "access", call = {method = channel_access, set = [{to = [space], from = {input = []}}]}, display = {fields = [], each = [
-      {notice = {id = "closed", when = {not = {holds = {item = [can_create]}}}, tone = info, text = "Creating a channel requires use or manage on an active space."}},
-      {form = {
-        id = "make", when = {holds = {item = [can_create]}},
-        call = {method = create_channel, set = [{to = [space], from = {input = []}}]}, label = "New channel", icon = "message-square-plus", emphasis = primary, present = inline, submit = "Create",
-        fields = [{path = [name], placeholder = "general"}, {path = [topic]}],
-        then = {view = "channel", input = {type = ChannelQuery, set = [{to = [space], from = {input = []}}, {to = [picked], from = {item = [id]}}]}},
-      }},
-    ]}}}],
-  })
+  ) {{
+    <value call={channel_access(space = input)} id="access">
+      <display fields={[]}>
+        <each>
+          <notice
+            id="closed"
+            text="Creating a channel requires use or manage on an active space."
+            tone="info"
+            when={not holds(item.can_create)}
+          />
+          <form
+            method="create_channel"
+            id="make"
+            label="New channel"
+            emphasis="primary"
+            icon="message-square-plus"
+            present="inline"
+            submit="Create"
+            when={holds(item.can_create)}
+          >
+            <bind field="space" value={input} />
+            <input field="name" placeholder="general" />
+            <input field="topic" />
+            <success>
+              <open view="channel" type={ChannelQuery}>
+                <bind field="space" value={input} />
+                <bind field="picked" value={result.id} />
+              </open>
+            </success>
+          </form>
+        </each>
+      </display>
+    </value>
+  }}
 
   // A conversation and the commands its kind and the caller's level allow.
-  view("conversation", {
-    title = "Conversation",
+  @display("Conversation")
+  conversation: view(
+    name = "conversation",
     icon = "message-square",
     input = ConversationId,
     width = wide,
-    body = [{show = {id = "conversation", call = {method = conversation, set = [{to = [], from = {input = []}}]}, display = {fields = [], each = [
-      {record = {
-        id = "head", item = {title = [label], subtitle = [topic], status = [kind], badges = [[level]]}, groups = [],
-        actions = [
-          {action = {
-            id = "mark-read", when = {compare = {source = {item = [last_seq]}, op = greater, value = 0}},
-            call = {method = mark_read, set = [{to = [conversation], from = {input = []}}, {to = [seq], from = {item = [last_seq]}}]}, label = "Mark read", icon = "check-check", emphasis = quiet,
-          }},
-          {link = {id = "access", facet = "rookery.access", view = "resource", label = "Who has access", icon = "lock", emphasis = quiet, input = {set = [{to = [], from = {item = [uri]}}]}}},
-          {menu = {
-            id = "more", label = "More", icon = "ellipsis", emphasis = quiet,
-            when = {any = [
-              {compare = {source = {item = [level]}, value = "manage"}},
-              {all = [{compare = {source = {item = [level]}, value = "use"}}, {not = {compare = {source = {item = [kind]}, value = "channel"}}}]},
-            ]},
-            items = [
-              {form = {
-                id = "rename", when = {not = {compare = {source = {item = [kind]}, value = "direct"}}},
-                call = {method = update_conversation, set = [{to = [id], from = {input = []}}]}, load = {method = conversation, set = [{to = [], from = {input = []}}]},
-                initial = [{to = [name], from = {item = [name]}}, {to = [topic], from = {item = [topic]}}],
-                label = "Rename or set the topic", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [name]}, {path = [topic]}],
-              }},
-              {form = {
-                id = "topic", when = {compare = {source = {item = [kind]}, value = "direct"}},
-                call = {method = update_conversation, set = [{to = [id], from = {input = []}}]}, load = {method = conversation, set = [{to = [], from = {input = []}}]},
-                initial = [{to = [topic], from = {item = [topic]}}], label = "Set the topic", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [topic]}],
-              }},
-              {form = {
-                id = "add", when = {holds = {item = [my_membership]}},
-                call = {method = add_members, set = [{to = [conversation], from = {input = []}}]}, label = "Add people", icon = "user-plus", present = dialog, submit = "Add", fields = [{path = [members], help = "Pick the people."}],
-              }},
-              {form = {
-                id = "take-out", when = {all = [{holds = {item = [my_membership]}}, {compare = {source = {item = [level]}, value = "manage"}}]},
-                call = {method = remove_members, set = [{to = [conversation], from = {input = []}}]}, label = "Take people out", icon = "user-minus", emphasis = danger, present = dialog, submit = "Take out",
-                confirm = "Take these people out of the group?", fields = [{path = [members], help = "Pick the people."}],
-              }},
-              {action = {
-                id = "leave", when = {holds = {item = [my_membership]}},
-                call = {method = remove_members, set = [{to = [conversation], from = {input = []}}, {to = [members], from = {item = [my_membership]}}]},
-                label = "Leave group", icon = "log-out", emphasis = danger, confirm = "Leave this group?", then = {view = ""},
-              }},
-              {action = {
-                id = "archive", when = {not = {holds = {item = [archived]}}},
-                call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = true}]}, label = "Archive", icon = "archive",
-                confirm = "Archive this conversation?",
-                undo = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]},
-              }},
-              {action = {
-                id = "unarchive", when = {holds = {item = [archived]}},
-                call = {method = update_conversation, set = [{to = [id], from = {input = []}}, {to = [archived], from = false}]}, label = "Bring back", icon = "archive-restore",
-              }},
-              {action = {
-                id = "delete", when = {compare = {source = {item = [level]}, value = "manage"}},
-                call = {method = delete_conversation, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", emphasis = danger,
-                confirm = "Delete this conversation with all its messages?", then = {view = ""},
-              }},
-            ],
-          }},
-        ],
-      }},
-      {notice = {id = "archived", when = {holds = {item = [archived]}}, tone = info, text = "This conversation is archived."}},
-      {show = {id = "people", when = {holds = {item = [members]}}, display = {fields = [[members]]}}},
-      {collection = {
-        id = "messages", call = {method = messages, set = [{to = [conversation], from = {input = []}}]}, path = [messages], key = [id], layout = timeline,
-        page = {token = [before], next = [next]},
-        item = {title = [body], person = [author], time = [created_at], badges = [[replies], [reactions], [attachments]]},
-        open = {view = "message", input = {type = MessageId, set = [{to = [], from = {item = [id]}}]}, present = sheet},
-        actions = [
-          {link = {id = "replies", view = "thread", label = "Replies", icon = "messages-square", emphasis = quiet, input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}, present = sheet}},
-          {form = {
-            id = "react-message", when = {holds = {item = [can_react]}},
-            call = {method = react, set = [{to = [message], from = {item = [id]}}]}, label = "React", icon = "smile-plus", menu = true, present = dialog, fields = [{path = [emoji]}],
-          }},
-          {action = {
-            id = "delete-message", when = {holds = {item = [can_delete]}},
-            call = {method = delete_message, set = [{to = [], from = {item = [id]}}]}, label = "Delete", icon = "trash-2", emphasis = danger, menu = true,
-            confirm = "Delete this message?",
-          }},
-        ],
-        empty = "No messages yet.",
-      }},
-      {form = {
-        id = "write",
-        when = {all = [
-          {not = {holds = {item = [archived]}}},
-          {any = [{compare = {source = {item = [level]}, value = "use"}}, {compare = {source = {item = [level]}, value = "manage"}}]},
-        ]},
-        call = {method = post, set = [{to = [conversation], from = {input = []}}]}, label = "Write a message", icon = "send", emphasis = primary, present = inline, submit = "Send",
-        fields = [{path = [body], label = "Message", control = multiline, placeholder = "Write a message"}],
-      }},
-    ]}}}],
-  })
+  ) {{
+    <value call={conversation(input)} id="conversation">
+      <display fields={[]}>
+        <each>
+          <record id="head" groups={[]}>
+            <entry title="label" badges={["level"]} status="kind" subtitle="topic" />
+            <actions>
+              <button
+                call={mark_read(conversation = input, seq = item.last_seq)}
+                id="mark-read"
+                label="Mark read"
+                emphasis="quiet"
+                icon="check-check"
+                when={item.last_seq > 0}
+              />
+              <open
+                view="resource"
+                facet="rookery.access"
+                input={item.uri}
+                id="access"
+                label="Who has access"
+                emphasis="quiet"
+                icon="lock"
+              />
+              <menu
+                id="more"
+                label="More"
+                emphasis="quiet"
+                icon="ellipsis"
+                when={item.level == "manage" or (item.level == "use" and not (item.kind == "channel"))}
+              >
+                <form
+                  method="update_conversation"
+                  id="rename"
+                  label="Rename or set the topic"
+                  icon="pencil"
+                  load={conversation(input)}
+                  present="dialog"
+                  submit="Save"
+                  when={not (item.kind == "direct")}
+                >
+                  <bind field="id" value={input} />
+                  <input field="name" />
+                  <input field="topic" />
+                  <initial field="name" value={loaded.name} />
+                  <initial field="topic" value={loaded.topic} />
+                </form>
+                <form
+                  method="update_conversation"
+                  id="topic"
+                  label="Set the topic"
+                  icon="pencil"
+                  load={conversation(input)}
+                  present="dialog"
+                  submit="Save"
+                  when={item.kind == "direct"}
+                >
+                  <bind field="id" value={input} />
+                  <input field="topic" />
+                  <initial field="topic" value={loaded.topic} />
+                </form>
+                <form
+                  method="add_members"
+                  id="add"
+                  label="Add people"
+                  icon="user-plus"
+                  present="dialog"
+                  submit="Add"
+                  when={holds(item.my_membership)}
+                >
+                  <bind field="conversation" value={input} />
+                  <input field="members" help="Pick the people." />
+                </form>
+                <form
+                  method="remove_members"
+                  id="take-out"
+                  label="Take people out"
+                  confirm="Take these people out of the group?"
+                  emphasis="danger"
+                  icon="user-minus"
+                  present="dialog"
+                  submit="Take out"
+                  when={holds(item.my_membership) and item.level == "manage"}
+                >
+                  <bind field="conversation" value={input} />
+                  <input field="members" help="Pick the people." />
+                </form>
+                <button
+                  call={remove_members(conversation = input, members = item.my_membership)}
+                  id="leave"
+                  label="Leave group"
+                  confirm="Leave this group?"
+                  emphasis="danger"
+                  icon="log-out"
+                  when={holds(item.my_membership)}
+                >
+                  <success>
+                    <open view="" />
+                  </success>
+                </button>
+                <button
+                  call={update_conversation(id = input, archived = true)}
+                  id="archive"
+                  label="Archive"
+                  confirm="Archive this conversation?"
+                  icon="archive"
+                  undo={update_conversation(id = input, archived = false)}
+                  when={not holds(item.archived)}
+                />
+                <button
+                  call={update_conversation(id = input, archived = false)}
+                  id="unarchive"
+                  label="Bring back"
+                  icon="archive-restore"
+                  when={holds(item.archived)}
+                />
+                <button
+                  call={delete_conversation(input)}
+                  id="delete"
+                  label="Delete"
+                  confirm="Delete this conversation with all its messages?"
+                  emphasis="danger"
+                  icon="trash-2"
+                  when={item.level == "manage"}
+                >
+                  <success>
+                    <open view="" />
+                  </success>
+                </button>
+              </menu>
+            </actions>
+          </record>
+          <notice
+            id="archived"
+            text="This conversation is archived."
+            tone="info"
+            when={holds(item.archived)}
+          />
+          <value id="people" when={holds(item.members)}>
+            <display fields={["members"]} />
+          </value>
+          <collection
+            call={messages(conversation = input)}
+            id="messages"
+            empty="No messages yet."
+            key="id"
+            layout="timeline"
+            path="messages"
+          >
+            <entry
+              title="body"
+              badges={["replies", "reactions", "attachments"]}
+              person="author"
+              time="created_at"
+            />
+            <views.page next="next" token="before" />
+            <open view="message" input={item.id} type={MessageId} present="sheet" />
+            <actions>
+              <open
+                view="thread"
+                id="replies"
+                type={MessageQuery}
+                label="Replies"
+                emphasis="quiet"
+                icon="messages-square"
+                present="sheet"
+              >
+                <bind field="conversation" value={item.conversation} />
+                <bind field="thread" value={item.id} />
+              </open>
+              <form
+                method="react"
+                id="react-message"
+                label="React"
+                icon="smile-plus"
+                menu
+                present="dialog"
+                when={holds(item.can_react)}
+              >
+                <bind field="message" value={item.id} />
+                <input field="emoji" />
+              </form>
+              <button
+                call={delete_message(item.id)}
+                id="delete-message"
+                label="Delete"
+                confirm="Delete this message?"
+                emphasis="danger"
+                icon="trash-2"
+                menu
+                when={holds(item.can_delete)}
+              />
+            </actions>
+          </collection>
+          <form
+            method="post"
+            id="write"
+            label="Write a message"
+            emphasis="primary"
+            icon="send"
+            present="inline"
+            submit="Send"
+            when={not holds(item.archived) and (item.level == "use" or item.level == "manage")}
+          >
+            <bind field="conversation" value={input} />
+            <input field="body" label="Message" control="multiline" placeholder="Write a message" />
+          </form>
+        </each>
+      </display>
+    </value>
+  }}
 
-  view("message", {
-    title = "Message",
-    icon = "message-circle",
-    input = MessageId,
-    width = medium,
-    body = [{show = {id = "detail", call = {method = message, set = [{to = [], from = {input = []}}]}, display = {fields = [], each = [
-      {record = {id = "message", item = {title = [author], time = [created_at]}, groups = [],
-        actions = [
-          {link = {id = "replies", when = {not = {holds = {item = [thread]}}}, view = "thread", label = "Replies", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}}},
-          {link = {id = "thread", when = {holds = {item = [thread]}}, view = "thread", label = "Thread", icon = "messages-square", input = {type = MessageQuery, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [thread]}}]}}},
-          {form = {
-            id = "edit", when = {holds = {item = [can_edit]}},
-            call = {method = edit_message, set = [{to = [id], from = {input = []}}]}, load = {method = message, set = [{to = [], from = {input = []}}]},
-            initial = [{to = [body], from = {item = [body]}}], label = "Edit", icon = "pencil", present = dialog, submit = "Save", fields = [{path = [body], control = multiline}],
-          }},
-          {form = {
-            id = "react", when = {holds = {item = [can_react]}},
-            call = {method = react, set = [{to = [message], from = {input = []}}]}, label = "React", icon = "smile-plus", present = dialog, fields = [{path = [emoji]}],
-          }},
-          {action = {
-            id = "delete", when = {holds = {item = [can_delete]}},
-            call = {method = delete_message, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", emphasis = danger, confirm = "Delete this message?",
-          }},
-        ],
-      }},
-      {content = {id = "body", when = {holds = {item = [body]}}, path = [body]}},
-      {text = {id = "gone", when = {holds = {item = [deleted]}}, text = "Message deleted", role = caption}},
-      {collection = {
-        id = "attachments", when = {holds = {item = [attachments]}}, path = [attachments], key = [blob],
-        item = {title = [name], subtitle = [content_type], badges = [[size]]},
-        open = {facet = "rookery.blobs", view = "blob", input = {set = [{to = [], from = {item = [blob]}}]}},
-      }},
-      {collection = {
-        id = "reactions", when = {holds = {item = [reactions]}}, path = [reactions], key = [emoji],
-        item = {title = [emoji], badges = [[count]]},
-        actions = [{action = {
-          id = "unreact", when = {holds = {item = [mine]}},
-          call = {method = unreact, set = [{to = [message], from = {input = []}}, {to = [emoji], from = {item = [emoji]}}]}, label = "Remove my reaction", icon = "smile",
-        }}],
-      }},
-    ]}}}],
-  })
+  @display("Message")
+  message: view(name = "message", icon = "message-circle", input = MessageId, width = medium) {{
+    <value call={message(input)} id="detail">
+      <display fields={[]}>
+        <each>
+          <record id="message" groups={[]}>
+            <entry title="author" time="created_at" />
+            <actions>
+              <open
+                view="thread"
+                id="replies"
+                type={MessageQuery}
+                label="Replies"
+                icon="messages-square"
+                when={not holds(item.thread)}
+              >
+                <bind field="conversation" value={item.conversation} />
+                <bind field="thread" value={item.id} />
+              </open>
+              <open
+                view="thread"
+                id="thread"
+                type={MessageQuery}
+                label="Thread"
+                icon="messages-square"
+                when={holds(item.thread)}
+              >
+                <bind field="conversation" value={item.conversation} />
+                <bind field="thread" value={item.thread} />
+              </open>
+              <form
+                method="edit_message"
+                id="edit"
+                label="Edit"
+                icon="pencil"
+                load={message(input)}
+                present="dialog"
+                submit="Save"
+                when={holds(item.can_edit)}
+              >
+                <bind field="id" value={input} />
+                <input field="body" control="multiline" />
+                <initial field="body" value={loaded.body} />
+              </form>
+              <form
+                method="react"
+                id="react"
+                label="React"
+                icon="smile-plus"
+                present="dialog"
+                when={holds(item.can_react)}
+              >
+                <bind field="message" value={input} />
+                <input field="emoji" />
+              </form>
+              <button
+                call={delete_message(input)}
+                id="delete"
+                label="Delete"
+                confirm="Delete this message?"
+                emphasis="danger"
+                icon="trash-2"
+                when={holds(item.can_delete)}
+              />
+            </actions>
+          </record>
+          <content id="body" path="body" when={holds(item.body)} />
+          <text id="gone" text="Message deleted" role="caption" when={holds(item.deleted)} />
+          <collection id="attachments" key="blob" path="attachments" when={holds(item.attachments)}>
+            <entry title="name" badges={["size"]} subtitle="content_type" />
+            <open view="blob" facet="rookery.blobs" input={item.blob} />
+          </collection>
+          <collection id="reactions" key="emoji" path="reactions" when={holds(item.reactions)}>
+            <entry title="emoji" badges={["count"]} />
+            <actions>
+              <button
+                call={unreact(message = input, emoji = item.emoji)}
+                id="unreact"
+                label="Remove my reaction"
+                icon="smile"
+                when={holds(item.mine)}
+              />
+            </actions>
+          </collection>
+        </each>
+      </display>
+    </value>
+  }}
 
-  view("thread", {
-    title = "Replies",
-    icon = "messages-square",
-    input = MessageQuery,
-    width = medium,
-    body = [{show = {id = "root", when = {holds = {input = [thread]}}, call = {method = message, set = [{to = [], from = {input = [thread]}}]}, display = {fields = [], each = [
-      {record = {id = "author", item = {title = [author], time = [created_at]}, groups = []}},
-      {content = {id = "body", when = {holds = {item = [body]}}, path = [body]}},
-      {text = {id = "gone", when = {holds = {item = [deleted]}}, text = "Message deleted", role = caption}},
-      {collection = {
-        id = "replies", call = {method = messages, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}, path = [messages], key = [id], layout = timeline,
-        page = {token = [before], next = [next]},
-        item = {title = [body], person = [author], time = [created_at], badges = [[reactions], [attachments]]},
-        open = {view = "message", input = {type = MessageId, set = [{to = [], from = {item = [id]}}]}},
-        empty = "No replies yet.",
-      }},
-      {form = {
-        id = "reply", when = {holds = {item = [can_reply]}},
-        call = {method = post, set = [{to = [conversation], from = {item = [conversation]}}, {to = [thread], from = {item = [id]}}]}, label = "Reply", icon = "reply", emphasis = primary, present = inline, submit = "Reply",
-        fields = [{path = [body], label = "Reply", control = multiline, placeholder = "Write a reply"}],
-      }},
-    ]}}}],
-  })
+  @display("Replies")
+  thread: view(name = "thread", icon = "messages-square", input = MessageQuery, width = medium) {{
+    <value call={message(input.thread)} id="root" when={holds(input.thread)}>
+      <display fields={[]}>
+        <each>
+          <record id="author" groups={[]}>
+            <entry title="author" time="created_at" />
+          </record>
+          <content id="body" path="body" when={holds(item.body)} />
+          <text id="gone" text="Message deleted" role="caption" when={holds(item.deleted)} />
+          <collection
+            call={messages(conversation = item.conversation, thread = item.id)}
+            id="replies"
+            empty="No replies yet."
+            key="id"
+            layout="timeline"
+            path="messages"
+          >
+            <entry
+              title="body"
+              badges={["reactions", "attachments"]}
+              person="author"
+              time="created_at"
+            />
+            <views.page next="next" token="before" />
+            <open view="message" input={item.id} type={MessageId} />
+          </collection>
+          <form
+            method="post"
+            id="reply"
+            label="Reply"
+            emphasis="primary"
+            icon="reply"
+            present="inline"
+            submit="Reply"
+            when={holds(item.can_reply)}
+          >
+            <bind field="conversation" value={item.conversation} />
+            <bind field="thread" value={item.id} />
+            <input field="body" label="Reply" control="multiline" placeholder="Write a reply" />
+          </form>
+        </each>
+      </display>
+    </value>
+  }}
 
   nav("messages", {kind = page, title = "Channels", icon = "hash", purpose = browse, group = "Conversations", order = 20, entries = "channels", keywords = ["chat", "messages"],
     open = {view = "channels"}})

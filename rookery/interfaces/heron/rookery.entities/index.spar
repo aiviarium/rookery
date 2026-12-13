@@ -1,7 +1,7 @@
 // rookery.entities 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Entities.
@@ -224,21 +224,30 @@ rookery_entities: sparrow.facet("rookery.entities", version = "1.1.0", case = ca
   annotation("sparrow.category", "Data")
 
   // Things of every app, found by words, as far as the caller may view them.
-  view("", {
-    title = "Search",
-    summary = "Find documents, conversations, people and whatever else apps register, by what they are called or hold.",
+  @display("Search")
+  main: view(
+    name = "",
     icon = "search",
-    width = wide,
-    body = [{collection = {
-      id = "hits", call = {method = search}, path = [hits], key = [entity, uri], layout = table, density = compact,
-      page = {token = [after], next = [next]},
-      filters = [{path = [text], label = "Words", help = "What the things are called or hold."}, {path = [schemes], help = "Narrow to kinds of things, such as space or doc."}],
-      item = {title = [entity, title], subtitle = [entity, subtitle], time = [entity, updated_at]},
-      columns = [[entity, title], [entity, scheme], [entity, subtitle], [entity, space], [entity, updated_at], [snippet]],
-      empty = "Nothing matches. Try other words.",
-    }}],
+    summary = "Find documents, conversations, people and whatever else apps register, by what they are called or hold.",
     rest = "More",
-  })
+    width = wide,
+  ) {{
+    <collection
+      call={search()}
+      id="hits"
+      columns={["entity.title", "entity.scheme", "entity.subtitle", "entity.space", "entity.updated_at", "snippet"]}
+      density="compact"
+      empty="Nothing matches. Try other words."
+      key="entity.uri"
+      layout="table"
+      path="hits"
+    >
+      <entry title="entity.title" subtitle="entity.subtitle" time="entity.updated_at" />
+      <filter field="text" label="Words" help="What the things are called or hold." />
+      <filter field="schemes" help="Narrow to kinds of things, such as space or doc." />
+      <views.page next="next" token="after" />
+    </collection>
+  }}
 
   nav("search", {kind = page, title = "Search", icon = "search", purpose = browse, group = "Data", order = 500, keywords = ["find", "entities"],
     summary = "Find anything registered, by words.", open = {view = ""}})

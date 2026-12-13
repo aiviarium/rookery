@@ -1,7 +1,7 @@
 // rookery.services 1.4.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// Services and their revisions.
@@ -792,178 +792,449 @@ rookery_services_v1: sparrow.interface("rookery.services", version = "1.5.0", ca
 rookery_services: sparrow.facet("rookery.services", version = "1.5.0", case = camel, implements = rookery_services_v1) {
   annotation("sparrow.category", "Infrastructure")
 
-  view("", {
-    title = "Services",
+  @display("Services")
+  main: view(
+    name = "",
+    icon = "layers",
     summary = "The containers Rookery runs on your hosts: deploy, roll back, start, stop and follow them.",
-    icon = "layers",
-    width = wide,
     rest = "More",
-    state = [{name = "chosen", type = ServiceId, many = true}],
-    actions = [{form = {
-      id = "make", call = {method = services.create}, label = "Make a service", icon = "plus", emphasis = primary, present = sheet, submit = "Make",
-      then = {view = "service", input = {type = ServiceId, set = [{to = [], from = {item = [id]}}]}},
-    }}],
-    body = [{tabs = {id = "tabs", tabs = [
-      {id = "services", title = "Services", icon = "layers", body = [{collection = {
-        id = "all", call = {method = services.list}, path = [services], key = [id], layout = table, density = compact, query = [text],
-        page = {token = [after], next = [next]},
-        item = {title = [name], subtitle = [image], status = [state], time = [updated_at]},
-        columns = [[name], [state], [host], [image], [revision], [deployed], [updated_at]],
-        sort = [{path = [name], label = "Name"}, {path = [updated_at], label = "Updated", descending = true}],
-        select = {state = "chosen", many = true},
-        open = {view = "service", input = {type = ServiceId, set = [{to = [], from = {item = [id]}}]}},
-        actions = [
-          {action = {id = "start", call = {method = start, set = [{to = [], from = {item = [id]}}]}, label = "Start", icon = "play", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-          {action = {id = "restart", call = {method = restart, set = [{to = [], from = {item = [id]}}]}, label = "Restart", icon = "rotate-cw", menu = true, then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-          {action = {
-            id = "stop", call = {method = stop, set = [{to = [], from = {item = [id]}}]}, label = "Stop", icon = "square", emphasis = danger, menu = true,
-            confirm = "Stop this service's containers?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-          }},
-        ],
-        bulk = [
-          {action = {id = "start-chosen", call = {method = start, set = [{to = [], from = {item = [id]}}]}, label = "Start", icon = "play"}},
-          {action = {id = "restart-chosen", call = {method = restart, set = [{to = [], from = {item = [id]}}]}, label = "Restart", icon = "rotate-cw"}},
-          {action = {id = "stop-chosen", call = {method = stop, set = [{to = [], from = {item = [id]}}]}, label = "Stop", icon = "square", emphasis = danger, confirm = "Stop the containers of these services?"}},
-        ],
-        empty = "No service yet: make one on a host that runs Docker.",
-      }}]},
-      {id = "hosts", title = "Hosts that can run services", icon = "server", body = [
-        {text = {id = "hosts-help", text = "Hosts whose profile holds docker/engine. Open one to see its volumes."}},
-        {collection = {
-          id = "hosts-list", call = {method = hosts}, key = [host], layout = table, density = compact,
-          item = {title = [name]},
-          columns = [[name], [host], [level]],
-          open = {view = "volumes", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
-          empty = "No host runs Docker: add docker/engine to a host's profile.",
-        }},
-      ]},
-    ]}}],
-  })
+    width = wide,
+  ) {{
+    <state id="chosen" type={List(ServiceId)} />
+    <actions>
+      <form
+        method="services.create"
+        id="make"
+        label="Make a service"
+        emphasis="primary"
+        icon="plus"
+        present="sheet"
+        submit="Make"
+      >
+        <success>
+          <open view="service" input={result.id} type={ServiceId} />
+        </success>
+      </form>
+    </actions>
 
-  view("service", {
-    title = "Service",
-    summary = "One service: how it is doing, its containers and logs as they come, and its revisions.",
+    <reactive.tabs id="tabs">
+      <reactive.tab id="services" title="Services" icon="layers">
+        <collection
+          call={services.list()}
+          id="all"
+          columns={["name", "state", "host", "image", "revision", "deployed", "updated_at"]}
+          density="compact"
+          empty="No service yet: make one on a host that runs Docker."
+          key="id"
+          layout="table"
+          path="services"
+          query="text"
+          select={chosen}
+          many
+        >
+          <entry title="name" status="state" subtitle="image" time="updated_at" />
+          <sort field="name" label="Name" />
+          <sort field="updated_at" label="Updated" descending />
+          <views.page next="next" token="after" />
+          <open view="service" input={item.id} type={ServiceId} />
+          <actions>
+            <button call={start(item.id)} id="start" label="Start" icon="play">
+              <success>
+                <open view="job" facet="rookery.jobs" input={result.id} />
+              </success>
+            </button>
+            <button call={restart(item.id)} id="restart" label="Restart" icon="rotate-cw" menu>
+              <success>
+                <open view="job" facet="rookery.jobs" input={result.id} />
+              </success>
+            </button>
+            <button
+              call={stop(item.id)}
+              id="stop"
+              label="Stop"
+              confirm="Stop this service's containers?"
+              emphasis="danger"
+              icon="square"
+              menu
+            >
+              <success>
+                <open view="job" facet="rookery.jobs" input={result.id} />
+              </success>
+            </button>
+          </actions>
+          <bulk>
+            <button call={start(item.id)} id="start-chosen" label="Start" icon="play" />
+            <button call={restart(item.id)} id="restart-chosen" label="Restart" icon="rotate-cw" />
+            <button
+              call={stop(item.id)}
+              id="stop-chosen"
+              label="Stop"
+              confirm="Stop the containers of these services?"
+              emphasis="danger"
+              icon="square"
+            />
+          </bulk>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="hosts" title="Hosts that can run services" icon="server">
+        <text
+          id="hosts-help"
+          text="Hosts whose profile holds docker/engine. Open one to see its volumes."
+        />
+        <collection
+          call={hosts()}
+          id="hosts-list"
+          columns={["name", "host", "level"]}
+          density="compact"
+          empty="No host runs Docker: add docker/engine to a host's profile."
+          key="host"
+          layout="table"
+        >
+          <entry title="name" />
+          <open view="volumes" input={item.host} type={HostId} />
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
+
+  @display("Service")
+  service: view(
+    name = "service",
     icon = "layers",
+    summary = "One service: how it is doing, its containers and logs as they come, and its revisions.",
     input = ServiceId,
     width = wide,
-    actions = [
-      {form = {
-        id = "deploy", call = {method = deploy, set = [{to = [id], from = {input = []}}]}, label = "Deploy", icon = "rocket", emphasis = primary, present = dialog, submit = "Deploy",
-        then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {action = {id = "restart", call = {method = restart, set = [{to = [], from = {input = []}}]}, label = "Restart", icon = "rotate-cw", emphasis = secondary, then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {action = {id = "start", call = {method = start, set = [{to = [], from = {input = []}}]}, label = "Start", icon = "play", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}}}},
-        {form = {
-          id = "rollback", call = {method = rollback, set = [{to = [id], from = {input = []}}]}, label = "Roll back", icon = "undo-2", present = dialog, submit = "Roll back",
-          confirm = "Deploy an earlier revision now?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {form = {id = "shell", call = {method = terminal, set = [{to = [id], from = {input = []}}]}, label = "Open a shell", icon = "terminal", present = dialog, submit = "Open"}},
-        {form = {
-          id = "rename", call = {method = services.update, set = [{to = [id], from = {input = []}}]}, load = {method = services.service, set = [{to = [], from = {input = []}}]},
-          initial = [{to = [name], from = {item = [name]}}], label = "Rename", icon = "pencil", present = dialog, submit = "Rename", fields = [{path = [name]}],
-        }},
-        {action = {
-          id = "stop", call = {method = stop, set = [{to = [], from = {input = []}}]}, label = "Stop", icon = "square", emphasis = danger,
-          confirm = "Stop this service's containers?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {form = {
-          id = "remove", call = {method = services.remove, set = [{to = [id], from = {input = []}}]}, label = "Remove", icon = "trash-2", emphasis = danger, present = dialog, submit = "Remove",
-          confirm = "Take this service down and forget it, with its revisions?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-        }},
-      ]}},
-    ],
-    body = [
-      {show = {id = "service", call = {method = services.service, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {notice = {id = "problem", tone = critical, title = "Something is wrong", text = "See the problem below.", when = {holds = {item = [problem]}}}},
-        {record = {id = "head", item = {title = [name], subtitle = [image], status = [state], time = [updated_at]}, groups = [{fields = [[host], [revision], [deployed], [created_at], [updated_at], [level]], columns = 3}, {title = "Problem", fields = [[problem]]}]}},
-        {stack = {id = "links", axis = horizontal, wrap = true, body = [
-          {link = {id = "spec", view = "revision", label = "Spec: read and edit", icon = "file-pen", emphasis = quiet, input = {type = RevisionAt, set = [{to = [id], from = {item = [id]}}, {to = [revision], from = {item = [revision]}}]}}},
-          {link = {id = "volumes", view = "volumes", label = "Volumes on its host", icon = "hard-drive", emphasis = quiet, input = {type = HostId, set = [{to = [], from = {item = [host]}}]}}},
-        ]}},
-      ]}}},
-      {tabs = {id = "tabs", tabs = [
-        {id = "containers", title = "Containers", icon = "container", body = [{collection = {
-          id = "container-list", call = {method = status, set = [{to = [], from = {input = []}}]}, path = [containers], key = [name], layout = table, density = compact,
-          item = {title = [name], subtitle = [image], status = [state], summary = [status]},
-          columns = [[name], [state], [health], [status], [image], [ports]],
-          empty = "No container runs: deploy the service, or start it.",
-        }}]},
-        {id = "log", title = "Log", icon = "scroll-text", body = [{collection = {
-          id = "log-lines", call = {method = logs, set = [{to = [id], from = {input = []}}, {to = [tail], from = 200}, {to = [follow], from = true}]}, layout = log,
-          item = {title = [text], time = [at], status = [level], subtitle = [step]},
-          empty = "No log lines yet.",
-        }}]},
-        {id = "revisions", title = "Revisions", icon = "history", body = [
-          {text = {id = "revisions-help", text = "Every save of the spec is a revision, newest first. Deploying puts one on the host."}},
-          {collection = {
-            id = "revision-list", call = {method = revisions, set = [{to = [id], from = {input = []}}]}, key = [revision], layout = table, density = compact,
-            item = {title = [revision], subtitle = [note], time = [at], person = [by]},
-            columns = [[revision], [note], [at], [by]],
-            open = {view = "revision", input = {type = RevisionAt, set = [{to = [id], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}},
-            actions = [{action = {
-              id = "deploy-revision", call = {method = rollback, set = [{to = [id], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}, label = "Deploy this revision", icon = "undo-2", menu = true,
-              confirm = "Deploy this revision now?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-            }}],
-            empty = "This service has no earlier revision.",
-          }},
-        ]},
-      ]}},
-    ],
-  })
+  ) {{
+    <actions>
+      <form
+        method="deploy"
+        id="deploy"
+        label="Deploy"
+        emphasis="primary"
+        icon="rocket"
+        present="dialog"
+        submit="Deploy"
+      >
+        <bind field="id" value={input} />
+        <success>
+          <open view="job" facet="rookery.jobs" input={result.id} />
+        </success>
+      </form>
+      <button
+        call={restart(input)}
+        id="restart"
+        label="Restart"
+        emphasis="secondary"
+        icon="rotate-cw"
+      >
+        <success>
+          <open view="job" facet="rookery.jobs" input={result.id} />
+        </success>
+      </button>
+      <menu id="more" label="More" icon="ellipsis">
+        <button call={start(input)} id="start" label="Start" icon="play">
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </button>
+        <form
+          method="rollback"
+          id="rollback"
+          label="Roll back"
+          confirm="Deploy an earlier revision now?"
+          icon="undo-2"
+          present="dialog"
+          submit="Roll back"
+        >
+          <bind field="id" value={input} />
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </form>
+        <form
+          method="terminal"
+          id="shell"
+          label="Open a shell"
+          icon="terminal"
+          present="dialog"
+          submit="Open"
+        >
+          <bind field="id" value={input} />
+        </form>
+        <form
+          method="services.update"
+          id="rename"
+          label="Rename"
+          icon="pencil"
+          load={services.service(input)}
+          present="dialog"
+          submit="Rename"
+        >
+          <bind field="id" value={input} />
+          <input field="name" />
+          <initial field="name" value={loaded.name} />
+        </form>
+        <button
+          call={stop(input)}
+          id="stop"
+          label="Stop"
+          confirm="Stop this service's containers?"
+          emphasis="danger"
+          icon="square"
+        >
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </button>
+        <form
+          method="services.remove"
+          id="remove"
+          label="Remove"
+          confirm="Take this service down and forget it, with its revisions?"
+          emphasis="danger"
+          icon="trash-2"
+          present="dialog"
+          submit="Remove"
+        >
+          <bind field="id" value={input} />
+          <success>
+            <open view="job" facet="rookery.jobs" input={result.id} />
+          </success>
+        </form>
+      </menu>
+    </actions>
 
-  view("revision", {
-    title = "Service revision",
-    summary = "A service's spec as it was at one revision.",
+    <value call={services.service(input)} id="service">
+      <display>
+        <each>
+          <notice
+            id="problem"
+            title="Something is wrong"
+            text="See the problem below."
+            tone="critical"
+            when={holds(item.problem)}
+          />
+          <record id="head">
+            <entry title="name" status="state" subtitle="image" time="updated_at" />
+            <views.group
+              columns={3}
+              fields={["host", "revision", "deployed", "created_at", "updated_at", "level"]}
+            />
+            <views.group title="Problem" fields={["problem"]} />
+          </record>
+          <stack id="links" axis="horizontal" wrap>
+            <open
+              view="revision"
+              id="spec"
+              type={RevisionAt}
+              label="Spec: read and edit"
+              emphasis="quiet"
+              icon="file-pen"
+            >
+              <bind field="id" value={item.id} />
+              <bind field="revision" value={item.revision} />
+            </open>
+            <open
+              view="volumes"
+              input={item.host}
+              id="volumes"
+              type={HostId}
+              label="Volumes on its host"
+              emphasis="quiet"
+              icon="hard-drive"
+            />
+          </stack>
+        </each>
+      </display>
+    </value>
+    <reactive.tabs id="tabs">
+      <reactive.tab id="containers" title="Containers" icon="container">
+        <collection
+          call={status(input)}
+          id="container-list"
+          columns={["name", "state", "health", "status", "image", "ports"]}
+          density="compact"
+          empty="No container runs: deploy the service, or start it."
+          key="name"
+          layout="table"
+          path="containers"
+        >
+          <entry title="name" status="state" subtitle="image" summary="status" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="log" title="Log" icon="scroll-text">
+        <collection
+          call={logs(id = input, tail = 200, follow = true)}
+          id="log-lines"
+          empty="No log lines yet."
+          layout="log"
+        >
+          <entry title="text" status="level" subtitle="step" time="at" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="revisions" title="Revisions" icon="history">
+        <text
+          id="revisions-help"
+          text="Every save of the spec is a revision, newest first. Deploying puts one on the host."
+        />
+        <collection
+          call={revisions(id = input)}
+          id="revision-list"
+          columns={["revision", "note", "at", "by"]}
+          density="compact"
+          empty="This service has no earlier revision."
+          key="revision"
+          layout="table"
+        >
+          <entry title="revision" person="by" subtitle="note" time="at" />
+          <open view="revision" type={RevisionAt}>
+            <bind field="id" value={input} />
+            <bind field="revision" value={item.revision} />
+          </open>
+          <actions>
+            <button
+              call={rollback(id = input, revision = item.revision)}
+              id="deploy-revision"
+              label="Deploy this revision"
+              confirm="Deploy this revision now?"
+              icon="undo-2"
+              menu
+            >
+              <success>
+                <open view="job" facet="rookery.jobs" input={result.id} />
+              </success>
+            </button>
+          </actions>
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
+
+  @display("Service revision")
+  revision: view(
+    name = "revision",
     icon = "file-pen",
+    summary = "A service's spec as it was at one revision.",
     input = RevisionAt,
     width = wide,
-    actions = [
-      {form = {
-        id = "save", call = {method = put, set = [{to = [id], from = {input = [id]}}]}, load = {method = revision, set = [{to = [], from = {input = []}}]},
-        initial = [{to = [base], from = {item = [revision]}}, {to = [spec], from = {item = [spec]}}],
-        label = "Save a new revision from this one", icon = "file-pen", emphasis = primary, present = sheet, submit = "Save",
-        then = {view = "revision", input = {type = RevisionAt, set = [{to = [id], from = {item = [service]}}, {to = [revision], from = {item = [revision]}}]}},
-      }},
-      {action = {
-        id = "deploy", call = {method = rollback, set = [{to = [id], from = {input = [id]}}, {to = [revision], from = {input = [revision]}}]}, label = "Deploy this revision", icon = "undo-2", emphasis = secondary,
-        confirm = "Deploy this revision now?", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-      }},
-    ],
-    body = [{record = {
-      id = "revision", call = {method = revision, set = [{to = [], from = {input = []}}]}, item = {title = [revision], subtitle = [note], time = [at], person = [by]},
-      groups = [{title = "Revision", fields = [[service], [revision], [at], [by], [note]]}, {title = "Spec", fields = [[spec]]}],
-    }}],
-  })
+  ) {{
+    <actions>
+      <form
+        method="put"
+        id="save"
+        label="Save a new revision from this one"
+        emphasis="primary"
+        icon="file-pen"
+        load={revision(input)}
+        present="sheet"
+        submit="Save"
+      >
+        <bind field="id" value={input.id} />
+        <initial field="base" value={loaded.revision} />
+        <initial field="spec" value={loaded.spec} />
+        <success>
+          <open view="revision" type={RevisionAt}>
+            <bind field="id" value={result.service} />
+            <bind field="revision" value={result.revision} />
+          </open>
+        </success>
+      </form>
+      <button
+        call={rollback(id = input.id, revision = input.revision)}
+        id="deploy"
+        label="Deploy this revision"
+        confirm="Deploy this revision now?"
+        emphasis="secondary"
+        icon="undo-2"
+      >
+        <success>
+          <open view="job" facet="rookery.jobs" input={result.id} />
+        </success>
+      </button>
+    </actions>
 
-  view("volumes", {
-    title = "Volumes",
-    summary = "The Docker volumes of one host that Rookery manages, and the ones it finds.",
+    <record call={revision(input)} id="revision">
+      <entry title="revision" person="by" subtitle="note" time="at" />
+      <views.group title="Revision" fields={["service", "revision", "at", "by", "note"]} />
+      <views.group title="Spec" fields={["spec"]} />
+    </record>
+  }}
+
+  @display("Volumes")
+  volumes: view(
+    name = "volumes",
     icon = "hard-drive",
+    summary = "The Docker volumes of one host that Rookery manages, and the ones it finds.",
     input = HostId,
     width = wide,
-    actions = [
-      {form = {id = "make", call = {method = volumes.create, set = [{to = [host], from = {input = []}}]}, label = "Make a volume", icon = "plus", emphasis = primary, present = dialog, submit = "Make"}},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [{form = {
-        id = "prune", call = {method = prune, set = [{to = [host], from = {input = []}}]}, label = "Remove unused volumes", icon = "eraser", emphasis = danger, present = dialog, submit = "Remove",
-        confirm = "Remove Rookery's volumes that nothing mounts? With the dry run on, it only lists them.", result = {},
-      }}]}},
-    ],
-    body = [{collection = {
-      id = "volumes", call = {method = volumes.list, set = [{to = [host], from = {input = []}}, {to = [all], from = true}, {to = [sizes], from = true}]}, key = [name], layout = table, density = compact, search = true,
-      item = {title = [name], subtitle = [driver], time = [created_at]},
-      columns = [[name], [managed], [size_bytes], [services], [containers], [keep], [created_at]],
-      sort = [{path = [name], label = "Name"}, {path = [size_bytes], label = "Size", descending = true}],
-      actions = [
-        {form = {id = "keep", call = {method = volumes.update, set = [{to = [host], from = {input = []}}, {to = [name], from = {item = [name]}}]}, label = "Keep or let go", icon = "lock", menu = true, present = dialog, submit = "Save"}},
-        {action = {
-          id = "remove", call = {method = volumes.remove, set = [{to = [host], from = {input = []}}, {to = [name], from = {item = [name]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true,
-          confirm = "Remove this volume and its data? Refused while a container or a deployed revision mounts it.",
-        }},
-      ],
-      empty = "This host has no volume.",
-    }}],
-  })
+  ) {{
+    <actions>
+      <form
+        method="volumes.create"
+        id="make"
+        label="Make a volume"
+        emphasis="primary"
+        icon="plus"
+        present="dialog"
+        submit="Make"
+      >
+        <bind field="host" value={input} />
+      </form>
+      <menu id="more" label="More" icon="ellipsis">
+        <form
+          method="prune"
+          id="prune"
+          label="Remove unused volumes"
+          confirm="Remove Rookery's volumes that nothing mounts? With the dry run on, it only lists them."
+          emphasis="danger"
+          icon="eraser"
+          present="dialog"
+          submit="Remove"
+        >
+          <bind field="host" value={input} />
+          <result />
+        </form>
+      </menu>
+    </actions>
+
+    <collection
+      call={volumes.list(host = input, all = true, sizes = true)}
+      id="volumes"
+      columns={["name", "managed", "size_bytes", "services", "containers", "keep", "created_at"]}
+      density="compact"
+      empty="This host has no volume."
+      key="name"
+      layout="table"
+      search
+    >
+      <entry title="name" subtitle="driver" time="created_at" />
+      <sort field="name" label="Name" />
+      <sort field="size_bytes" label="Size" descending />
+      <actions>
+        <form
+          method="volumes.update"
+          id="keep"
+          label="Keep or let go"
+          icon="lock"
+          menu
+          present="dialog"
+          submit="Save"
+        >
+          <bind field="host" value={input} />
+          <bind field="name" value={item.name} />
+        </form>
+        <button
+          call={volumes.remove(host = input, name = item.name)}
+          id="remove"
+          label="Remove"
+          confirm="Remove this volume and its data? Refused while a container or a deployed revision mounts it."
+          emphasis="danger"
+          icon="trash-2"
+          menu
+        />
+      </actions>
+    </collection>
+  }}
 
   nav("services", {kind = page, entries = "all", title = "Services", icon = "layers", purpose = operate, group = "Infrastructure", order = 140, keywords = ["containers", "docker", "deploy"],
     summary = "The containers Rookery runs on your hosts.", open = {view = ""}})

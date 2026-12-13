@@ -1,7 +1,7 @@
 // rookery.server 1.14.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// The server itself.
@@ -378,101 +378,220 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.15.0", case 
 rookery_server: sparrow.facet("rookery.server", version = "1.15.0", case = camel, implements = rookery_server_v1) {
   annotation("sparrow.category", "Operations")
 
-  view("", {
-    title = "Server",
-    summary = "This Rookery server: what is wrong with it, its version and upgrades, its backups and its address.",
+  @display("Server")
+  main: view(
+    name = "",
     icon = "server-cog",
-    width = wide,
+    summary = "This Rookery server: what is wrong with it, its version and upgrades, its backups and its address.",
     rest = "More",
-    actions = [
-      {action = {id = "check-release", call = {method = check_release}, label = "Look for a new release", icon = "refresh-cw", emphasis = secondary}},
-      {action = {id = "backup", call = {method = backup}, label = "Back up now and download", icon = "download", emphasis = secondary}},
-    ],
-    body = [
-      {show = {id = "status", call = {method = status}, display = {each = [
-        {notice = {
-          id = "newer", tone = info, title = "A new release is available", text = "Upgrade the server from the Version tab. It restarts, and rolls back if the new program does not come up healthy.",
-          when = {compare = {source = {item = [release, newer]}, value = true}},
-        }},
-        {grid = {id = "glance", tile = narrow, body = [
-          {metric = {id = "running-version", label = "Running", path = [version]}},
-          {metric = {id = "newest", label = "Newest release", path = [release, latest]}},
-          {metric = {id = "platform", label = "Platform", path = [os]}},
-          {metric = {id = "auto", label = "Upgrades itself", path = [auto_upgrade]}},
-        ]}},
-      ]}}},
-      {tabs = {id = "tabs", tabs = [
-        {id = "health", title = "Health", icon = "heart-pulse", body = [
-          {text = {id = "health-help", text = "What is wrong with the installation, errors first. An empty list is a healthy one."}},
-          {collection = {
-            id = "findings", call = {method = health}, path = [findings], layout = table, density = compact,
-            item = {title = [message], subtitle = [subject], status = [level]},
-            columns = [[level], [subject], [message]],
-            empty = "Nothing is wrong.",
-          }},
-          {section = {id = "problems-section", title = "Logged problems", summary = "The last warnings and errors the server logged, newest first.", collapsed = true, body = [{collection = {
-            id = "problems", call = {method = problems}, layout = table, density = compact,
-            item = {title = [message], subtitle = [level], time = [at]},
-            columns = [[at], [level], [message], [attrs]],
-            empty = "The server logged no warning or error.",
-          }}]}},
-        ]},
-        {id = "version", title = "Version", icon = "package", body = [{show = {id = "version-status", call = {method = status}, display = {each = [
-          {record = {
-            id = "running", item = {title = [version], subtitle = [os]},
-            groups = [{title = "Running", fields = [[version], [os], [arch], [can_upgrade]]}, {title = "Newest release", fields = [[release]]}, {title = "Last upgrade", fields = [[upgrade]]}],
-            actions = [
-              {form = {
-                id = "upgrade", call = {method = upgrade}, label = "Upgrade the server", icon = "rocket", emphasis = primary, present = dialog, submit = "Upgrade",
-                confirm = "Upgrade the server now? It restarts, and rolls back if the new program does not come up healthy.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-              }},
-              {action = {
-                id = "auto-on", call = {method = set_auto_upgrade, set = [{to = [], from = true}]}, label = "Upgrade by itself", icon = "toggle-right",
-                when = {not = {compare = {source = {item = [auto_upgrade]}, value = true}}},
-              }},
-              {action = {
-                id = "auto-off", call = {method = set_auto_upgrade, set = [{to = [], from = false}]}, label = "Stop upgrading by itself", icon = "toggle-left",
-                when = {compare = {source = {item = [auto_upgrade]}, value = true}},
-              }},
-            ],
-          }},
-        ]}}}]},
-        {id = "backups", title = "Backups", icon = "archive", body = [
-          {text = {id = "backups-help", text = "Consistent copies of Rookery's state in the server's backups folder, newest first. They hold secrets: keep them safe."}},
-          {collection = {
-            id = "backup-list", call = {method = backups}, key = [name], layout = table, density = compact,
-            item = {title = [name], time = [created_at]},
-            columns = [[name], [size], [created_at]],
-            commands = [{form = {id = "upload", call = {method = upload_backup}, label = "Upload a backup", icon = "upload", present = dialog, submit = "Upload"}}],
-            actions = [
-              {action = {id = "download", call = {method = download_backup, set = [{to = [name], from = {item = [name]}}]}, label = "Download", icon = "download", menu = true}},
-              {form = {
-                id = "restore", call = {method = restore_backup, set = [{to = [name], from = {item = [name]}}]}, label = "Restore", icon = "history", emphasis = danger, menu = true, present = dialog, submit = "Restore",
-                confirm = "Restore this backup? The state and the keys go back, and the server stops and starts again.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-              }},
-            ],
-            empty = "The backups folder holds no backup.",
-          }},
-        ]},
-        {id = "address", title = "Address", icon = "globe", body = [
-          {text = {id = "address-help", text = "Where people, hosts and machines reach the hub and the identity provider."}},
-          {record = {
-            id = "reached", call = {method = status}, path = [network], groups = [{title = "Reached at", fields = [[edge], [hub], [connect], [relay]]}],
-            actions = [
-              {form = {
-                id = "edge", call = {method = set_edge_address}, label = "Change the edge address", icon = "pencil", emphasis = danger, present = dialog, submit = "Change",
-                confirm = "Change the edge address? The server installs again with it and restarts.", then = {view = "job", facet = "rookery.jobs", input = {set = [{to = [], from = {item = [id]}}]}},
-              }},
-              {form = {
-                id = "move", call = {method = move}, label = "Move the server to another address", icon = "move", emphasis = danger, present = dialog, submit = "Move",
-                confirm = "Tell every connected host the new hub address? Hosts that are not connected keep the old one.", result = {},
-              }},
-            ],
-          }},
-        ]},
-      ]}},
-    ],
-  })
+    width = wide,
+  ) {{
+    <actions>
+      <button
+        call={check_release()}
+        id="check-release"
+        label="Look for a new release"
+        emphasis="secondary"
+        icon="refresh-cw"
+      />
+      <button
+        call={backup()}
+        id="backup"
+        label="Back up now and download"
+        emphasis="secondary"
+        icon="download"
+      />
+    </actions>
+
+    <value call={status()} id="status">
+      <display>
+        <each>
+          <notice
+            id="newer"
+            title="A new release is available"
+            text="Upgrade the server from the Version tab. It restarts, and rolls back if the new program does not come up healthy."
+            tone="info"
+            when={item.release.newer == true}
+          />
+          <grid id="glance" tile="narrow">
+            <metric id="running-version" label="Running" path="version" />
+            <metric id="newest" label="Newest release" path="release.latest" />
+            <metric id="platform" label="Platform" path="os" />
+            <metric id="auto" label="Upgrades itself" path="auto_upgrade" />
+          </grid>
+        </each>
+      </display>
+    </value>
+    <reactive.tabs id="tabs">
+      <reactive.tab id="health" title="Health" icon="heart-pulse">
+        <text
+          id="health-help"
+          text="What is wrong with the installation, errors first. An empty list is a healthy one."
+        />
+        <collection
+          call={health()}
+          id="findings"
+          columns={["level", "subject", "message"]}
+          density="compact"
+          empty="Nothing is wrong."
+          layout="table"
+          path="findings"
+        >
+          <entry title="message" status="level" subtitle="subject" />
+        </collection>
+        <views.section
+          id="problems-section"
+          title="Logged problems"
+          collapsed
+          summary="The last warnings and errors the server logged, newest first."
+        >
+          <collection
+            call={problems()}
+            id="problems"
+            columns={["at", "level", "message", "attrs"]}
+            density="compact"
+            empty="The server logged no warning or error."
+            layout="table"
+          >
+            <entry title="message" subtitle="level" time="at" />
+          </collection>
+        </views.section>
+      </reactive.tab>
+      <reactive.tab id="version" title="Version" icon="package">
+        <value call={status()} id="version-status">
+          <display>
+            <each>
+              <record id="running">
+                <entry title="version" subtitle="os" />
+                <views.group title="Running" fields={["version", "os", "arch", "can_upgrade"]} />
+                <views.group title="Newest release" fields={["release"]} />
+                <views.group title="Last upgrade" fields={["upgrade"]} />
+                <actions>
+                  <form
+                    method="upgrade"
+                    id="upgrade"
+                    label="Upgrade the server"
+                    confirm="Upgrade the server now? It restarts, and rolls back if the new program does not come up healthy."
+                    emphasis="primary"
+                    icon="rocket"
+                    present="dialog"
+                    submit="Upgrade"
+                  >
+                    <success>
+                      <open view="job" facet="rookery.jobs" input={result.id} />
+                    </success>
+                  </form>
+                  <button
+                    call={set_auto_upgrade(true)}
+                    id="auto-on"
+                    label="Upgrade by itself"
+                    icon="toggle-right"
+                    when={not (item.auto_upgrade == true)}
+                  />
+                  <button
+                    call={set_auto_upgrade(false)}
+                    id="auto-off"
+                    label="Stop upgrading by itself"
+                    icon="toggle-left"
+                    when={item.auto_upgrade == true}
+                  />
+                </actions>
+              </record>
+            </each>
+          </display>
+        </value>
+      </reactive.tab>
+      <reactive.tab id="backups" title="Backups" icon="archive">
+        <text
+          id="backups-help"
+          text="Consistent copies of Rookery's state in the server's backups folder, newest first. They hold secrets: keep them safe."
+        />
+        <collection
+          call={backups()}
+          id="backup-list"
+          columns={["name", "size", "created_at"]}
+          density="compact"
+          empty="The backups folder holds no backup."
+          key="name"
+          layout="table"
+        >
+          <entry title="name" time="created_at" />
+          <actions>
+            <button
+              call={download_backup(name = item.name)}
+              id="download"
+              label="Download"
+              icon="download"
+              menu
+            />
+            <form
+              method="restore_backup"
+              id="restore"
+              label="Restore"
+              confirm="Restore this backup? The state and the keys go back, and the server stops and starts again."
+              emphasis="danger"
+              icon="history"
+              menu
+              present="dialog"
+              submit="Restore"
+            >
+              <bind field="name" value={item.name} />
+              <success>
+                <open view="job" facet="rookery.jobs" input={result.id} />
+              </success>
+            </form>
+          </actions>
+          <commands>
+            <form
+              method="upload_backup"
+              id="upload"
+              label="Upload a backup"
+              icon="upload"
+              present="dialog"
+              submit="Upload"
+            />
+          </commands>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="address" title="Address" icon="globe">
+        <text
+          id="address-help"
+          text="Where people, hosts and machines reach the hub and the identity provider."
+        />
+        <record call={status()} id="reached" path="network">
+          <views.group title="Reached at" fields={["edge", "hub", "connect", "relay"]} />
+          <actions>
+            <form
+              method="set_edge_address"
+              id="edge"
+              label="Change the edge address"
+              confirm="Change the edge address? The server installs again with it and restarts."
+              emphasis="danger"
+              icon="pencil"
+              present="dialog"
+              submit="Change"
+            >
+              <success>
+                <open view="job" facet="rookery.jobs" input={result.id} />
+              </success>
+            </form>
+            <form
+              method="move"
+              id="move"
+              label="Move the server to another address"
+              confirm="Tell every connected host the new hub address? Hosts that are not connected keep the old one."
+              emphasis="danger"
+              icon="move"
+              present="dialog"
+              submit="Move"
+            >
+              <result />
+            </form>
+          </actions>
+        </record>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   nav("server", {kind = page, title = "Server", icon = "server-cog", purpose = configure, group = "Operations", order = 700, keywords = ["upgrade", "backup", "health", "address"],
     summary = "Health, version, backups and address of this server.", open = {view = ""}})

@@ -1,7 +1,7 @@
 // rookery.host 1.21.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// The host itself.
@@ -2306,483 +2306,1147 @@ rookery_host: sparrow.facet("rookery.host", version = "1.26.0", case = camel, im
   // The host's overview: how it is doing and what to do with it. The host removes the link `desktop-link` where it has
   // no desktop, and the node `docker` where docker/engine is not applied
   // (rookery.clients.views.host_views_follow_features).
-  view("", {
-    title = "Overview",
-    summary = "System health, resource usage and connection details.",
+  @display("Overview")
+  main: view(
+    name = "",
     icon = "gauge",
-    width = wide,
-    actions = [
-      {link = {id = "terminal-link", view = "terminal", label = "Open a terminal", icon = "terminal", emphasis = primary}},
-      {link = {id = "desktop-link", view = "desktop", label = "Open the desktop", icon = "monitor", emphasis = secondary}},
-      {form = {
-        id = "run", call = {method = exec}, label = "Run a command", icon = "play", emphasis = secondary, present = dialog, submit = "Run",
-        fields = [{path = [command], placeholder = "uname"}, {path = [cwd]}],
-        result = {fields = [[exit_code], [stdout_text], [stderr_text]]},
-      }},
-      {menu = {id = "update", label = "Update", icon = "package-check", items = [
-        {action = {
-          id = "upgrade", call = {method = host.update}, label = "Upgrade system packages", icon = "package-check",
-          confirm = "Upgrade this host's packages with apt, as root? It goes on in a terminal that stays after you leave.",
-          then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
-        }},
-        {form = {
-          id = "update-rookeryd", call = {method = update_rookeryd}, label = "Update rookeryd", icon = "download", present = dialog, submit = "Update",
-          confirm = "Replace rookeryd with the server's build? It restarts once the call is answered.",
-        }},
-        {form = {
-          id = "run-as", call = {method = exec_privileged}, label = "Run a command as another account", icon = "shield", present = dialog, submit = "Run",
-          result = {fields = [[exit_code], [stdout_text], [stderr_text]]},
-        }},
-      ]}},
-      {menu = {id = "power", label = "Power", icon = "power", emphasis = danger, items = [
-        {action = {
-          id = "reboot", call = {method = host.power, set = [{to = [verb], from = "reboot"}, {to = [force], from = false}]}, label = "Reboot", icon = "rotate-cw", emphasis = danger,
-          confirm = "Reboot this host? Sessions that run end.",
-        }},
-        {action = {
-          id = "poweroff", call = {method = host.power, set = [{to = [verb], from = "poweroff"}, {to = [force], from = false}]}, label = "Power off", icon = "power", emphasis = danger,
-          confirm = "Power off this host? Sessions that run end, and it stays off until something turns it on.",
-        }},
-        {action = {
-          id = "suspend", call = {method = host.power, set = [{to = [verb], from = "suspend"}, {to = [force], from = false}]}, label = "Suspend", icon = "moon", emphasis = danger,
-          confirm = "Suspend this host? Sessions that run end.",
-        }},
-        {form = {
-          id = "power-force", call = {method = host.power}, label = "Force a power change", icon = "zap", emphasis = danger, present = dialog, submit = "Change power",
-          confirm = "Change power while sessions are running? Unsaved work will be lost.",
-        }},
-      ]}},
-    ],
-    body = [
-      {show = {id = "snapshot", call = {method = stats}, display = {each = [
-        {grid = {id = "load", columns = 3, tile = narrow, body = [
-          {metric = {id = "cpu", path = [cpu], label = "CPU"}},
-          {metric = {id = "memory", path = [memory, used], of = [memory, total], label = "Memory used"}},
-          {metric = {id = "uptime", path = [uptime_ms], label = "Uptime"}},
-        ]}},
-        {section = {id = "load-detail", title = "Resource details", collapsed = true, body = [
-          {show = {id = "load-fields", display = {fields = [[at], [cpus], [load], [memory], [swap], [filesystems], [network], [gpus], [units]]}}},
-        ]}},
-      ]}}},
-      {show = {id = "status", call = {method = host.status}, display = {each = [
-        {grid = {id = "cards", tile = medium, body = [
-          {card = {id = "system", title = "System", icon = "cpu", summary = "What it runs, and since when.",
-            actions = [{link = {id = "record", facet = "rookery.hosts", view = "host", label = "In Rookery", icon = "server-cog", emphasis = quiet, input = {set = [{to = [], from = {item = [id]}}]}}}],
-            body = [
-              {record = {id = "system-head", item = {title = [hostname], subtitle = [type], time = [booted_at]}, groups = [{fields = [[os], [version], [sessions]], columns = 3}]}},
-            ]}},
-          {card = {id = "hub-link", title = "Link to the hub", icon = "plug-zap", summary = "How this host reaches the server.",
-            actions = [{form = {
-              id = "set-hub", call = {method = set_hub}, label = "Point at another hub", icon = "network", emphasis = danger, present = dialog, submit = "Point it there",
-              confirm = "Point this host at another hub? The next dial after a drop tries the new address first.",
-            }}],
-            body = [{show = {id = "link-fields", from = {item = [link]}}}]}},
-          {card = {id = "features", title = "Features", icon = "layers", summary = "Applied from its profile.",
-            actions = [{link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Profile and features", icon = "layers", emphasis = quiet, input = {set = [{to = [], from = {item = [id]}}]}}}],
-            body = [{show = {id = "feature-list", display = {fields = [[features], [applied], [build]]}}}]}},
-          {card = {id = "room", title = "Storage", icon = "hard-drive", when = {holds = {item = [storage]}}, body = [
-            {metric = {id = "disk", path = [storage, free_bytes], of = [storage, total_bytes], label = "Disk free"}},
-            {metric = {id = "quota", path = [storage, quota, used_bytes], of = [storage, quota, limit_bytes], label = "Agent quota used", when = {holds = {item = [storage, quota]}}}},
-          ]}},
-        ]}},
-      ]}}},
-      {section = {id = "warnings", title = "Warnings", summary = "Low disk space and the agent's quota, as they begin.", collapsed = true, body = [{collection = {
-        id = "warning-list", call = {method = watch_events},
-        item = {title = [kind], subtitle = [path], time = [at]},
-        columns = [[kind], [path], [free_bytes], [total_bytes], [at]], layout = table,
-        empty = "No warning: the host has room.",
-      }}]}},
-    ],
+    summary = "System health, resource usage and connection details.",
     rest = "Advanced",
-  })
+    width = wide,
+  ) {{
+    <actions>
+      <open
+        view="terminal"
+        id="terminal-link"
+        label="Open a terminal"
+        emphasis="primary"
+        icon="terminal"
+      />
+      <open
+        view="desktop"
+        id="desktop-link"
+        label="Open the desktop"
+        emphasis="secondary"
+        icon="monitor"
+      />
+      <form
+        method="exec"
+        id="run"
+        label="Run a command"
+        emphasis="secondary"
+        icon="play"
+        present="dialog"
+        submit="Run"
+      >
+        <input field="command" placeholder="uname" />
+        <input field="cwd" />
+        <result fields={["exit_code", "stdout_text", "stderr_text"]} />
+      </form>
+      <menu id="update" label="Update" icon="package-check">
+        <button
+          call={host.update()}
+          id="upgrade"
+          label="Upgrade system packages"
+          confirm="Upgrade this host's packages with apt, as root? It goes on in a terminal that stays after you leave."
+          icon="package-check"
+        >
+          <success>
+            <open view="session" input={result.id} type={SessionId} />
+          </success>
+        </button>
+        <form
+          method="update_rookeryd"
+          id="update-rookeryd"
+          label="Update rookeryd"
+          confirm="Replace rookeryd with the server's build? It restarts once the call is answered."
+          icon="download"
+          present="dialog"
+          submit="Update"
+        />
+        <form
+          method="exec_privileged"
+          id="run-as"
+          label="Run a command as another account"
+          icon="shield"
+          present="dialog"
+          submit="Run"
+        >
+          <result fields={["exit_code", "stdout_text", "stderr_text"]} />
+        </form>
+      </menu>
+      <menu id="power" label="Power" emphasis="danger" icon="power">
+        <button
+          call={host.power(verb = "reboot", force = false)}
+          id="reboot"
+          label="Reboot"
+          confirm="Reboot this host? Sessions that run end."
+          emphasis="danger"
+          icon="rotate-cw"
+        />
+        <button
+          call={host.power(verb = "poweroff", force = false)}
+          id="poweroff"
+          label="Power off"
+          confirm="Power off this host? Sessions that run end, and it stays off until something turns it on."
+          emphasis="danger"
+          icon="power"
+        />
+        <button
+          call={host.power(verb = "suspend", force = false)}
+          id="suspend"
+          label="Suspend"
+          confirm="Suspend this host? Sessions that run end."
+          emphasis="danger"
+          icon="moon"
+        />
+        <form
+          method="host.power"
+          id="power-force"
+          label="Force a power change"
+          confirm="Change power while sessions are running? Unsaved work will be lost."
+          emphasis="danger"
+          icon="zap"
+          present="dialog"
+          submit="Change power"
+        />
+      </menu>
+    </actions>
+
+    <value call={stats()} id="snapshot">
+      <display>
+        <each>
+          <grid id="load" columns={3} tile="narrow">
+            <metric id="cpu" label="CPU" path="cpu" />
+            <metric id="memory" label="Memory used" of="memory.total" path="memory.used" />
+            <metric id="uptime" label="Uptime" path="uptime_ms" />
+          </grid>
+          <views.section id="load-detail" title="Resource details" collapsed>
+            <value id="load-fields">
+              <display fields={["at", "cpus", "load", "memory", "swap", "filesystems", "network", "gpus", "units"]} />
+            </value>
+          </views.section>
+        </each>
+      </display>
+    </value>
+    <value call={host.status()} id="status">
+      <display>
+        <each>
+          <grid id="cards" tile="medium">
+            <card id="system" title="System" icon="cpu" summary="What it runs, and since when.">
+              <actions>
+                <open
+                  view="host"
+                  facet="rookery.hosts"
+                  input={item.id}
+                  id="record"
+                  label="In Rookery"
+                  emphasis="quiet"
+                  icon="server-cog"
+                />
+              </actions>
+              <record id="system-head">
+                <entry title="hostname" subtitle="type" time="booted_at" />
+                <views.group columns={3} fields={["os", "version", "sessions"]} />
+              </record>
+            </card>
+            <card
+              id="hub-link"
+              title="Link to the hub"
+              icon="plug-zap"
+              summary="How this host reaches the server."
+            >
+              <actions>
+                <form
+                  method="set_hub"
+                  id="set-hub"
+                  label="Point at another hub"
+                  confirm="Point this host at another hub? The next dial after a drop tries the new address first."
+                  emphasis="danger"
+                  icon="network"
+                  present="dialog"
+                  submit="Point it there"
+                />
+              </actions>
+              <value id="link-fields" from={item.link} />
+            </card>
+            <card id="features" title="Features" icon="layers" summary="Applied from its profile.">
+              <actions>
+                <open
+                  view="profile"
+                  facet="rookery.profiles"
+                  input={item.id}
+                  id="profile"
+                  label="Profile and features"
+                  emphasis="quiet"
+                  icon="layers"
+                />
+              </actions>
+              <value id="feature-list">
+                <display fields={["features", "applied", "build"]} />
+              </value>
+            </card>
+            <card id="room" title="Storage" icon="hard-drive" when={holds(item.storage)}>
+              <metric
+                id="disk"
+                label="Disk free"
+                of="storage.total_bytes"
+                path="storage.free_bytes"
+              />
+              <metric
+                id="quota"
+                label="Agent quota used"
+                of="storage.quota.limit_bytes"
+                path="storage.quota.used_bytes"
+                when={holds(item.storage.quota)}
+              />
+            </card>
+          </grid>
+        </each>
+      </display>
+    </value>
+    <views.section
+      id="warnings"
+      title="Warnings"
+      collapsed
+      summary="Low disk space and the agent's quota, as they begin."
+    >
+      <collection
+        call={watch_events()}
+        id="warning-list"
+        columns={["kind", "path", "free_bytes", "total_bytes", "at"]}
+        empty="No warning: the host has room."
+        layout="table"
+      >
+        <entry title="kind" subtitle="path" time="at" />
+      </collection>
+    </views.section>
+  }}
 
   // The terminals and processes that run on the host, live.
-  view("terminals", {
-    title = "Terminals",
-    summary = "Terminals and processes that run here, live. Open one to read it, type into it or end it.",
+  @display("Terminals")
+  terminals: view(
+    name = "terminals",
     icon = "square-terminal",
+    summary = "Terminals and processes that run here, live. Open one to read it, type into it or end it.",
     width = wide,
-    actions = [
-      {link = {id = "terminal-link", view = "terminal", label = "Open a terminal", icon = "terminal", emphasis = primary}},
-      {form = {
-        id = "start", call = {method = sessions.open}, label = "Start a process", icon = "plus", emphasis = secondary, present = dialog, submit = "Start",
-        then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {form = {
-        id = "run", call = {method = terminals.run}, label = "Run in a terminal", icon = "play", emphasis = secondary, present = dialog, submit = "Run",
-        summary = "A program, or one of the host's templates, in a terminal that stays after you leave.",
-        then = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
-      }},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {form = {id = "exec", call = {method = exec}, label = "Run a command", icon = "terminal", present = dialog, submit = "Run", result = {fields = [[exit_code], [stdout_text], [stderr_text]]}}},
-        {form = {id = "exec-as", call = {method = exec_privileged}, label = "Run a command as another account", icon = "shield", present = dialog, submit = "Run", result = {fields = [[exit_code], [stdout_text], [stderr_text]]}}},
-      ]}},
-    ],
-    body = [
-      {collection = {
-        id = "sessions", call = {method = sessions.watch}, path = [sessions], remove = [removed], layout = table, search = true,
-        item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
-        columns = [[title], [kind], [account], [state], [started_at], [owner]],
-        sort = [{path = [started_at], label = "Newest", descending = true}, {path = [title], label = "Title"}],
-        open = {view = "session", input = {type = SessionId, set = [{to = [], from = {item = [id]}}]}},
-        actions = [
-          {action = {id = "join", call = {method = adopt, set = [{to = [], from = {item = [id]}}]}, label = "Join it", icon = "user-plus", emphasis = secondary}},
-          {action = {
-            id = "end", call = {method = terminals.kill, set = [{to = [], from = {item = [id]}}]}, label = "End its program", icon = "square", emphasis = danger, menu = true,
-            confirm = "End this terminal's program? The terminal stays, finished, with its screen.",
-          }},
-          {action = {
-            id = "close", call = {method = close, set = [{to = [], from = {item = [id]}}]}, label = "Close", icon = "x", emphasis = danger, menu = true,
-            confirm = "Close this session and forget its output?",
-          }},
-        ],
-        empty = "No terminal or process runs: open a terminal, or run a command.",
-      }},
-      {section = {id = "programs", title = "Terminal programs", summary = "The holder that keeps terminals alive, and the templates a terminal can start as.", collapsed = true, body = [
-        {show = {id = "holder", call = {method = terminals.status}}},
-        {collection = {
-          id = "templates", call = {method = templates}, key = [name], layout = table,
-          item = {title = [name], summary = [description]},
-          columns = [[name], [description], [command], [error]],
-          empty = "No template is set up.",
-        }},
-      ]}},
-    ],
-  })
+  ) {{
+    <actions>
+      <open
+        view="terminal"
+        id="terminal-link"
+        label="Open a terminal"
+        emphasis="primary"
+        icon="terminal"
+      />
+      <form
+        method="sessions.open"
+        id="start"
+        label="Start a process"
+        emphasis="secondary"
+        icon="plus"
+        present="dialog"
+        submit="Start"
+      >
+        <success>
+          <open view="session" input={result.id} type={SessionId} />
+        </success>
+      </form>
+      <form
+        method="terminals.run"
+        id="run"
+        label="Run in a terminal"
+        emphasis="secondary"
+        icon="play"
+        present="dialog"
+        submit="Run"
+        summary="A program, or one of the host's templates, in a terminal that stays after you leave."
+      >
+        <success>
+          <open view="session" input={result.id} type={SessionId} />
+        </success>
+      </form>
+      <menu id="more" label="More" icon="ellipsis">
+        <form
+          method="exec"
+          id="exec"
+          label="Run a command"
+          icon="terminal"
+          present="dialog"
+          submit="Run"
+        >
+          <result fields={["exit_code", "stdout_text", "stderr_text"]} />
+        </form>
+        <form
+          method="exec_privileged"
+          id="exec-as"
+          label="Run a command as another account"
+          icon="shield"
+          present="dialog"
+          submit="Run"
+        >
+          <result fields={["exit_code", "stdout_text", "stderr_text"]} />
+        </form>
+      </menu>
+    </actions>
+
+    <collection
+      call={sessions.watch()}
+      id="sessions"
+      columns={["title", "kind", "account", "state", "started_at", "owner"]}
+      empty="No terminal or process runs: open a terminal, or run a command."
+      layout="table"
+      path="sessions"
+      remove="removed"
+      search
+    >
+      <entry title="title" person="owner" status="state" subtitle="account" time="started_at" />
+      <sort field="started_at" label="Newest" descending />
+      <sort field="title" label="Title" />
+      <open view="session" input={item.id} type={SessionId} />
+      <actions>
+        <button
+          call={adopt(item.id)}
+          id="join"
+          label="Join it"
+          emphasis="secondary"
+          icon="user-plus"
+        />
+        <button
+          call={terminals.kill(item.id)}
+          id="end"
+          label="End its program"
+          confirm="End this terminal's program? The terminal stays, finished, with its screen."
+          emphasis="danger"
+          icon="square"
+          menu
+        />
+        <button
+          call={close(item.id)}
+          id="close"
+          label="Close"
+          confirm="Close this session and forget its output?"
+          emphasis="danger"
+          icon="x"
+          menu
+        />
+      </actions>
+    </collection>
+    <views.section
+      id="programs"
+      title="Terminal programs"
+      collapsed
+      summary="The holder that keeps terminals alive, and the templates a terminal can start as."
+    >
+      <value call={terminals.status()} id="holder" />
+      <collection
+        call={templates()}
+        id="templates"
+        columns={["name", "description", "command", "error"]}
+        empty="No template is set up."
+        key="name"
+        layout="table"
+      >
+        <entry title="name" summary="description" />
+      </collection>
+    </views.section>
+  }}
 
   // The folders a person may reach on the host, and the accounts the file calls act as.
-  view("files", {
-    title = "Files",
-    summary = "The folders you may reach on this host, and what is in them.",
+  @display("Files")
+  files: view(
+    name = "files",
     icon = "folder-tree",
+    summary = "The folders you may reach on this host, and what is in them.",
     width = wide,
-    actions = [{form = {
-      id = "go", call = {method = files.list}, label = "Go to a folder", icon = "folder-open", emphasis = primary, present = dialog, submit = "Go",
-      fields = [{path = [path], label = "Folder", help = "An absolute path inside the folders below."}],
-      then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-    }}],
-    body = [
-      {collection = {
-        id = "roots", call = {method = host.status}, path = [roots], key = [path], layout = grid,
-        item = {title = [path], subtitle = [label]},
-        open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-        empty = "No folder is open to files.",
-      }},
-      {section = {id = "accounts", title = "Accounts", summary = "The accounts the file calls may act as, with their folders.", collapsed = true, body = [{collection = {
-        id = "account-list", call = {method = accounts}, key = [name], layout = table,
-        item = {title = [name], subtitle = [home]},
-        columns = [[name], [user], [uid], [home]],
-      }}]}},
-    ],
-  })
+  ) {{
+    <actions>
+      <form
+        method="files.list"
+        id="go"
+        label="Go to a folder"
+        emphasis="primary"
+        icon="folder-open"
+        present="dialog"
+        submit="Go"
+      >
+        <input field="path" label="Folder" help="An absolute path inside the folders below." />
+        <success>
+          <open view="path" type={ListRequest}>
+            <bind field="path" value={result.path} />
+          </open>
+        </success>
+      </form>
+    </actions>
+
+    <collection
+      call={host.status()}
+      id="roots"
+      empty="No folder is open to files."
+      key="path"
+      layout="grid"
+      path="roots"
+    >
+      <entry title="path" subtitle="label" />
+      <open view="path" type={ListRequest}>
+        <bind field="path" value={item.path} />
+      </open>
+    </collection>
+    <views.section
+      id="accounts"
+      title="Accounts"
+      collapsed
+      summary="The accounts the file calls may act as, with their folders."
+    >
+      <collection
+        call={accounts()}
+        id="account-list"
+        columns={["name", "user", "uid", "home"]}
+        key="name"
+        layout="table"
+      >
+        <entry title="name" subtitle="home" />
+      </collection>
+    </views.section>
+  }}
 
   // What the host logged, as it is written.
-  view("journal", {
-    title = "Journal",
-    summary = "What the host logged, newest at the bottom, as it is written.",
+  @display("Journal")
+  journal: view(
+    name = "journal",
     icon = "scroll-text",
+    summary = "What the host logged, newest at the bottom, as it is written.",
     width = wide,
     fill = true,
-    actions = [{form = {
-      id = "find", call = {method = logs.read}, label = "Find in the journal", icon = "search", emphasis = secondary, present = sheet, submit = "Search",
-      result = {path = [entries], fields = [[at], [unit], [priority], [message]]},
-    }}],
-    body = [{collection = {
-      id = "journal", call = {method = follow, set = [{to = [limit], from = 200}]}, key = [cursor], layout = log,
-      item = {title = [message], subtitle = [unit], time = [at]},
-      empty = "The journal holds nothing yet.",
-    }}],
-  })
+  ) {{
+    <actions>
+      <form
+        method="logs.read"
+        id="find"
+        label="Find in the journal"
+        emphasis="secondary"
+        icon="search"
+        present="sheet"
+        submit="Search"
+      >
+        <result fields={["at", "unit", "priority", "message"]} path="entries" />
+      </form>
+    </actions>
+
+    <collection
+      call={follow(limit = 200)}
+      id="journal"
+      empty="The journal holds nothing yet."
+      key="cursor"
+      layout="log"
+    >
+      <entry title="message" subtitle="unit" time="at" />
+    </collection>
+  }}
 
   // The systemd units, each with the verbs that act on it.
-  view("units", {
-    title = "Units",
-    summary = "The host's systemd units and their state.",
+  @display("Units")
+  units: view(
+    name = "units",
     icon = "cog",
+    summary = "The host's systemd units and their state.",
     width = wide,
-    state = [{name = "chosen", type = String, many = true}],
-    body = [{collection = {
-      id = "units", call = {method = units.list}, key = [name], layout = table, search = true,
-      item = {title = [name], subtitle = [description], status = [active]},
-      columns = [[name], [description], [active], [sub], [enabled]],
-      sort = [{path = [name], label = "Name"}, {path = [active], label = "State"}],
-      select = {state = "chosen", many = true},
-      actions = [
-        {action = {id = "restart", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "restart"}]}, label = "Restart", icon = "rotate-cw", emphasis = secondary}},
-        {action = {id = "start", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "start"}]}, label = "Start", icon = "play", menu = true}},
-        {action = {id = "reload", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "reload"}]}, label = "Reload", icon = "refresh-cw", menu = true}},
-        {action = {id = "enable", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "enable"}]}, label = "Enable", icon = "toggle-right", menu = true}},
-        {action = {
-          id = "stop", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "stop"}]}, label = "Stop", icon = "square", emphasis = danger, menu = true,
-          confirm = "Stop this unit?", undo = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "start"}]},
-        }},
-        {action = {
-          id = "disable", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "disable"}]}, label = "Disable", icon = "toggle-left", emphasis = danger, menu = true,
-          confirm = "Disable this unit? It no longer starts at boot.", undo = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "enable"}]},
-        }},
-        {action = {id = "details", call = {method = units.get, set = [{to = [], from = {item = [name]}}]}, label = "Details", icon = "info", menu = true}},
-      ],
-      bulk = [
-        {action = {id = "restart-chosen", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "restart"}]}, label = "Restart", icon = "rotate-cw"}},
-        {action = {
-          id = "stop-chosen", call = {method = units.act, set = [{to = [unit], from = {item = [name]}}, {to = [verb], from = "stop"}]}, label = "Stop", icon = "square", emphasis = danger,
-          confirm = "Stop the units you chose?",
-        }},
-      ],
-      empty = "This host has no systemd.",
-    }}],
-  })
+  ) {{
+    <state id="chosen" type={List(String)} />
+
+    <collection
+      call={units.list()}
+      id="units"
+      columns={["name", "description", "active", "sub", "enabled"]}
+      empty="This host has no systemd."
+      key="name"
+      layout="table"
+      search
+      select={chosen}
+      many
+    >
+      <entry title="name" status="active" subtitle="description" />
+      <sort field="name" label="Name" />
+      <sort field="active" label="State" />
+      <actions>
+        <button
+          call={units.act(unit = item.name, verb = "restart")}
+          id="restart"
+          label="Restart"
+          emphasis="secondary"
+          icon="rotate-cw"
+        />
+        <button
+          call={units.act(unit = item.name, verb = "start")}
+          id="start"
+          label="Start"
+          icon="play"
+          menu
+        />
+        <button
+          call={units.act(unit = item.name, verb = "reload")}
+          id="reload"
+          label="Reload"
+          icon="refresh-cw"
+          menu
+        />
+        <button
+          call={units.act(unit = item.name, verb = "enable")}
+          id="enable"
+          label="Enable"
+          icon="toggle-right"
+          menu
+        />
+        <button
+          call={units.act(unit = item.name, verb = "stop")}
+          id="stop"
+          label="Stop"
+          confirm="Stop this unit?"
+          emphasis="danger"
+          icon="square"
+          menu
+          undo={units.act(unit = item.name, verb = "start")}
+        />
+        <button
+          call={units.act(unit = item.name, verb = "disable")}
+          id="disable"
+          label="Disable"
+          confirm="Disable this unit? It no longer starts at boot."
+          emphasis="danger"
+          icon="toggle-left"
+          menu
+          undo={units.act(unit = item.name, verb = "enable")}
+        />
+        <button call={units.get(item.name)} id="details" label="Details" icon="info" menu />
+      </actions>
+      <bulk>
+        <button
+          call={units.act(unit = item.name, verb = "restart")}
+          id="restart-chosen"
+          label="Restart"
+          icon="rotate-cw"
+        />
+        <button
+          call={units.act(unit = item.name, verb = "stop")}
+          id="stop-chosen"
+          label="Stop"
+          confirm="Stop the units you chose?"
+          emphasis="danger"
+          icon="square"
+        />
+      </bulk>
+    </collection>
+  }}
 
   // What runs on the host, from /proc.
-  view("processes", {
-    title = "Processes",
-    summary = "What runs on the host, from /proc.",
+  @display("Processes")
+  processes: view(
+    name = "processes",
     icon = "activity",
+    summary = "What runs on the host, from /proc.",
     width = wide,
-    body = [{collection = {
-      id = "processes", call = {method = processes.list}, key = [pid], layout = table, search = true,
-      item = {title = [name], subtitle = [user], status = [state], time = [started_at]},
-      columns = [[pid], [name], [user], [state], [cpu], [memory], [started_at]],
-      sort = [{path = [cpu], label = "CPU", descending = true}, {path = [memory], label = "Memory", descending = true}, {path = [name], label = "Name"}],
-      actions = [{form = {
-        id = "signal", call = {method = processes.signal, set = [{to = [pid], from = {item = [pid]}}]}, label = "Send a signal", icon = "zap", emphasis = danger, menu = true, present = dialog,
-        submit = "Send", confirm = "Send this signal to the process?",
-      }}],
-    }}],
-  })
+  ) {{
+    <collection
+      call={processes.list()}
+      id="processes"
+      columns={["pid", "name", "user", "state", "cpu", "memory", "started_at"]}
+      key="pid"
+      layout="table"
+      search
+    >
+      <entry title="name" status="state" subtitle="user" time="started_at" />
+      <sort field="cpu" label="CPU" descending />
+      <sort field="memory" label="Memory" descending />
+      <sort field="name" label="Name" />
+      <actions>
+        <form
+          method="processes.signal"
+          id="signal"
+          label="Send a signal"
+          confirm="Send this signal to the process?"
+          emphasis="danger"
+          icon="zap"
+          menu
+          present="dialog"
+          submit="Send"
+        >
+          <bind field="pid" value={item.pid} />
+        </form>
+      </actions>
+    </collection>
+  }}
 
   // The ports the host forwards and the sockets that listen on it.
-  view("network", {
-    title = "Network",
-    summary = "The ports the host's features forward, and the sockets that listen on it.",
+  @display("Network")
+  network: view(
+    name = "network",
     icon = "network",
+    summary = "The ports the host's features forward, and the sockets that listen on it.",
     width = wide,
-    body = [
-      {notice = {id = "forward", tone = info, text = "A forwarded port opens from VS Code's module or `rookery forward`, which carry its bytes: a view cannot draw a connection."}},
-      {split = {id = "network", panes = [
-        {id = "ports", title = "Forwarded ports", body = [{collection = {
-          id = "port-list", call = {method = ports}, layout = table,
-          item = {title = [label], subtitle = [protocol]},
-          columns = [[label], [port], [name], [protocol], [feature]],
-          empty = "This host forwards no port.",
-        }}]},
-        {id = "listeners", title = "Listening sockets", body = [{collection = {
-          id = "listener-list", call = {method = listeners}, layout = table, search = true,
-          item = {title = [address], subtitle = [process]},
-          columns = [[address], [port], [protocol], [process]],
-          empty = "Nothing listens.",
-        }}]},
-      ]}},
-    ],
-  })
+  ) {{
+    <notice
+      id="forward"
+      text="A forwarded port opens from VS Code's module or `rookery forward`, which carry its bytes: a view cannot draw a connection."
+      tone="info"
+    />
+    <split id="network">
+      <pane id="ports" title="Forwarded ports">
+        <collection
+          call={ports()}
+          id="port-list"
+          columns={["label", "port", "name", "protocol", "feature"]}
+          empty="This host forwards no port."
+          layout="table"
+        >
+          <entry title="label" subtitle="protocol" />
+        </collection>
+      </pane>
+      <pane id="listeners" title="Listening sockets">
+        <collection
+          call={listeners()}
+          id="listener-list"
+          columns={["address", "port", "protocol", "process"]}
+          empty="Nothing listens."
+          layout="table"
+          search
+        >
+          <entry title="address" subtitle="process" />
+        </collection>
+      </pane>
+    </split>
+  }}
 
   // The Docker engine: Compose projects and volumes.
-  view("docker", {
-    title = "Docker",
-    summary = "The host's Docker engine: Compose projects and volumes. The page is there where docker/engine is applied.",
+  @display("Docker")
+  docker: view(
+    name = "docker",
     icon = "container",
+    summary = "The host's Docker engine: Compose projects and volumes. The page is there where docker/engine is applied.",
     width = wide,
-    state = [{name = "tab", type = String, initial = "projects"}],
-    actions = [{form = {id = "deploy", call = {method = deploy}, label = "Deploy a Compose project", icon = "rocket", emphasis = primary, present = dialog, submit = "Deploy"}}],
-    body = [
-      {notice = {id = "engine", tone = info, title = "The Docker engine", text = "Where the engine is not running, the lists below say so and nothing else here is affected. Services of rookery.services run on it."}},
-      {tabs = {id = "tabs", state = "tab", tabs = [
-        {id = "projects", title = "Projects", icon = "boxes", body = [{collection = {
-          id = "project-list", call = {method = projects}, key = [project], layout = table, search = true,
-          item = {title = [project], subtitle = [name], time = [deployed_at]},
-          columns = [[project], [deployed], [name], [revision], [deployed_at], [containers]],
-          actions = [
-            {action = {id = "restart", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "restart"}, {to = [remove_volumes], from = false}]}, label = "Restart", icon = "rotate-cw", emphasis = secondary}},
-            {action = {id = "start", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "start"}, {to = [remove_volumes], from = false}]}, label = "Start", icon = "play", menu = true}},
-            {form = {id = "logs", call = {method = docker.logs, set = [{to = [project], from = {item = [project]}}]}, label = "Logs", icon = "scroll-text", menu = true, present = sheet}},
-            {action = {id = "containers", call = {method = docker.status, set = [{to = [], from = {item = [project]}}]}, label = "Containers", icon = "boxes", menu = true}},
-            {action = {
-              id = "stop", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "stop"}, {to = [remove_volumes], from = false}]}, label = "Stop", icon = "square", emphasis = danger, menu = true,
-              confirm = "Stop this project's containers?", undo = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "start"}, {to = [remove_volumes], from = false}]},
-            }},
-            {form = {
-              id = "down", call = {method = docker.act, set = [{to = [project], from = {item = [project]}}, {to = [verb], from = "down"}]}, label = "Take down", icon = "trash-2", emphasis = danger, menu = true, present = dialog,
-              confirm = "Take this project down? Its containers go; with the entry on, its volumes go too.",
-            }},
-          ],
-          empty = "No Compose project runs here.",
-        }}]},
-        {id = "volumes", title = "Volumes", icon = "database", body = [{collection = {
-          id = "volume-list", call = {method = docker.volumes, set = [{to = [all], from = true}, {to = [sizes], from = false}]}, key = [name], layout = table, search = true,
-          item = {title = [name], subtitle = [driver], time = [created_at]},
-          columns = [[name], [driver], [size_bytes], [containers], [projects], [created_at]],
-          actions = [
-            {action = {id = "measure", call = {method = volume, set = [{to = [], from = {item = [name]}}]}, label = "Measure", icon = "ruler"}},
-            {action = {
-              id = "remove", call = {method = remove_volume, set = [{to = [], from = {item = [name]}}]}, label = "Remove", icon = "trash-2", emphasis = danger, menu = true,
-              confirm = "Remove this volume and its data? Refused while a container mounts it.",
-            }},
-          ],
-          commands = [{form = {id = "make-volume", call = {method = create_volume}, label = "Make a volume", icon = "plus", present = dialog, submit = "Make"}}],
-          empty = "This host has no volume.",
-        }}]},
-      ]}},
-    ],
-  })
+  ) {{
+    <state id="tab" type={String} initial="projects" />
+    <actions>
+      <form
+        method="deploy"
+        id="deploy"
+        label="Deploy a Compose project"
+        emphasis="primary"
+        icon="rocket"
+        present="dialog"
+        submit="Deploy"
+      />
+    </actions>
+
+    <notice
+      id="engine"
+      title="The Docker engine"
+      text="Where the engine is not running, the lists below say so and nothing else here is affected. Services of rookery.services run on it."
+      tone="info"
+    />
+    <reactive.tabs id="tabs" state={tab}>
+      <reactive.tab id="projects" title="Projects" icon="boxes">
+        <collection
+          call={projects()}
+          id="project-list"
+          columns={["project", "deployed", "name", "revision", "deployed_at", "containers"]}
+          empty="No Compose project runs here."
+          key="project"
+          layout="table"
+          search
+        >
+          <entry title="project" subtitle="name" time="deployed_at" />
+          <actions>
+            <button
+              call={docker.act(project = item.project, verb = "restart", remove_volumes = false)}
+              id="restart"
+              label="Restart"
+              emphasis="secondary"
+              icon="rotate-cw"
+            />
+            <button
+              call={docker.act(project = item.project, verb = "start", remove_volumes = false)}
+              id="start"
+              label="Start"
+              icon="play"
+              menu
+            />
+            <form
+              method="docker.logs"
+              id="logs"
+              label="Logs"
+              icon="scroll-text"
+              menu
+              present="sheet"
+            >
+              <bind field="project" value={item.project} />
+            </form>
+            <button
+              call={docker.status(item.project)}
+              id="containers"
+              label="Containers"
+              icon="boxes"
+              menu
+            />
+            <button
+              call={docker.act(project = item.project, verb = "stop", remove_volumes = false)}
+              id="stop"
+              label="Stop"
+              confirm="Stop this project's containers?"
+              emphasis="danger"
+              icon="square"
+              menu
+              undo={docker.act(project = item.project, verb = "start", remove_volumes = false)}
+            />
+            <form
+              method="docker.act"
+              id="down"
+              label="Take down"
+              confirm="Take this project down? Its containers go; with the entry on, its volumes go too."
+              emphasis="danger"
+              icon="trash-2"
+              menu
+              present="dialog"
+            >
+              <bind field="project" value={item.project} />
+              <bind field="verb" value={"down"} />
+            </form>
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="volumes" title="Volumes" icon="database">
+        <collection
+          call={docker.volumes(all = true, sizes = false)}
+          id="volume-list"
+          columns={["name", "driver", "size_bytes", "containers", "projects", "created_at"]}
+          empty="This host has no volume."
+          key="name"
+          layout="table"
+          search
+        >
+          <entry title="name" subtitle="driver" time="created_at" />
+          <actions>
+            <button call={volume(item.name)} id="measure" label="Measure" icon="ruler" />
+            <button
+              call={remove_volume(item.name)}
+              id="remove"
+              label="Remove"
+              confirm="Remove this volume and its data? Refused while a container mounts it."
+              emphasis="danger"
+              icon="trash-2"
+              menu
+            />
+          </actions>
+          <commands>
+            <form
+              method="create_volume"
+              id="make-volume"
+              label="Make a volume"
+              icon="plus"
+              present="dialog"
+              submit="Make"
+            />
+          </commands>
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   // What the last apply left on the host.
-  view("applies", {
-    title = "Applies",
-    summary = "What the last apply left on the host. Applying starts from the host's page in Hosts.",
+  @display("Applies")
+  applies: view(
+    name = "applies",
     icon = "history",
+    summary = "What the last apply left on the host. Applying starts from the host's page in Hosts.",
     width = medium,
-    body = [
-      {show = {id = "status", call = {method = host.status}, display = {each = [
-        {card = {id = "last-apply", title = "Last apply", icon = "history",
-          actions = [{link = {id = "apply", facet = "rookery.hosts", view = "host", label = "Apply from the host's page", icon = "play", emphasis = primary, input = {set = [{to = [], from = {item = [id]}}]}}}],
-          body = [{show = {id = "apply-fields", display = {fields = [[applied], [build]]}}}]}},
-        {card = {id = "applied-features", title = "Features applied", icon = "layers", body = [{show = {id = "feature-list", display = {fields = [[features]]}}}]}},
-      ]}}},
-      {text = {id = "where", text = "The jobs of each apply, with their log, are in rookery.jobs: open the host's page in Hosts and its Jobs tab. The profile's own revisions are in its profile.", role = caption}},
-    ],
-  })
+  ) {{
+    <value call={host.status()} id="status">
+      <display>
+        <each>
+          <card id="last-apply" title="Last apply" icon="history">
+            <actions>
+              <open
+                view="host"
+                facet="rookery.hosts"
+                input={item.id}
+                id="apply"
+                label="Apply from the host's page"
+                emphasis="primary"
+                icon="play"
+              />
+            </actions>
+            <value id="apply-fields">
+              <display fields={["applied", "build"]} />
+            </value>
+          </card>
+          <card id="applied-features" title="Features applied" icon="layers">
+            <value id="feature-list">
+              <display fields={["features"]} />
+            </value>
+          </card>
+        </each>
+      </display>
+    </value>
+    <text
+      id="where"
+      text="The jobs of each apply, with their log, are in rookery.jobs: open the host's page in Hosts and its Jobs tab. The profile's own revisions are in its profile."
+      role="caption"
+    />
+  }}
 
   // Heavy commands waiting their turn, links that programs asked to open, and windows on the desktop.
-  view("activity", {
-    title = "Activity",
-    summary = "Heavy commands waiting their turn, links that programs asked to open, and windows on the desktop.",
+  @display("Activity")
+  activity: view(
+    name = "activity",
     icon = "radar",
+    summary = "Heavy commands waiting their turn, links that programs asked to open, and windows on the desktop.",
     width = wide,
-    state = [{name = "tab", type = String, initial = "queue"}],
-    body = [{tabs = {id = "tabs", state = "tab", tabs = [
-      {id = "queue", title = "Queue", icon = "list-ordered", body = [{collection = {
-        id = "tiers", call = {method = queue.list}, path = [tiers], key = [name], layout = table,
-        item = {title = [name]}, columns = [[name], [limit], [running], [waiting]],
-        empty = "The queue has no tier.",
-      }}]},
-      {id = "links", title = "Links waiting for you", icon = "external-link", body = [{collection = {
-        id = "urls", call = {method = urls.watch}, key = [id], layout = table,
-        item = {title = [url], subtitle = [program], time = [at], person = [account]},
-        columns = [[url], [program], [account], [at]],
-        actions = [{action = {id = "dismiss", call = {method = dismiss, set = [{to = [], from = {item = [id]}}]}, label = "Dismiss", icon = "x"}}],
-        empty = "No program waits for you to open a link.",
-      }}]},
-      {id = "windows", title = "Windows", icon = "app-window", body = [{collection = {
-        id = "window-list", call = {method = watch_windows}, layout = table,
-        item = {title = [title], subtitle = [program], status = [action], time = [at]},
-        columns = [[title], [class], [program], [action], [rule], [at]],
-        empty = "No window opened.",
-      }}]},
-    ]}}],
-  })
+  ) {{
+    <state id="tab" type={String} initial="queue" />
+
+    <reactive.tabs id="tabs" state={tab}>
+      <reactive.tab id="queue" title="Queue" icon="list-ordered">
+        <collection
+          call={queue.list()}
+          id="tiers"
+          columns={["name", "limit", "running", "waiting"]}
+          empty="The queue has no tier."
+          key="name"
+          layout="table"
+          path="tiers"
+        >
+          <entry title="name" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="links" title="Links waiting for you" icon="external-link">
+        <collection
+          call={urls.watch()}
+          id="urls"
+          columns={["url", "program", "account", "at"]}
+          empty="No program waits for you to open a link."
+          key="id"
+          layout="table"
+        >
+          <entry title="url" person="account" subtitle="program" time="at" />
+          <actions>
+            <button call={dismiss(item.id)} id="dismiss" label="Dismiss" icon="x" />
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="windows" title="Windows" icon="app-window">
+        <collection
+          call={watch_windows()}
+          id="window-list"
+          columns={["title", "class", "program", "action", "rule", "at"]}
+          empty="No window opened."
+          layout="table"
+        >
+          <entry title="title" status="action" subtitle="program" time="at" />
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   // One terminal or process: its screen and output, and what to do with it.
-  view("session", {
-    title = "Session",
-    summary = "One terminal or process: its screen and output, and what to do with it.",
+  @display("Session")
+  session: view(
+    name = "session",
     icon = "square-terminal",
+    summary = "One terminal or process: its screen and output, and what to do with it.",
     input = SessionId,
     width = wide,
-    state = [{name = "tab", type = String, initial = "screen"}],
-    actions = [
-      {form = {id = "type", call = {method = sessions.write, set = [{to = [session], from = {input = []}}]}, label = "Type into it", icon = "keyboard", emphasis = primary, present = dialog, submit = "Send"}},
-      {menu = {id = "send", label = "Send", icon = "send", items = [
-        {form = {id = "paste", call = {method = terminals.send, set = [{to = [session], from = {input = []}}]}, label = "Paste text and press Enter", icon = "send", present = dialog, submit = "Send"}},
-        {form = {id = "keys", call = {method = terminals.keys, set = [{to = [session], from = {input = []}}]}, label = "Press keys", icon = "command", present = dialog, submit = "Press"}},
-        {form = {id = "interrupt", call = {method = terminals.interrupt, set = [{to = [session], from = {input = []}}]}, label = "Press the stop key", icon = "octagon-x", present = dialog, submit = "Press"}},
-        {form = {id = "wait", call = {method = terminals.wait, set = [{to = [session], from = {input = []}}]}, label = "Wait for it", icon = "hourglass", present = dialog, submit = "Wait"}},
-        {form = {id = "put", call = {method = terminals.put, set = [{to = [session], from = {input = []}}]}, label = "Put a file beside it", icon = "upload", present = dialog, submit = "Put"}},
-      ]}},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {action = {id = "join", call = {method = adopt, set = [{to = [], from = {input = []}}]}, label = "Join it", icon = "user-plus"}},
-        {form = {id = "resize", call = {method = resize, set = [{to = [session], from = {input = []}}]}, label = "Resize", icon = "move-diagonal", present = dialog}},
-        {form = {id = "labels", call = {method = terminals.label, set = [{to = [session], from = {input = []}}]}, label = "Set labels", icon = "tags", present = dialog}},
-        {form = {id = "keep", call = {method = terminals.keep, set = [{to = [session], from = {input = []}}]}, label = "Keep a shell when its program is lost", icon = "shield", present = dialog}},
-        {form = {
-          id = "signal", call = {method = sessions.signal, set = [{to = [session], from = {input = []}}]}, label = "Send a signal", icon = "zap", emphasis = danger, present = dialog,
-          confirm = "Send this signal to the session's process group?",
-        }},
-        {action = {
-          id = "end", call = {method = terminals.kill, set = [{to = [], from = {input = []}}]}, label = "End its program", icon = "square", emphasis = danger,
-          confirm = "End this terminal's program? The terminal stays, finished, with its screen.",
-        }},
-        {action = {
-          id = "close", call = {method = close, set = [{to = [], from = {input = []}}]}, label = "Close", icon = "x", emphasis = danger,
-          confirm = "Close this session and forget its output?", then = {view = "terminals"},
-        }},
-      ]}},
-    ],
-    body = [
-      {record = {id = "head", call = {method = sessions.get, set = [{to = [], from = {input = []}}]}, item = {title = [title], subtitle = [account], status = [state], time = [started_at], person = [owner]},
-        groups = [{fields = [[kind], [command], [cwd], [participants], [exit_code], [size]], columns = 3}]}},
-      {tabs = {id = "tabs", state = "tab", tabs = [
-        {id = "screen", title = "Screen", icon = "monitor", body = [{collection = {
-          id = "lines", call = {method = screen, set = [{to = [session], from = {input = []}}, {to = [ansi], from = false}]}, path = [lines], layout = log,
-          item = {title = []},
-          empty = "This session has no screen: it is a process, or it has not drawn anything.",
-        }}]},
-        {id = "output", title = "Output", icon = "file-output", body = [{content = {id = "output-text", call = {method = output, set = [{to = [session], from = {input = []}}]}, path = [text], media_type = "text/plain"}}]},
-        {id = "details", title = "Details", icon = "info", body = [{show = {id = "details-fields", call = {method = sessions.get, set = [{to = [], from = {input = []}}]}, display = {fields = [[id], [started_at], [ended_at], [output_bytes], [template], [keep], [lasting], [labels], [agent]]}}}]},
-      ]}},
-    ],
-  })
+  ) {{
+    <state id="tab" type={String} initial="screen" />
+    <actions>
+      <form
+        method="sessions.write"
+        id="type"
+        label="Type into it"
+        emphasis="primary"
+        icon="keyboard"
+        present="dialog"
+        submit="Send"
+      >
+        <bind field="session" value={input} />
+      </form>
+      <menu id="send" label="Send" icon="send">
+        <form
+          method="terminals.send"
+          id="paste"
+          label="Paste text and press Enter"
+          icon="send"
+          present="dialog"
+          submit="Send"
+        >
+          <bind field="session" value={input} />
+        </form>
+        <form
+          method="terminals.keys"
+          id="keys"
+          label="Press keys"
+          icon="command"
+          present="dialog"
+          submit="Press"
+        >
+          <bind field="session" value={input} />
+        </form>
+        <form
+          method="terminals.interrupt"
+          id="interrupt"
+          label="Press the stop key"
+          icon="octagon-x"
+          present="dialog"
+          submit="Press"
+        >
+          <bind field="session" value={input} />
+        </form>
+        <form
+          method="terminals.wait"
+          id="wait"
+          label="Wait for it"
+          icon="hourglass"
+          present="dialog"
+          submit="Wait"
+        >
+          <bind field="session" value={input} />
+        </form>
+        <form
+          method="terminals.put"
+          id="put"
+          label="Put a file beside it"
+          icon="upload"
+          present="dialog"
+          submit="Put"
+        >
+          <bind field="session" value={input} />
+        </form>
+      </menu>
+      <menu id="more" label="More" icon="ellipsis">
+        <button call={adopt(input)} id="join" label="Join it" icon="user-plus" />
+        <form method="resize" id="resize" label="Resize" icon="move-diagonal" present="dialog">
+          <bind field="session" value={input} />
+        </form>
+        <form method="terminals.label" id="labels" label="Set labels" icon="tags" present="dialog">
+          <bind field="session" value={input} />
+        </form>
+        <form
+          method="terminals.keep"
+          id="keep"
+          label="Keep a shell when its program is lost"
+          icon="shield"
+          present="dialog"
+        >
+          <bind field="session" value={input} />
+        </form>
+        <form
+          method="sessions.signal"
+          id="signal"
+          label="Send a signal"
+          confirm="Send this signal to the session's process group?"
+          emphasis="danger"
+          icon="zap"
+          present="dialog"
+        >
+          <bind field="session" value={input} />
+        </form>
+        <button
+          call={terminals.kill(input)}
+          id="end"
+          label="End its program"
+          confirm="End this terminal's program? The terminal stays, finished, with its screen."
+          emphasis="danger"
+          icon="square"
+        />
+        <button
+          call={close(input)}
+          id="close"
+          label="Close"
+          confirm="Close this session and forget its output?"
+          emphasis="danger"
+          icon="x"
+        >
+          <success>
+            <open view="terminals" />
+          </success>
+        </button>
+      </menu>
+    </actions>
+
+    <record call={sessions.get(input)} id="head">
+      <entry title="title" person="owner" status="state" subtitle="account" time="started_at" />
+      <views.group
+        columns={3}
+        fields={["kind", "command", "cwd", "participants", "exit_code", "size"]}
+      />
+    </record>
+    <reactive.tabs id="tabs" state={tab}>
+      <reactive.tab id="screen" title="Screen" icon="monitor">
+        <collection
+          call={screen(session = input, ansi = false)}
+          id="lines"
+          empty="This session has no screen: it is a process, or it has not drawn anything."
+          layout="log"
+          path="lines"
+        >
+          <entry title="" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="output" title="Output" icon="file-output">
+        <content
+          call={output(session = input)}
+          id="output-text"
+          media_type="text/plain"
+          path="text"
+        />
+      </reactive.tab>
+      <reactive.tab id="details" title="Details" icon="info">
+        <value call={sessions.get(input)} id="details-fields">
+          <display fields={["id", "started_at", "ended_at", "output_bytes", "template", "keep", "lasting", "labels", "agent"]} />
+        </value>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   // A path on the host: what it is, and what a folder holds.
-  view("path", {
-    title = "Folder or file",
-    summary = "A path on the host: what it is, and what a folder holds.",
+  @display("Folder or file")
+  path: view(
+    name = "path",
     icon = "folder",
+    summary = "A path on the host: what it is, and what a folder holds.",
     input = ListRequest,
     width = wide,
-    actions = [
-      {action = {id = "download", call = {method = files.read, set = [{to = [path], from = {input = [path]}}]}, label = "Download", icon = "download", emphasis = secondary}},
-      {form = {id = "upload", call = {method = files.write}, initial = [{to = [path], from = {input = [path]}}], label = "Upload a file", icon = "upload", emphasis = secondary, present = dialog, submit = "Upload"}},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [
-        {form = {
-          id = "rename", call = {method = rename}, initial = [{to = [from], from = {input = [path]}}], label = "Rename or move", icon = "pencil", present = dialog, submit = "Move",
-          then = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-        }},
-        {action = {
-          id = "remove", call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = false}]}, label = "Remove", icon = "trash-2", emphasis = danger,
-          confirm = "Remove this file, or this empty folder?", then = {view = "files"},
-        }},
-        {action = {
-          id = "remove-all", call = {method = files.remove, set = [{to = [path], from = {input = [path]}}, {to = [recursive], from = true}]}, label = "Remove with everything in it", icon = "trash", emphasis = danger,
-          confirm = "Remove this folder and everything in it?", then = {view = "files"},
-        }},
-      ]}},
-    ],
-    body = [
-      {record = {id = "head", call = {method = stat, set = [{to = [], from = {input = [path]}}]}, item = {title = [path], subtitle = [kind], time = [modified_at]}, groups = [{fields = [[size], [mode], [target]], columns = 3}]}},
-      {collection = {
-        id = "entries", call = {method = files.list, set = [{to = [], from = {input = []}}]}, path = [entries], key = [path], layout = table, search = true,
-        item = {title = [path], subtitle = [kind], time = [modified_at]},
-        columns = [[path], [kind], [size], [modified_at], [mode]],
-        sort = [{path = [path], label = "Name"}, {path = [modified_at], label = "Changed", descending = true}, {path = [size], label = "Size", descending = true}],
-        open = {view = "path", input = {type = ListRequest, set = [{to = [path], from = {item = [path]}}]}},
-        empty = "Nothing in it: it is empty, or it is a file.",
-      }},
-    ],
-  })
+  ) {{
+    <actions>
+      <button
+        call={files.read(path = input.path)}
+        id="download"
+        label="Download"
+        emphasis="secondary"
+        icon="download"
+      />
+      <form
+        method="files.write"
+        id="upload"
+        label="Upload a file"
+        emphasis="secondary"
+        icon="upload"
+        present="dialog"
+        submit="Upload"
+      >
+        <initial field="path" value={input.path} />
+      </form>
+      <menu id="more" label="More" icon="ellipsis">
+        <form
+          method="rename"
+          id="rename"
+          label="Rename or move"
+          icon="pencil"
+          present="dialog"
+          submit="Move"
+        >
+          <initial field="from" value={input.path} />
+          <success>
+            <open view="path" type={ListRequest}>
+              <bind field="path" value={result.path} />
+            </open>
+          </success>
+        </form>
+        <button
+          call={files.remove(path = input.path, recursive = false)}
+          id="remove"
+          label="Remove"
+          confirm="Remove this file, or this empty folder?"
+          emphasis="danger"
+          icon="trash-2"
+        >
+          <success>
+            <open view="files" />
+          </success>
+        </button>
+        <button
+          call={files.remove(path = input.path, recursive = true)}
+          id="remove-all"
+          label="Remove with everything in it"
+          confirm="Remove this folder and everything in it?"
+          emphasis="danger"
+          icon="trash"
+        >
+          <success>
+            <open view="files" />
+          </success>
+        </button>
+      </menu>
+    </actions>
+
+    <record call={stat(input.path)} id="head">
+      <entry title="path" subtitle="kind" time="modified_at" />
+      <views.group columns={3} fields={["size", "mode", "target"]} />
+    </record>
+    <collection
+      call={files.list(input)}
+      id="entries"
+      columns={["path", "kind", "size", "modified_at", "mode"]}
+      empty="Nothing in it: it is empty, or it is a file."
+      key="path"
+      layout="table"
+      path="entries"
+      search
+    >
+      <entry title="path" subtitle="kind" time="modified_at" />
+      <sort field="path" label="Name" />
+      <sort field="modified_at" label="Changed" descending />
+      <sort field="size" label="Size" descending />
+      <open view="path" type={ListRequest}>
+        <bind field="path" value={item.path} />
+      </open>
+    </collection>
+  }}
 
   // The host's shared desktop, drawn by the asset the host brings.
-  view("desktop", {
-    title = "Desktop",
-    summary = "The host's shared desktop, drawn in a frame.",
+  @display("Desktop")
+  desktop: view(
+    name = "desktop",
     icon = "monitor",
+    summary = "The host's shared desktop, drawn in a frame.",
     fill = true,
-    body = [{embed = {id = "desktop", web = "desktop", height = 640, fallback = [
-      {text = "The desktop is drawn by the host's own viewer, which this client does not run. Its ports are listed here: `rookery desktop` opens it in a remote desktop client, and `rookery forward` reaches a port."},
-      {collection = {id = "ports", call = {method = ports}, item = {title = [label], subtitle = [protocol]}, columns = [[port], [name], [protocol], [feature]], layout = table, empty = "This host forwards no port: add workstation/desktop to its profile."}},
-    ]}}],
-  })
+  ) {{
+    <embed id="desktop" height={640} web="desktop">
+      <fallback>
+        <text text="The desktop is drawn by the host's own viewer, which this client does not run. Its ports are listed here: `rookery desktop` opens it in a remote desktop client, and `rookery forward` reaches a port." />
+        <collection
+          call={ports()}
+          id="ports"
+          columns={["port", "name", "protocol", "feature"]}
+          empty="This host forwards no port: add workstation/desktop to its profile."
+          layout="table"
+        >
+          <entry title="label" subtitle="protocol" />
+        </collection>
+      </fallback>
+    </embed>
+  }}
 
   // A terminal on the host, drawn by the asset the host brings.
-  view("terminal", {
-    title = "Terminal",
-    summary = "A terminal on the host, as the agent account.",
+  @display("Terminal")
+  terminal: view(
+    name = "terminal",
     icon = "terminal",
+    summary = "A terminal on the host, as the agent account.",
     fill = true,
-    body = [{embed = {id = "terminal", web = "terminal", height = 480, fallback = [
-      {text = "The terminal is drawn by the host's own viewer, which this client does not run. The terminals that run here are listed; `rookery session attach` joins one."},
-      {collection = {id = "sessions", call = {method = sessions.list}, item = {title = [title], subtitle = [state]}, columns = [[title], [kind], [state], [started_at]], layout = table, empty = "No terminal runs on this host."}},
-    ]}}],
-  })
+  ) {{
+    <embed id="terminal" height={480} web="terminal">
+      <fallback>
+        <text text="The terminal is drawn by the host's own viewer, which this client does not run. The terminals that run here are listed; `rookery session attach` joins one." />
+        <collection
+          call={sessions.list()}
+          id="sessions"
+          columns={["title", "kind", "state", "started_at"]}
+          empty="No terminal runs on this host."
+          layout="table"
+        >
+          <entry title="title" subtitle="state" />
+        </collection>
+      </fallback>
+    </embed>
+  }}
 
   // The host is a workspace: one area, named by the facet's title, which is the host's name, under the Hosts of the hub.
   nav("host", {kind = area, in = {node = "hosts", facet = "rookery.hosts"}, icon = "server", purpose = browse, keywords = ["host", "machine", "server"], open = {}})

@@ -1,7 +1,7 @@
 // rookery.notify 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Notifications.
@@ -180,57 +180,141 @@ rookery_notify: sparrow.facet("rookery.notify", version = "1.2.0", case = camel,
 
   // The caller's own inbox. A notification has no call of its own to open it with, so each is acted
   // on in its row, and answers are given by the answer's id the row lists.
-  view("", {
-    title = "Notifications",
-    summary = "What was sent to you, and what you take.",
+  @display("Notifications")
+  main: view(
+    name = "",
     icon = "bell",
-    width = wide,
-    actions = [{action = {id = "read-all", call = {method = mark_read}, label = "Mark everything read", icon = "check-check", emphasis = secondary}}],
-    body = [{tabs = {id = "tabs", tabs = [
-      {id = "unread", title = "Unread", icon = "bell-dot", body = [{collection = {
-        id = "unread-list", call = {method = list, set = [{to = [unread_only], from = true}]}, path = [notifications], key = [id], layout = table, density = compact,
-        page = {token = [after], next = [next]},
-        item = {title = [title], subtitle = [body], time = [created_at]},
-        columns = [[created_at], [kind], [title], [body], [from]],
-        select = {state = "chosen", many = true},
-        bulk = [{action = {id = "read-chosen", call = {method = mark_read, set = [{to = [ids], from = {item = [id]}}]}, label = "Mark read", icon = "check"}}],
-        actions = [
-          {action = {id = "read", call = {method = mark_read, set = [{to = [ids], from = {item = [id]}}]}, label = "Mark read", icon = "check"}},
-          {form = {id = "answer", call = {method = answer, set = [{to = [id], from = {item = [id]}}]}, label = "Answer", icon = "reply", menu = true, present = dialog, submit = "Answer", fields = [{path = [action], help = "The id of one of the answers it offers."}]}},
-        ],
-        empty = "Nothing unread.",
-      }}]},
-      {id = "all", title = "All", icon = "inbox", body = [{collection = {
-        id = "all-list", call = {method = list, set = [{to = [unread_only], from = false}]}, path = [notifications], key = [id], layout = table, density = compact, search = true,
-        page = {token = [after], next = [next]},
-        item = {title = [title], subtitle = [body], time = [created_at]},
-        columns = [[created_at], [kind], [title], [body], [from], [read_at], [answer]],
-        actions = [{form = {id = "answer-any", call = {method = answer, set = [{to = [id], from = {item = [id]}}]}, label = "Answer", icon = "reply", menu = true, present = dialog, submit = "Answer", fields = [{path = [action], help = "The id of one of the answers it offers."}]}}],
-        empty = "Nothing has been sent to you.",
-      }}]},
-      {id = "hear", title = "What you hear", icon = "bell-ring", body = [
-        {text = {id = "hear-help", text = "A kind you mute is not put in your inbox."}},
-        {collection = {
-          id = "preferences", call = {method = preferences}, key = [kind], layout = table, density = compact,
-          item = {title = [kind]},
-          columns = [[kind], [muted], [native]],
-          actions = [{form = {
-            id = "change", call = {method = set_preference, set = [{to = [kind], from = {item = [kind]}}]}, initial = [{to = [muted], from = {item = [muted]}}, {to = [native], from = {item = [native]}}],
-            label = "Change", icon = "pencil", menu = true, present = dialog, submit = "Change", fields = [{path = [muted]}, {path = [native]}],
-          }}],
-          add = {call = {method = set_preference}, label = "Mute or hear a kind", icon = "bell-off"},
-          empty = "You have set nothing: you hear every kind.",
-        }},
-      ]},
-      {id = "live", title = "Live", icon = "radio", body = [{collection = {
-        id = "watched", call = {method = watch}, key = [id], layout = log,
-        item = {title = [title], subtitle = [body], time = [created_at]},
-        empty = "Waiting for the next one.",
-      }}]},
-    ]}}],
-    state = [{name = "chosen", type = Uuid, many = true}],
+    summary = "What was sent to you, and what you take.",
     rest = "More",
-  })
+    width = wide,
+  ) {{
+    <state id="chosen" type={List(Uuid)} />
+    <actions>
+      <button
+        call={mark_read()}
+        id="read-all"
+        label="Mark everything read"
+        emphasis="secondary"
+        icon="check-check"
+      />
+    </actions>
+
+    <reactive.tabs id="tabs">
+      <reactive.tab id="unread" title="Unread" icon="bell-dot">
+        <collection
+          call={list(unread_only = true)}
+          id="unread-list"
+          columns={["created_at", "kind", "title", "body", "from"]}
+          density="compact"
+          empty="Nothing unread."
+          key="id"
+          layout="table"
+          path="notifications"
+          select={chosen}
+          many
+        >
+          <entry title="title" subtitle="body" time="created_at" />
+          <views.page next="next" token="after" />
+          <actions>
+            <button call={mark_read(ids = item.id)} id="read" label="Mark read" icon="check" />
+            <form
+              method="answer"
+              id="answer"
+              label="Answer"
+              icon="reply"
+              menu
+              present="dialog"
+              submit="Answer"
+            >
+              <bind field="id" value={item.id} />
+              <input field="action" help="The id of one of the answers it offers." />
+            </form>
+          </actions>
+          <bulk>
+            <button
+              call={mark_read(ids = item.id)}
+              id="read-chosen"
+              label="Mark read"
+              icon="check"
+            />
+          </bulk>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="all" title="All" icon="inbox">
+        <collection
+          call={list(unread_only = false)}
+          id="all-list"
+          columns={["created_at", "kind", "title", "body", "from", "read_at", "answer"]}
+          density="compact"
+          empty="Nothing has been sent to you."
+          key="id"
+          layout="table"
+          path="notifications"
+          search
+        >
+          <entry title="title" subtitle="body" time="created_at" />
+          <views.page next="next" token="after" />
+          <actions>
+            <form
+              method="answer"
+              id="answer-any"
+              label="Answer"
+              icon="reply"
+              menu
+              present="dialog"
+              submit="Answer"
+            >
+              <bind field="id" value={item.id} />
+              <input field="action" help="The id of one of the answers it offers." />
+            </form>
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="hear" title="What you hear" icon="bell-ring">
+        <text id="hear-help" text="A kind you mute is not put in your inbox." />
+        <collection
+          call={preferences()}
+          id="preferences"
+          columns={["kind", "muted", "native"]}
+          density="compact"
+          empty="You have set nothing: you hear every kind."
+          key="kind"
+          layout="table"
+        >
+          <entry title="kind" />
+          <add method="set_preference" label="Mute or hear a kind" icon="bell-off" />
+          <actions>
+            <form
+              method="set_preference"
+              id="change"
+              label="Change"
+              icon="pencil"
+              menu
+              present="dialog"
+              submit="Change"
+            >
+              <bind field="kind" value={item.kind} />
+              <input field="muted" />
+              <input field="native" />
+              <initial field="muted" value={loaded.muted} />
+              <initial field="native" value={loaded.native} />
+            </form>
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="live" title="Live" icon="radio">
+        <collection
+          call={watch()}
+          id="watched"
+          empty="Waiting for the next one."
+          key="id"
+          layout="log"
+        >
+          <entry title="title" subtitle="body" time="created_at" />
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   nav("notifications", {kind = page, entries = "unread-list", title = "Notifications", icon = "bell", purpose = browse, group = "Data", order = 590, keywords = ["inbox", "alerts"],
     summary = "What was sent to you.", badge = {call = {method = list, set = [{to = [unread_only], from = true}, {to = [limit], from = 1}]}, path = [unread]}, open = {view = ""}})

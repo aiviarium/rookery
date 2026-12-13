@@ -1,6 +1,6 @@
 // rookery.groups 1.0.0.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib/platform.spar")
 
 /// Groups, the named sets of members that grants name. A member is a person, a guest from another hub, another group or a group the identity provider holds. Groups nest, so a grant to a group reaches everyone in the groups inside it, up to 16 levels. A group is named by its principal, group:\<name>, and a group the identity provider holds, group:\<name>@\<issuer>, has no members here: Rookery only places it inside its own groups.
@@ -128,106 +128,235 @@ rookery_groups: sparrow.facet("rookery.groups", version = "1.1.0", case = camel,
   // The groups, each by the principal that grants name it (key), so a form that asks for one offers
   // them. A member is picked among the people and these (the references of Principal). The group
   // picked is drawn beside the list.
-  view("", {
-    title = "Groups",
+  @display("Groups")
+  main: view(
+    name = "",
+    icon = "users-round",
     summary = "Named sets of people that access is given to. A grant to a group reaches everyone in it, and in the groups inside it.",
-    icon = "users-round",
-    width = wide,
-    state = [{name = "picked", type = Principal}],
-    actions = [{form = {
-      id = "make", call = {method = create}, label = "Make a group", icon = "users-round", emphasis = primary, present = dialog, submit = "Make",
-      fields = [{path = [name], help = "Lowercase letters, digits, - and _."}, {path = [description]}],
-      write = [{state = "picked", from = {item = [principal]}}],
-    }}],
-    body = [{split = {id = "groups", panes = [
-      {id = "list", title = "Groups", width = narrow, body = [{collection = {
-        id = "all", call = {method = list}, key = [principal], search = true, density = compact, select = {state = "picked"},
-        open = {view = "group", input = {type = Principal, set = [{to = [], from = {item = [principal]}}]}},
-        item = {title = [name], subtitle = [description], badges = [[members]]},
-        sort = [{path = [name], label = "Name"}, {path = [members], label = "Members", descending = true}],
-        empty = "No groups yet. Make one, then put people in it.",
-      }}]},
-      {id = "group", body = [
-        {notice = {id = "pick", tone = info, title = "Pick a group", text = "Its members and the access it gives show here.", when = {not = {holds = {state = {name = "picked"}}}}}},
-        {link = {id = "open", view = "group", present = inline, when = {holds = {state = {name = "picked"}}}, input = {type = Principal, set = [{to = [], from = {state = {name = "picked"}}}]}}},
-      ]},
-    ]}}],
     rest = "More",
-  })
-
-  view("group", {
-    title = "Group",
-    icon = "users-round",
-    input = Principal,
     width = wide,
-    actions = [
-      {form = {
-        id = "add-member", call = {method = add_member, set = [{to = [group], from = {input = []}}]}, label = "Add a member", icon = "user-plus", emphasis = primary, present = dialog, submit = "Add",
-        fields = [{path = [member], label = "Person or group", help = "Pick a person or a group, or type a principal, such as user:ada@example.com or group:ops."}],
-      }},
-      {link = {id = "give", facet = "rookery.access", view = "give", label = "Give access", icon = "lock", emphasis = secondary, input = {set = [{to = [], from = {input = []}}]}}},
-      {menu = {id = "more", label = "More", icon = "ellipsis", items = [{action = {
-        id = "delete", call = {method = delete, set = [{to = [], from = {input = []}}]}, label = "Delete", icon = "trash-2", emphasis = danger,
-        confirm = "Delete this group, its memberships, and the grants that name it?", then = {view = ""},
-      }}]}},
-    ],
-    body = [
-      {show = {id = "group", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {path = [group], each = [
-        {record = {id = "head", item = {title = [name], subtitle = [description]}, groups = [{fields = [[members], [builtin], [principal]], columns = 3}]}},
-      ]}}},
-      {tabs = {id = "tabs", tabs = [
-        {id = "members", title = "Members", icon = "users", body = [{collection = {
-          id = "held", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [members], key = [principal], layout = table, density = compact, search = true,
-          item = {title = [name], subtitle = [principal]},
-          columns = [[name], [principal]],
-          actions = [{action = {
-            id = "take-out", call = {method = remove_member, set = [{to = [group], from = {input = []}}, {to = [member], from = {item = [principal]}}]}, label = "Take out", icon = "user-minus", emphasis = danger, menu = true,
-            confirm = "Take this member out of the group?",
-            undo = {method = add_member, set = [{to = [group], from = {input = []}}, {to = [member], from = {item = [principal]}}]},
-          }}],
-          empty = "No one is in this group yet.",
-        }}]},
-        {id = "everyone", title = "Everyone in it", icon = "network", body = [{collection = {
-          id = "everyone-list", call = {method = members, set = [{to = [], from = {input = []}}]}, key = [principal], layout = table, density = compact, search = true,
-          item = {title = [name], subtitle = [principal]},
-          columns = [[name], [principal], [via]],
-          empty = "No one. A person who may not sign in is left out.",
-        }}]},
-        {id = "in", title = "It is in", icon = "corner-left-up", body = [{collection = {
-          id = "parents", call = {method = of, set = [{to = [], from = {input = []}}]}, key = [principal], density = compact,
-          item = {title = [name], subtitle = [description]},
-          open = {view = "group", input = {type = Principal, set = [{to = [], from = {item = [principal]}}]}},
-          empty = "Not in another group.",
-        }}]},
-      ]}},
-    ],
-  })
+  ) {{
+    <state id="picked" type={Principal?} />
+    <actions>
+      <form
+        method="create"
+        id="make"
+        label="Make a group"
+        emphasis="primary"
+        icon="users-round"
+        present="dialog"
+        submit="Make"
+      >
+        <input field="name" help="Lowercase letters, digits, - and _." />
+        <input field="description" />
+        <success>
+          <set target={picked} value={result.principal} />
+        </success>
+      </form>
+    </actions>
+
+    <split id="groups">
+      <pane id="list" title="Groups" width="narrow">
+        <collection
+          call={list()}
+          id="all"
+          density="compact"
+          empty="No groups yet. Make one, then put people in it."
+          key="principal"
+          search
+          select={picked}
+        >
+          <entry title="name" badges={["members"]} subtitle="description" />
+          <sort field="name" label="Name" />
+          <sort field="members" label="Members" descending />
+          <open view="group" input={item.principal} type={Principal} />
+        </collection>
+      </pane>
+      <pane id="group">
+        <notice
+          id="pick"
+          title="Pick a group"
+          text="Its members and the access it gives show here."
+          tone="info"
+          when={not holds(picked)}
+        />
+        <open
+          view="group"
+          input={picked}
+          id="open"
+          type={Principal}
+          present="inline"
+          when={holds(picked)}
+        />
+      </pane>
+    </split>
+  }}
+
+  @display("Group")
+  group: view(name = "group", icon = "users-round", input = Principal, width = wide) {{
+    <actions>
+      <form
+        method="add_member"
+        id="add-member"
+        label="Add a member"
+        emphasis="primary"
+        icon="user-plus"
+        present="dialog"
+        submit="Add"
+      >
+        <bind field="group" value={input} />
+        <input
+          field="member"
+          label="Person or group"
+          help="Pick a person or a group, or type a principal, such as user:ada@example.com or group:ops."
+        />
+      </form>
+      <open
+        view="give"
+        facet="rookery.access"
+        input={input}
+        id="give"
+        label="Give access"
+        emphasis="secondary"
+        icon="lock"
+      />
+      <menu id="more" label="More" icon="ellipsis">
+        <button
+          call={delete(input)}
+          id="delete"
+          label="Delete"
+          confirm="Delete this group, its memberships, and the grants that name it?"
+          emphasis="danger"
+          icon="trash-2"
+        >
+          <success>
+            <open view="" />
+          </success>
+        </button>
+      </menu>
+    </actions>
+
+    <value call={get(input)} id="group">
+      <display path="group">
+        <each>
+          <record id="head">
+            <entry title="name" subtitle="description" />
+            <views.group columns={3} fields={["members", "builtin", "principal"]} />
+          </record>
+        </each>
+      </display>
+    </value>
+    <reactive.tabs id="tabs">
+      <reactive.tab id="members" title="Members" icon="users">
+        <collection
+          call={get(input)}
+          id="held"
+          columns={["name", "principal"]}
+          density="compact"
+          empty="No one is in this group yet."
+          key="principal"
+          layout="table"
+          path="members"
+          search
+        >
+          <entry title="name" subtitle="principal" />
+          <actions>
+            <button
+              call={remove_member(group = input, member = item.principal)}
+              id="take-out"
+              label="Take out"
+              confirm="Take this member out of the group?"
+              emphasis="danger"
+              icon="user-minus"
+              menu
+              undo={add_member(group = input, member = item.principal)}
+            />
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="everyone" title="Everyone in it" icon="network">
+        <collection
+          call={members(input)}
+          id="everyone-list"
+          columns={["name", "principal", "via"]}
+          density="compact"
+          empty="No one. A person who may not sign in is left out."
+          key="principal"
+          layout="table"
+          search
+        >
+          <entry title="name" subtitle="principal" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="in" title="It is in" icon="corner-left-up">
+        <collection
+          call={of(input)}
+          id="parents"
+          density="compact"
+          empty="Not in another group."
+          key="principal"
+        >
+          <entry title="name" subtitle="description" />
+          <open view="group" input={item.principal} type={Principal} />
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
   // The groups of a person, a guest or a group, and a way to put them in another. The view of a
   // person links here with their principal.
-  view("principal", {
-    title = "Groups",
-    summary = "The groups a person, a guest or a group is in, directly or through the groups inside others.",
+  @display("Groups")
+  principal: view(
+    name = "principal",
     icon = "users-round",
+    summary = "The groups a person, a guest or a group is in, directly or through the groups inside others.",
     input = Principal,
     width = wide,
-    actions = [{form = {
-      id = "add", call = {method = add_member, set = [{to = [member], from = {input = []}}]}, label = "Add to a group", icon = "user-plus", emphasis = primary, present = dialog, submit = "Add",
-      fields = [{path = [group], label = "Group", options = {call = {method = list}, key = [principal], item = {title = [name], subtitle = [description]}}}],
-    }}],
-    body = [{collection = {
-      id = "of", call = {method = of, set = [{to = [], from = {input = []}}]}, key = [principal], layout = table, density = compact,
-      item = {title = [name], subtitle = [description]},
-      columns = [[name], [description], [members]],
-      open = {view = "group", input = {type = Principal, set = [{to = [], from = {item = [principal]}}]}},
-      actions = [{action = {
-        id = "take-out", call = {method = remove_member, set = [{to = [group], from = {item = [principal]}}, {to = [member], from = {input = []}}]}, label = "Take out", icon = "user-minus", emphasis = danger, menu = true,
-        confirm = "Take them out of this group? If they are in it through another group, take them out of that one.",
-        undo = {method = add_member, set = [{to = [group], from = {item = [principal]}}, {to = [member], from = {input = []}}]},
-      }}],
-      empty = "In no group.",
-    }}],
-  })
+  ) {{
+    <actions>
+      <form
+        method="add_member"
+        id="add"
+        label="Add to a group"
+        emphasis="primary"
+        icon="user-plus"
+        present="dialog"
+        submit="Add"
+      >
+        <bind field="member" value={input} />
+        <input field="group" label="Group">
+          <options call={list()} key="principal">
+            <entry title="name" subtitle="description" />
+          </options>
+        </input>
+      </form>
+    </actions>
+
+    <collection
+      call={of(input)}
+      id="of"
+      columns={["name", "description", "members"]}
+      density="compact"
+      empty="In no group."
+      key="principal"
+      layout="table"
+    >
+      <entry title="name" subtitle="description" />
+      <open view="group" input={item.principal} type={Principal} />
+      <actions>
+        <button
+          call={remove_member(group = item.principal, member = input)}
+          id="take-out"
+          label="Take out"
+          confirm="Take them out of this group? If they are in it through another group, take them out of that one."
+          emphasis="danger"
+          icon="user-minus"
+          menu
+          undo={add_member(group = item.principal, member = input)}
+        />
+      </actions>
+    </collection>
+  }}
 
   nav("groups", {kind = page, entries = "all", title = "Groups", icon = "users-round", purpose = browse, group = "People and access", order = 320, keywords = ["teams", "members"],
     summary = "Named sets of people that access is given to.", open = {view = ""}})

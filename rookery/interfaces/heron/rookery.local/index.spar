@@ -1,7 +1,7 @@
 // rookery.local 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// This server's own state.
@@ -75,25 +75,47 @@ rookery_local_v1: sparrow.interface("rookery.local", version = "1.2.0", case = c
 rookery_local: sparrow.facet("rookery.local", version = "1.2.0", case = camel, implements = rookery_local_v1) {
   annotation("sparrow.category", "Operations")
 
-  view("", {
-    title = "This server",
-    summary = "How this server runs, and the server as a host of its own.",
+  @display("This server")
+  main: view(
+    name = "",
     icon = "server",
-    width = medium,
+    summary = "How this server runs, and the server as a host of its own.",
     rest = "More",
-    actions = [{form = {
-      id = "enrol", call = {method = enrol_nest}, label = "Make this server a host", icon = "server", emphasis = primary, present = dialog, submit = "Make",
-      then = {view = "host", facet = "rookery.hosts", input = {set = [{to = [], from = {item = [id]}}]}},
-    }}],
-    body = [{show = {id = "status", call = {method = status}, display = {each = [
-      {grid = {id = "glance", tile = narrow, body = [
-        {metric = {id = "running", label = "Version", path = [version]}},
-        {metric = {id = "leader", label = "Leads", path = [leader]}},
-        {metric = {id = "linked", label = "Linked", path = [linked]}},
-      ]}},
-      {record = {id = "state", item = {title = [version], time = [leader_since]}, groups = [{title = "State", fields = [[leader], [linked], [leader_since]]}, {title = "Hub document", fields = [[revision], [commits]]}]}},
-    ]}}}],
-  })
+    width = medium,
+  ) {{
+    <actions>
+      <form
+        method="enrol_nest"
+        id="enrol"
+        label="Make this server a host"
+        emphasis="primary"
+        icon="server"
+        present="dialog"
+        submit="Make"
+      >
+        <success>
+          <open view="host" facet="rookery.hosts" input={result.id} />
+        </success>
+      </form>
+    </actions>
+
+    <value call={status()} id="status">
+      <display>
+        <each>
+          <grid id="glance" tile="narrow">
+            <metric id="running" label="Version" path="version" />
+            <metric id="leader" label="Leads" path="leader" />
+            <metric id="linked" label="Linked" path="linked" />
+          </grid>
+          <record id="state">
+            <entry title="version" time="leader_since" />
+            <views.group title="State" fields={["leader", "linked", "leader_since"]} />
+            <views.group title="Hub document" fields={["revision", "commits"]} />
+          </record>
+        </each>
+      </display>
+    </value>
+  }}
 
   nav("local", {kind = page, title = "This server", icon = "server", purpose = configure, group = "Operations", order = 705, keywords = ["leader", "nest", "enrol"],
     summary = "How this server runs.", open = {view = ""}})

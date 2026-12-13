@@ -1,7 +1,7 @@
 // rookery.profiles 1.8.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3", "std/site@2")
+import("std/views@1", "std/sparrow@3", "std/site@2")
 include("../lib.spar")
 
 /// Hosts' profiles and what they can hold.
@@ -362,154 +362,325 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.8.0", ca
 rookery_profiles: sparrow.facet("rookery.profiles", version = "1.8.0", case = camel, implements = rookery_profiles_v1) {
   annotation("sparrow.category", "Infrastructure")
 
-  view("", {
-    title = "Profiles",
-    icon = "list-checks",
-    width = wide,
-    state = [{name = "host", type = HostId}],
-    rest = "More",
-    body = [{tabs = {id = "tabs", tabs = [
-      {id = "profile", title = "Hosts", icon = "server", body = [
-        {link = {id = "hosts", facet = "rookery.hosts", view = "profiles", present = inline, when = {not = {holds = {state = {name = "host"}}}}}},
-        {link = {id = "open", view = "profile", present = inline, when = {holds = {state = {name = "host"}}}, input = {type = HostId, set = [{to = [], from = {state = {name = "host"}}}]}}},
-      ]},
-      {id = "features", title = "Features", icon = "puzzle", body = [{collection = {
-        id = "feature-list", call = {method = catalogue}, path = [features], key = [feature], layout = table, density = compact, search = true, group = [plugin],
-        item = {title = [label], subtitle = [plugin], summary = [description]},
-        columns = [[feature], [label], [plugin], [types], [requires], [offers], [recommended]],
-        empty = "No plugin offers a feature: install a plugin that does, in Plugins.",
-      }}]},
-      {id = "types", title = "Host types", icon = "server-cog", body = [
-        {text = {id = "types-help", text = "What Rookery does with a host, as a profile says."}},
-        {collection = {
-          id = "type-list", call = {method = catalogue}, path = [types], key = [type], layout = table, density = compact,
-          item = {title = [label], summary = [description]},
-          columns = [[type], [label], [description]],
-        }},
-      ]},
-    ]}}],
-  })
+  @display("Profiles")
+  main: view(name = "", icon = "list-checks", rest = "More", width = wide) {{
+    <state id="host" type={HostId?} />
 
-  view("profile", {
-    title = "Profile",
-    icon = "list-checks",
-    input = HostId,
-    width = wide,
-    actions = [
-      {form = {
-        id = "edit", call = {method = put, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
-        initial = [
-          {to = [base], from = {item = [revision]}},
-          {to = [profile, type], from = {item = [type]}},
-          {to = [profile, features], from = {item = [features]}},
-          {to = [profile, settings], from = {item = [settings]}},
-        ],
-        label = "Change type", icon = "pencil", present = dialog, submit = "Save",
-        fields = [{path = [profile, type], label = "Host type"}],
-        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
-      }},
-      {form = {
-        id = "check", call = {method = check, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
-        initial = [{to = [profile, type], from = {item = [type]}}, {to = [profile, features], from = {item = [features]}}, {to = [profile, settings], from = {item = [settings]}}],
-        label = "Check profile", icon = "shield-check", menu = true, present = dialog, submit = "Check", result = {},
-        fields = [{path = [profile, type], label = "Host type"}],
-      }},
-      {link = {id = "apply", view = "host", facet = "rookery.hosts", label = "Open host", icon = "server", menu = true, input = {set = [{to = [], from = {input = []}}]}}},
-      {form = {
-        id = "advanced", call = {method = put, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
-        initial = [
-          {to = [base], from = {item = [revision]}},
-          {to = [profile, type], from = {item = [type]}},
-          {to = [profile, features], from = {item = [features]}},
-          {to = [profile, settings], from = {item = [settings]}},
-        ],
-        label = "Edit full profile (advanced)", icon = "code", menu = true, present = sheet, submit = "Save", fields = [{path = [profile]}],
-        then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
-      }},
-    ],
-    body = [
-      {show = {id = "profile", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {record = {id = "head", item = {title = [name], status = [type], time = [updated_at]}, groups = [{fields = [[revision]]}]}},
-      ]}}},
-      {link = {id = "editors", view = "editors", facet = "rookery.featureconfig", present = inline, input = {set = [{to = [], from = {input = []}}]}}},
-      {tabs = {id = "tabs", tabs = [
-        {id = "features", title = "Features", icon = "puzzle", body = [
-          {collection = {
-            id = "feature-use", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [enabled], key = [feature], layout = list, density = compact,
-            item = {title = [label], summary = [summary], badges = [[secrets]]},
-            actions = [
-              {form = {
-                id = "set-secret", call = {method = set_secret, set = [{to = [ref, host], from = {input = []}}, {to = [ref, feature], from = {item = [feature]}}]},
-                label = "Set a secret", icon = "key-round", menu = true, present = dialog, submit = "Seal",
-                fields = [{path = [ref, name], label = "Secret name", help = "The secret's name, as the feature declares it."}, {path = [value], label = "Value"}],
-              }},
-              {form = {
-                id = "forget-secret", call = {method = clear_secret, set = [{to = [host], from = {input = []}}, {to = [feature], from = {item = [feature]}}]},
-                label = "Forget a secret", icon = "eraser", emphasis = danger, menu = true, present = dialog, submit = "Forget",
-                confirm = "Forget this secret? The host keeps working until its next apply.", fields = [{path = [name], label = "Secret name", help = "The secret to forget."}],
-              }},
-            ],
-            empty = "No features enabled.",
-          }},
-        ]},
-        {id = "packages", title = "Packages", icon = "package", body = [
-          {collection = {
-            id = "package-sets", call = {method = package_sets, set = [{to = [], from = {input = []}}]}, key = [key], layout = list,
-            item = {title = [label], summary = [summary]},
-            each = [{record = {id = "package-set", item = {title = [label]}, groups = [{fields = [[summary]]}], actions = [
-              {form = {
-                id = "edit-packages", label = "Edit packages", icon = "package", present = sheet, submit = "Save",
-                call = {method = save_packages, set = [
-                  {to = [host], from = {input = []}}, {to = [base], from = {item = [revision]}},
-                  {to = [key], from = {item = [key]}}, {to = [catalogue], from = {item = [catalogue]}},
-                ]},
-                initial = [{to = [selected], from = {item = [selected]}}],
-                fields = [
-                  {path = [selected], label = "Change selection", options = {path = [available], key = [id], search = true, item = {title = [label], subtitle = [id], summary = [description]}}},
-                  {path = [apt], label = "Other APT packages", when = {compare = {source = {item = [apt]}, value = true}}},
-                  {path = [npm], label = "Other npm packages", when = {compare = {source = {item = [npm]}, value = true}}},
-                  {path = [pipx], label = "Other pipx packages", when = {compare = {source = {item = [pipx]}, value = true}}},
-                ],
-              }},
-            ]}}],
-            empty = "Packages require a workstation or a nest.",
-          }},
-          {link = {id = "catalogue", facet = "rookery.catalogue", view = "", label = "Search package sources", icon = "search"}},
-        ]},
-        {id = "settings", title = "Settings", icon = "sliders-horizontal", body = [{collection = {
-          id = "overrides", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [overrides], key = [key], layout = list, density = compact,
-          item = {title = [label], summary = [summary]}, empty = "Using role defaults.",
-        }}]},
-        {id = "history", title = "History", icon = "history", body = [{collection = {
-          id = "revisions", call = {method = history, set = [{to = [host], from = {input = []}}]}, key = [revision], layout = table, density = compact,
-          item = {title = [revision], time = [at], person = [by]},
-          columns = [[revision], [at], [by]],
-          open = {view = "revision", input = {type = ProfileAt, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}, present = sheet},
-          actions = [{action = {
-            id = "restore", call = {method = restore, set = [{to = [host], from = {input = []}}, {to = [revision], from = {item = [revision]}}]}, label = "Restore", icon = "history", menu = true,
-            confirm = "Make this revision the profile again, as a new revision?", then = {view = "profile", input = {type = HostId, set = [{to = [], from = {input = []}}]}},
-          }}],
-          empty = "This profile has no earlier revision.",
-        }}]},
-      ]}},
-    ],
-  })
+    <reactive.tabs id="tabs">
+      <reactive.tab id="profile" title="Hosts" icon="server">
+        <open
+          view="profiles"
+          facet="rookery.hosts"
+          id="hosts"
+          present="inline"
+          when={not holds(host)}
+        />
+        <open
+          view="profile"
+          input={host}
+          id="open"
+          type={HostId}
+          present="inline"
+          when={holds(host)}
+        />
+      </reactive.tab>
+      <reactive.tab id="features" title="Features" icon="puzzle">
+        <collection
+          call={catalogue()}
+          id="feature-list"
+          columns={["feature", "label", "plugin", "types", "requires", "offers", "recommended"]}
+          density="compact"
+          empty="No plugin offers a feature: install a plugin that does, in Plugins."
+          group="plugin"
+          key="feature"
+          layout="table"
+          path="features"
+          search
+        >
+          <entry title="label" subtitle="plugin" summary="description" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="types" title="Host types" icon="server-cog">
+        <text id="types-help" text="What Rookery does with a host, as a profile says." />
+        <collection
+          call={catalogue()}
+          id="type-list"
+          columns={["type", "label", "description"]}
+          density="compact"
+          key="type"
+          layout="table"
+          path="types"
+        >
+          <entry title="label" summary="description" />
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
 
-  view("revision", {
-    title = "Profile revision",
-    summary = "A profile as it was at one revision.",
+  @display("Profile")
+  profile: view(name = "profile", icon = "list-checks", input = HostId, width = wide) {{
+    <actions>
+      <form
+        method="put"
+        id="edit"
+        label="Change type"
+        icon="pencil"
+        load={get(input)}
+        present="dialog"
+        submit="Save"
+      >
+        <bind field="host" value={input} />
+        <input field="profile.type" label="Host type" />
+        <initial field="base" value={loaded.revision} />
+        <initial field="profile.type" value={loaded.type} />
+        <initial field="profile.features" value={loaded.features} />
+        <initial field="profile.settings" value={loaded.settings} />
+        <success>
+          <open view="profile" input={result.host} type={HostId} />
+        </success>
+      </form>
+      <form
+        method="check"
+        id="check"
+        label="Check profile"
+        icon="shield-check"
+        load={get(input)}
+        menu
+        present="dialog"
+        submit="Check"
+      >
+        <bind field="host" value={input} />
+        <input field="profile.type" label="Host type" />
+        <initial field="profile.type" value={loaded.type} />
+        <initial field="profile.features" value={loaded.features} />
+        <initial field="profile.settings" value={loaded.settings} />
+        <result />
+      </form>
+      <open
+        view="host"
+        facet="rookery.hosts"
+        input={input}
+        id="apply"
+        label="Open host"
+        icon="server"
+        menu
+      />
+      <form
+        method="put"
+        id="advanced"
+        label="Edit full profile (advanced)"
+        icon="code"
+        load={get(input)}
+        menu
+        present="sheet"
+        submit="Save"
+      >
+        <bind field="host" value={input} />
+        <input field="profile" />
+        <initial field="base" value={loaded.revision} />
+        <initial field="profile.type" value={loaded.type} />
+        <initial field="profile.features" value={loaded.features} />
+        <initial field="profile.settings" value={loaded.settings} />
+        <success>
+          <open view="profile" input={result.host} type={HostId} />
+        </success>
+      </form>
+    </actions>
+
+    <value call={get(input)} id="profile">
+      <display>
+        <each>
+          <record id="head">
+            <entry title="name" status="type" time="updated_at" />
+            <views.group fields={["revision"]} />
+          </record>
+        </each>
+      </display>
+    </value>
+    <open
+      view="editors"
+      facet="rookery.featureconfig"
+      input={input}
+      id="editors"
+      present="inline"
+    />
+    <reactive.tabs id="tabs">
+      <reactive.tab id="features" title="Features" icon="puzzle">
+        <collection
+          call={get(input)}
+          id="feature-use"
+          density="compact"
+          empty="No features enabled."
+          key="feature"
+          layout="list"
+          path="enabled"
+        >
+          <entry title="label" badges={["secrets"]} summary="summary" />
+          <actions>
+            <form
+              method="set_secret"
+              id="set-secret"
+              label="Set a secret"
+              icon="key-round"
+              menu
+              present="dialog"
+              submit="Seal"
+            >
+              <bind field="ref.host" value={input} />
+              <bind field="ref.feature" value={item.feature} />
+              <input
+                field="ref.name"
+                label="Secret name"
+                help="The secret's name, as the feature declares it."
+              />
+              <input field="value" label="Value" />
+            </form>
+            <form
+              method="clear_secret"
+              id="forget-secret"
+              label="Forget a secret"
+              confirm="Forget this secret? The host keeps working until its next apply."
+              emphasis="danger"
+              icon="eraser"
+              menu
+              present="dialog"
+              submit="Forget"
+            >
+              <bind field="host" value={input} />
+              <bind field="feature" value={item.feature} />
+              <input field="name" label="Secret name" help="The secret to forget." />
+            </form>
+          </actions>
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="packages" title="Packages" icon="package">
+        <collection
+          call={package_sets(input)}
+          id="package-sets"
+          empty="Packages require a workstation or a nest."
+          key="key"
+          layout="list"
+        >
+          <entry title="label" summary="summary" />
+          <each>
+            <record id="package-set">
+              <entry title="label" />
+              <views.group fields={["summary"]} />
+              <actions>
+                <form
+                  method="save_packages"
+                  id="edit-packages"
+                  label="Edit packages"
+                  icon="package"
+                  present="sheet"
+                  submit="Save"
+                >
+                  <bind field="host" value={input} />
+                  <bind field="base" value={item.revision} />
+                  <bind field="key" value={item.key} />
+                  <bind field="catalogue" value={item.catalogue} />
+                  <input field="selected" label="Change selection">
+                    <options key="id" path="available" search>
+                      <entry title="label" subtitle="id" summary="description" />
+                    </options>
+                  </input>
+                  <input field="apt" label="Other APT packages" when={item.apt == true} />
+                  <input field="npm" label="Other npm packages" when={item.npm == true} />
+                  <input field="pipx" label="Other pipx packages" when={item.pipx == true} />
+                  <initial field="selected" value={loaded.selected} />
+                </form>
+              </actions>
+            </record>
+          </each>
+        </collection>
+        <open
+          view=""
+          facet="rookery.catalogue"
+          id="catalogue"
+          label="Search package sources"
+          icon="search"
+        />
+      </reactive.tab>
+      <reactive.tab id="settings" title="Settings" icon="sliders-horizontal">
+        <collection
+          call={get(input)}
+          id="overrides"
+          density="compact"
+          empty="Using role defaults."
+          key="key"
+          layout="list"
+          path="overrides"
+        >
+          <entry title="label" summary="summary" />
+        </collection>
+      </reactive.tab>
+      <reactive.tab id="history" title="History" icon="history">
+        <collection
+          call={history(host = input)}
+          id="revisions"
+          columns={["revision", "at", "by"]}
+          density="compact"
+          empty="This profile has no earlier revision."
+          key="revision"
+          layout="table"
+        >
+          <entry title="revision" person="by" time="at" />
+          <open view="revision" type={ProfileAt} present="sheet">
+            <bind field="host" value={input} />
+            <bind field="revision" value={item.revision} />
+          </open>
+          <actions>
+            <button
+              call={restore(host = input, revision = item.revision)}
+              id="restore"
+              label="Restore"
+              confirm="Make this revision the profile again, as a new revision?"
+              icon="history"
+              menu
+            >
+              <success>
+                <open view="profile" input={input} type={HostId} />
+              </success>
+            </button>
+          </actions>
+        </collection>
+      </reactive.tab>
+    </reactive.tabs>
+  }}
+
+  @display("Profile revision")
+  revision: view(
+    name = "revision",
     icon = "history",
+    summary = "A profile as it was at one revision.",
     input = ProfileAt,
     width = medium,
-    actions = [{action = {
-      id = "restore", call = {method = restore, set = [{to = [], from = {input = []}}]}, label = "Restore", icon = "history", emphasis = primary,
-      confirm = "Make this revision the profile again, as a new revision?", then = {view = "profile", input = {type = HostId, set = [{to = [], from = {input = [host]}}]}},
-    }}],
-    body = [{record = {
-      id = "revision", call = {method = get_revision, set = [{to = [], from = {input = []}}]}, item = {title = [type], time = [updated_at], person = [updated_by]},
-      groups = [{title = "Profile", fields = [[host], [revision], [type], [updated_at], [updated_by]]}, {title = "Features", fields = [[features]]}, {title = "Settings", fields = [[settings]]}],
-    }}],
-  })
+  ) {{
+    <actions>
+      <button
+        call={restore(input)}
+        id="restore"
+        label="Restore"
+        confirm="Make this revision the profile again, as a new revision?"
+        emphasis="primary"
+        icon="history"
+      >
+        <success>
+          <open view="profile" input={input.host} type={HostId} />
+        </success>
+      </button>
+    </actions>
+
+    <record call={get_revision(input)} id="revision">
+      <entry title="type" person="updated_by" time="updated_at" />
+      <views.group
+        title="Profile"
+        fields={["host", "revision", "type", "updated_at", "updated_by"]}
+      />
+      <views.group title="Features" fields={["features"]} />
+      <views.group title="Settings" fields={["settings"]} />
+    </record>
+  }}
 
   nav("profiles", {kind = page, title = "Profiles", icon = "list-checks", purpose = configure, group = "Infrastructure", order = 130, keywords = ["features", "host types", "revisions"],
     summary = "What each host is, and which features run on it.", open = {view = ""}})
