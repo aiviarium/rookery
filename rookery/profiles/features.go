@@ -109,13 +109,10 @@ func (f *configFacet) saveFeatures(ctx context.Context, call *session.ServerCall
 		return nil, err
 	}
 	selected, _ := sval.ToPlain(f.t.Facet(), schema.Named(selectionType), change["features"]).(map[string]any)
-	for name := range selected {
-		ft, ok := cat.Feature(f.variants[name])
-		if !ok || !ft.ForType(cur.Profile.Type) {
-			return nil, f.t.Invalid([]string{"features", name}, "This feature is unavailable for the current host type.")
-		}
+	if name, ok := unavailableFeature(f.variants, cur.Profile.Type, cat, selected); ok {
+		return nil, f.t.Invalid([]string{"features", name}, "This feature is unavailable for the current host type.")
 	}
-	cur.Profile.Features = f.mergeFeatures(cur.Profile, cat, selected)
+	cur.Profile.Features = mergeFeatures(f.variants, cur.Profile, cat, selected)
 	next, err := f.p.save(ctx, h, base, cur.Profile, c, nil)
 	if err != nil {
 		return nil, err
@@ -123,13 +120,23 @@ func (f *configFacet) saveFeatures(ctx context.Context, call *session.ServerCall
 	return next.Revision, nil
 }
 
+func unavailableFeature(variants map[string]string, typ string, cat provision.Catalogue, selected map[string]any) (string, bool) {
+	for name := range selected {
+		ft, ok := cat.Feature(variants[name])
+		if !ok || !ft.ForType(typ) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 // Keep the apply order and any features outside this editor. Append new
 // selections with dependencies first. The profile check reports missing
 // requirements and cycles before anything is stored.
-func (f *configFacet) mergeFeatures(p provision.Profile, cat provision.Catalogue, selected map[string]any) []provision.FeatureUse {
+func mergeFeatures(variants map[string]string, p provision.Profile, cat provision.Catalogue, selected map[string]any) []provision.FeatureUse {
 	editable := map[string]bool{}
 	pending := map[string]provision.FeatureUse{}
-	for name, id := range f.variants {
+	for name, id := range variants {
 		ft, ok := cat.Feature(id)
 		if !ok || !ft.ForType(p.Type) {
 			continue

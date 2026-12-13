@@ -49,6 +49,8 @@ func BuildConfig(ctx context.Context, d facet.Deps) (*node.Facet, error) {
 		conform.Detailed(f.t, session.HandlerFunc(f.getFeatures)), node.MethodID(getFeaturesMethod))
 	service.RawMethod("FeatureConfig.saveFeatures", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit),
 		conform.Detailed(f.t, session.HandlerFunc(f.saveFeatures)), node.MethodID(saveFeaturesMethod))
+	service.RawMethod("FeatureConfig.check", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit),
+		conform.Detailed(f.t, session.HandlerFunc(f.check)), node.MethodID(checkMethod))
 	nf, err := b.Build()
 	if err != nil {
 		return nil, err

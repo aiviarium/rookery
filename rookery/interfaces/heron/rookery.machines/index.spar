@@ -115,6 +115,10 @@ CreateMachine: type {
   host?: NewHost
   /// Link the new machine to this space. Needs manage on the space.
   space?: SpaceId
+  /// Choose a host profile instead of supplying host. Omit both for a standalone machine.
+  profile?: HostType
+  /// Profile fields by name, as in the matching variant of FeatureConfig.check.
+  configuration?: ValueMap
 }
 
 /// A machine being made.
@@ -196,7 +200,7 @@ FeatureUse: type {
   config: ValueMap
 }
 
-rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.6.0", case = camel, doc_key = "doc") {
+rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.7.0", case = camel, doc_key = "doc") {
   service(machines, id = 0, name = "Machines") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -293,7 +297,7 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.6.0", ca
 /// The machines provisioners made, and what to do with them.
 @display("Machines")
 @icon("box")
-rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = camel, implements = rookery_machines_v1) {
+rookery_machines: sparrow.facet("rookery.machines", version = "1.7.0", case = camel, implements = rookery_machines_v1) {
   annotation("sparrow.category", "Infrastructure")
 
   // Every machine, with the commands that start, stop and destroy them.
@@ -307,9 +311,10 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
       id = "make", call = {method = create}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
       fields = [
         {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-        {path = [provisioner], help = "To add a provisioner, enable a machine engine such as Incus on a nest."},
-        {path = [arguments], label = "Settings", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank for the provisioner's defaults."},
-        {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
+        {path = [provisioner], placeholder = "Select a provisioner", help = "Add engines in Profiles on a nest."},
+        {path = [profile], label = "Profile", help = "Workstation offers desktop and developer tools. None skips host enrollment."},
+        {path = [configuration], label = "Host configuration", parameters = {facet = [profile], variants = "rookery.featureconfig", method = 6, input = []}, help = "Host name defaults to the machine name."},
+        {path = [arguments], label = "Machine resources", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank to use the provisioner’s defaults."},
       ],
       then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
     }}, {link = {id = "provisioners", facet = "rookery.provisioners", view = "", label = "Hub provisioners", icon = "blocks"}}],
@@ -376,9 +381,10 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
         id = "make", call = {method = create, set = [{to = [space], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = dialog,
         fields = [
           {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-          {path = [provisioner], help = "To add a provisioner, enable a machine engine such as Incus on a nest."},
-          {path = [arguments], label = "Settings", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank for the provisioner's defaults."},
-          {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
+          {path = [provisioner], placeholder = "Select a provisioner", help = "Add engines in Profiles on a nest."},
+          {path = [profile], label = "Profile", help = "Workstation offers desktop and developer tools. None skips host enrollment."},
+          {path = [configuration], label = "Host configuration", parameters = {facet = [profile], variants = "rookery.featureconfig", method = 6, input = []}, help = "Host name defaults to the machine name."},
+          {path = [arguments], label = "Machine resources", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank to use the provisioner’s defaults."},
         ],
         then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
       }},
@@ -490,8 +496,9 @@ rookery_machines: sparrow.facet("rookery.machines", version = "1.6.0", case = ca
       id = "make", call = {method = create, set = [{to = [provisioner], from = {input = []}}]}, label = "Create machine", icon = "plus", emphasis = primary, present = inline,
       fields = [
         {path = [name], placeholder = "bench", help = "Use letters, numbers and hyphens."},
-        {path = [arguments], label = "Settings", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank for the provisioner's defaults."},
-        {path = [host], label = "Join as a host", help = "Enroll this machine and apply its profile."},
+        {path = [profile], label = "Profile", help = "Workstation offers desktop and developer tools. None skips host enrollment."},
+        {path = [configuration], label = "Host configuration", parameters = {facet = [profile], variants = "rookery.featureconfig", method = 6, input = []}, help = "Host name defaults to the machine name."},
+        {path = [arguments], label = "Machine resources", parameters = {facet = [provisioner], method = 100, input = [3]}, help = "Leave blank to use the provisioner’s defaults."},
       ],
       then = {view = "created", input = {type = Created, set = [{to = [], from = {item = []}}]}},
     }}],

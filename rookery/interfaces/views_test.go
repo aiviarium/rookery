@@ -1000,8 +1000,8 @@ func TestNavigationGroups(t *testing.T) {
 	}
 }
 
-// Creation from any of the three entry points keeps the job and resource
-// keys in the same result (rookery.clients.views.machine_setup).
+// The three entry points offer the same initial profile and open the
+// returned job (rookery.clients.views.machine_creation and machine_setup).
 func TestMachineSetup(t *testing.T) {
 	f := conform.Facet(interfaces.Machines, "")
 	views := authoredOf(t, f)
@@ -1021,11 +1021,23 @@ func TestMachineSetup(t *testing.T) {
 				t.Errorf("%q must open setup with the whole creation result", name)
 			}
 			method, _ := f.Method(form.Call.Method)
-			if !slices.ContainsFunc(form.Fields, func(field viewsiface.FormField) bool {
+			profile := slices.IndexFunc(form.Fields, func(field viewsiface.FormField) bool {
+				return c.names(method.Input, field.Path) == "profile"
+			})
+			config := slices.IndexFunc(form.Fields, func(field viewsiface.FormField) bool {
+				p := field.Parameters
+				return c.names(method.Input, field.Path) == "configuration" && p != nil && c.names(method.Input, p.Facet) == "profile" &&
+					p.Variants == "rookery.featureconfig" && p.Method == 6 && len(p.Input) == 0
+			})
+			args := slices.IndexFunc(form.Fields, func(field viewsiface.FormField) bool {
 				p := field.Parameters
 				return c.names(method.Input, field.Path) == "arguments" && p != nil && c.names(method.Input, p.Facet) == "provisioner" && p.Method == 100 && slices.Equal(p.Input, []uint64{3})
-			}) {
+			})
+			if args < 0 {
 				t.Errorf("%q does not ask for the selected provisioner's arguments", name)
+			}
+			if profile < 0 || config <= profile || config >= args {
+				t.Errorf("%q needs the profile and its catalogue fields before the machine resources", name)
 			}
 		})
 		if !found {

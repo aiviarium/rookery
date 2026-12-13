@@ -86,6 +86,11 @@ Rookery decides, or a state its provisioner reports, such as `stopped`.
 <must>repeat the failed work of a failed machine as a job when `rookery.machines` is asked for `retry`, which needs `manage` on it, and refuse a machine that has not failed or has a job running</must>
 </rule>
 
+<rule id="initial_profile" refs="system.server">
+<must>let a caller choose a host type and its configuration at creation instead of supplying a host. Use the machine name by default. Accept only one way to request a host. Check the role settings and installed features for that type before writing a host or a machine. Keep explicit overrides and put dependencies before the features that need them. Store the profile before queuing the job</must>
+<then>without either choice the machine has no host. The feature configuration facet offers the same check without creating resources</then>
+</rule>
+
 <rule id="create_in_space" refs="system.server">
 <must>when `create` names a space, link the new machine to it before the job is queued, under the same `manage` check as `Spaces.link`. If linking fails, leave no machine, host or job. If queuing fails, remove the link too. Without a space create the machine without a link</must>
 <then>the machine appears in that space and in the full list as soon as the call succeeds, with the same grants as one created without a space</then>

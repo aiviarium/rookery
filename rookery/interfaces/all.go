@@ -26,7 +26,7 @@ var (
 	Provisioners = define("rookery.provisioners", "1.2.0", "rookery.provisioners on node rookery",
 		"The provisioner facets at the hub, with the caller's level on each and a check of its engine. Rookery stores no provisioners.")
 	// Machines is what provisioners made.
-	Machines = define("rookery.machines", "1.6.0", "rookery.machines on node rookery",
+	Machines = define("rookery.machines", "1.7.0", "rookery.machines on node rookery",
 		"The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.")
 	// Services is Docker services on hosts.
 	Services = define("rookery.services", "1.5.0", "rookery.services on node rookery",

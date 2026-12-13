@@ -296,6 +296,7 @@ type newHost struct {
 	name     string
 	typ      rk.HostType
 	features []provision.FeatureUse
+	settings map[string]any
 	labels   map[string]string
 }
 
@@ -323,7 +324,34 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 	if id, ok := m["space"].(value.UUID); ok {
 		r.space = (*[16]byte)(&id)
 	}
-	if hv, ok := m["host"]; ok && hv != nil {
+	if m["profile"] != nil {
+		if m["host"] != nil {
+			return nil, f.t.Invalid([]string{"profile"}, "Choose a profile or supply a host, not both.")
+		}
+		typ := f.t.EnumName(m["profile"])
+		config, err := sval.ValuesIn(f.t, m["configuration"])
+		if err != nil {
+			return nil, f.t.Invalid([]string{"configuration"}, err.Error())
+		}
+		cat, _, err := f.d.Catalogue(ctx)
+		if err != nil {
+			return nil, err
+		}
+		draft, err := profiles.Initial(cat, typ, config)
+		if err != nil {
+			return nil, f.t.Invalid([]string{"configuration"}, err.Error())
+		}
+		h := &newHost{name: strings.TrimSpace(sval.String(config, "name")), typ: rk.HostType(typ), labels: sval.StringMap(config["labels"]), features: draft.Features, settings: draft.Settings}
+		if h.name == "" {
+			h.name = r.name
+		}
+		if !validName(h.name) {
+			return nil, f.t.Invalid([]string{"configuration", "name"}, "Use 1 to 63 letters, digits or hyphens, starting with a letter or digit.")
+		}
+		r.host = h
+	} else if m["configuration"] != nil {
+		return nil, f.t.Invalid([]string{"configuration"}, "Choose a profile before configuring a host.")
+	} else if hv, ok := m["host"]; ok && hv != nil {
 		hm, err := f.t.Fields("NewHost", hv)
 		if err != nil {
 			return nil, err
@@ -437,7 +465,7 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		if _, err := f.d.State.Hosts().GetByName(ctx, r.host.name); err == nil {
 			return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + r.host.name + " exists"}
 		}
-		draft := provision.Profile{Type: string(r.host.typ), Features: r.host.features}
+		draft := provision.Profile{Type: string(r.host.typ), Features: r.host.features, Settings: r.host.settings}
 		if len(r.host.features) > 0 {
 			cat, _, err := f.d.Catalogue(ctx)
 			if err != nil {
@@ -458,7 +486,7 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		if err != nil {
 			return nil, err
 		}
-		if len(r.host.features) > 0 {
+		if len(r.host.features) > 0 || len(r.host.settings) > 0 {
 			if _, err := (profiles.Store{P: f.d.State}).Put(ctx, x, 0, draft, c.Principal); err != nil {
 				_ = f.d.State.Hosts().Remove(ctx, x.ID)
 				return nil, err

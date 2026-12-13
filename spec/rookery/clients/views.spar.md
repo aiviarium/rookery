@@ -214,7 +214,7 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="machine_creation" refs="system.server">
-<must>offer Create machine from the full list and from a space's machine list, binding the space only in the latter. Offer a choice of provisioner, say how to get one if none is available, ask for its settings from the arguments struct of its createMachine input in all three forms, and let the person use the provisioner's defaults and leave the host unset. Open the returned job. Offer host profiles from the provisioners list so a person can configure a machine engine</must>
+<must>offer Create machine from the full list and from a space's machine list, binding the space only in the latter. Offer a choice of provisioner, say how to get one if none is available, ask for its settings from the arguments struct of its createMachine input in all three forms, and let the person use the provisioner's defaults and leave the host unset. In all three forms show the profile choice before the engine settings. Leave joining off until a person chooses a host type. Offer compatible features with their configuration, role overrides, a host name and labels. Draw these from the current catalogue. Open the returned job. Offer host profiles from the provisioners list so a person can configure a machine engine</must>
 </rule>
 
 <rule id="engine_setup" refs="system.server">

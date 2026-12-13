@@ -36,6 +36,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
 	"github.com/aiviarium/rookery/rookery/machines"
+	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -669,5 +670,57 @@ func TestFailedMachineRetryAndRemove(t *testing.T) {
 	}
 	if _, err := w.dock.Inspect(w.e.Ctx, ext); err == nil {
 		t.Fatalf("doomed's container %s stays", ext)
+	}
+}
+
+// The profile selected in the form is checked before creating anything and
+// reaches the joining host in its first revision (rookery.machines.initial_profile).
+func TestInitialProfile(t *testing.T) {
+	w := newWorld(t)
+	w.forge(t)
+	dc := w.provisioner(t, "docker/container")
+	rt := w.types(t, machines.Name)
+	config := map[string]any{
+		"settings": map[string]any{"timezone": "Etc/UTC", "securityUpdates": false},
+		"labels":   map[string]any{"team": "orchard"},
+		"features": map[string]any{"workstationIde": map[string]any{"workspace": "orchard"}},
+	}
+	in := map[string]any{"name": "garden", "provisioner": dc["facet"], "arguments": map[string]any{}, "configuration": sval.ValuesOut(rt, config)}
+	create := func() (any, error) {
+		return w.call(w.ada, machines.Name, "Machines.create", rt.MustStruct("CreateMachine", in))
+	}
+	if _, err := create(); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("configuration without a profile: %v", err)
+	}
+	in["profile"] = rt.Enum("HostType.nest")
+	if _, err := create(); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("workstation feature on a nest: %v", err)
+	}
+	in["profile"] = rt.Enum("HostType.workstation")
+	in["host"] = rt.MustStruct("NewHost", map[string]any{"name": "garden", "type": rt.Enum("HostType.managed"), "features": []any{}, "labels": map[string]any{}})
+	if _, err := create(); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("both profile and host: %v", err)
+	}
+	delete(in, "host")
+	v, err := create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := rt.Fields("Created", v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := w.p.Hosts().Get(w.e.Ctx, [16]byte(created["host"].(value.UUID)))
+	if err != nil || h.Name != "garden" || h.Type != rk.HostWorkstation || h.Labels["team"] != "orchard" {
+		t.Fatalf("initial host: %+v %v", h, err)
+	}
+	cur, err := (profiles.Store{P: w.p}).Current(w.e.Ctx, h)
+	if err != nil || cur.Revision != 1 || cur.Profile.Settings["timezone"] != "Etc/UTC" || cur.Profile.Settings["securityUpdates"] != false ||
+		len(cur.Profile.Features) != 1 || cur.Profile.Features[0].Feature != "workstation/ide" || cur.Profile.Features[0].Config["workspace"] != "orchard" {
+		t.Fatalf("initial profile: %+v %v", cur, err)
+	}
+	jid := jobID(t, rt, created["job"])
+	if j := w.waitJob(t, jid); j.State != rk.JobSucceeded {
+		t.Fatalf("creating with a profile: %s %+v\n%s", j.State, j.Failure, w.jobLog(jid))
 	}
 }

@@ -101,3 +101,18 @@ func TestSaveFeatures(t *testing.T) {
 		t.Fatalf("default feature lost: %v", got)
 	}
 }
+
+func TestCheckInitialProfile(t *testing.T) {
+	e := testenv.New(t)
+	f, err := profiles.BuildConfig(e.Ctx, facet.Deps{State: storetest.New(t), Plugins: plugins(t)})
+	if err != nil || f == nil {
+		t.Fatalf("no facet: %v", err)
+	}
+	c := e.Direct(f)
+	ty := testenv.Types(c, profiles.ConfigName)
+	features := ty.MustStruct("NestFeatureSelection", map[string]any{"demoThing": ty.MustStruct("DemoThingConfig", map[string]any{"fail": false})})
+	cfg := ty.MustUnion("InitialProfile", "nest", ty.MustStruct("NestProfile", map[string]any{"features": features}))
+	if _, err := c.Call(e.Ctx, profiles.ConfigName, "FeatureConfig.check", cfg); err != nil {
+		t.Fatal(err)
+	}
+}

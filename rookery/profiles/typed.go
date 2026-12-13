@@ -125,6 +125,7 @@ func Definition(cat provision.Catalogue) (*schema.Facet, map[string]string, erro
 		Errors: slices.Clone(put.Errors), Annotations: ann}}}}
 	role := addRole(def, host.ID, put)
 	configure := addFeatures(def, host.ID, put, cat, union)
+	addInitial(def, put)
 	editors := &viewsiface.View{Title: "Edit profile", Input: host.ID, Body: []viewsiface.Element{viewsiface.El(viewsiface.Stack{
 		Axis: viewsiface.AxisHorizontal, Wrap: true, Density: viewsiface.DensityCompact,
 		Body: []viewsiface.Element{configure.Body[0], role.Body[0]},

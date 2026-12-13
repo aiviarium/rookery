@@ -1,6 +1,6 @@
 # Machines and provisioners {#machines}
 
-*Provisioners* make *machines*, containers and virtual machines that join Rookery as hosts and are applied with their profiles. Incus and Docker are built into Rookery.
+*Provisioners* make *machines*, containers and virtual machines that can join Rookery as hosts. Incus and Docker are built into Rookery.
 
 | Provisioner type | Makes | Offered by the feature |
 | --- | --- | --- |
@@ -29,6 +29,19 @@ On one machine, the server can be its own nest: `rookery server install --nest` 
 `--provisioner` and `provisioner check` take the facet, or the type when only one nest offers it. A nest's rookeryd talks to the engine on its local socket. An apply that would drop a provisioner that machines still use is refused.
 
 ## Make a machine {#make_a_machine}
+
+In **Machines**, choose **Create machine**. Enter a name, pick a provisioner and choose a **Profile**. Creating a machine from a space also links it to that space.
+
+| Profile | What you get |
+| --- | --- |
+| **None** (the form default) | A standalone machine. It stays outside the host inventory. |
+| **Managed** | A host with the Rookery agent. |
+| **Nest** | A host that can offer provisioners. Select an engine under **Features**. |
+| **Workstation** | A host for development. Select **Theia IDE** for a workspace or **Shared desktop** for [desktop access](#learn.use.remote_desktop). |
+
+For a nest or workstation, choose the features to apply and expand **Role settings** to override defaults such as the time zone. The choices depend on the installed plugins. The host name defaults to the machine name. Leave **Machine resources** blank to use the provisioner's defaults.
+
+The CLI defaults to a managed host. Use `--no-host` for the equivalent of **None**.
 
 ```bash
 rookery machine create web-1 --provisioner incus/container
