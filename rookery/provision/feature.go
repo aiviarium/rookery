@@ -263,9 +263,8 @@ func DecodeConfig(f plugindef.Feature, b []byte) (map[string]any, error) {
 // vars rookeryd writes beside the bundle's (LocalVarsFile).
 const FeaturesVar = "rookery_features"
 
-// AllPackageIDsVar is the variable the packages role reads every applied
-// feature's package ids from: it removes a package only when no feature
-// selects it.
+// AllPackageIDsVar lists the ids still selected by the host or any feature.
+// The packages role consults it before removing a package.
 const AllPackageIDsVar = "rookery_all_package_ids"
 
 // resolvePackages works out each package selection of the feature's
@@ -292,7 +291,7 @@ func (a *AppliedFeature) resolvePackages() error {
 		}
 		ann, _ := raw.(map[string]any)
 		add, remove := selectionOf(a.Feature.Facet, fd, cfg[fd.Name])
-		ids := selection(stringsOf(ann["defaults"]), add, remove)
+		ids := SelectedPackages(stringsOf(ann["defaults"]), add, remove)
 		list := make([]Package, 0, len(ids))
 		for _, id := range ids {
 			p, err := packageOf(id, entries)
@@ -331,9 +330,9 @@ func selectionOf(f *schema.Facet, fd schema.Field, v any) (add, remove []string)
 	return stringsOf(m["add"]), stringsOf(m["remove"])
 }
 
-// selection is the defaults plus what is added minus what is removed, in
+// SelectedPackages is the defaults plus what is added minus what is removed, in
 // that order, each id once.
-func selection(defaults, add, remove []string) []string {
+func SelectedPackages(defaults, add, remove []string) []string {
 	skip := make(map[string]bool, len(remove))
 	for _, id := range remove {
 		skip[id] = true

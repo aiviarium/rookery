@@ -49,14 +49,14 @@
   },
   {
     "interface": "rookery.profiles@1",
-    "version": "1.7.0",
-    "hash": "01995087006047e4b40153c829fbb6533ebe6d7af9828758c0d835904b6cf3597b",
+    "version": "1.8.0",
+    "hash": "01abcb68c3c779ad32876ef0de48c5c4a0e3e5a0de6c64d272c2d87a00aef952cd",
     "implementers": "rookery.profiles on node rookery",
     "vectors": "vectors/rookery.profiles@1.json",
     "docs": "docs/rookery.profiles@1.md",
-    "types": 23,
+    "types": 26,
     "services": 1,
-    "methods": 9,
+    "methods": 11,
     "sigils": 3
   },
   {

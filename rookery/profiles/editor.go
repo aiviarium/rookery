@@ -18,6 +18,19 @@ type profileEditor struct {
 	catalogue                                bool
 }
 
+// Keep the raw overrides editable alongside the catalogue picker.
+func describePackages(fd *schema.Field) {
+	if _, ok := fd.Annotations["rookery.ui.packages"]; !ok {
+		return
+	}
+	title := plugindef.AnnotationText(fd.Annotations, "sparrow.title")
+	if title == "" {
+		title = fd.Name
+	}
+	fd.Annotations["sparrow.title"] = cbor.AppendText(nil, title+" (advanced)")
+	fd.Annotations["sparrow.doc"] = cbor.AppendText(nil, "Use the Packages tab to pick from the catalogue. Here, add or remove full IDs such as apt:tree.")
+}
+
 func (e profileEditor) add(def *schema.Facet, host uint64, put *schema.Method, fields *schema.TypeDef) *v.View {
 	def.Types = append(def.Types,
 		schema.TypeDef{ID: e.state, Name: e.name + "State", Kind: schema.KindStruct, Fields: []schema.Field{

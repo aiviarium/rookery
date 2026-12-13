@@ -265,6 +265,7 @@ func (b *builder) copyFrom(src *schema.Facet, root uint64, prefix string) (uint6
 			}
 			f.Type = t
 			f.Annotations = maps.Clone(f.Annotations)
+			describePackages(&f)
 			c.Fields = append(c.Fields, f)
 		}
 		if td.Kind == schema.KindAlias {

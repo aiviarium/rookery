@@ -1,4 +1,4 @@
-// rookery.profiles 1.7.0, generated from its document by heron's
+// rookery.profiles 1.8.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -28,6 +28,68 @@ profiles: service {
   /// Forgets a feature's declared secret. Needs manage on the host.
   @effect(delete)
   clear_secret(request: SecretRef): call
+  /// The role and enabled features' package selections, with the current choices.
+  @effect(read)
+  package_sets(request: HostId): call(List(PackageSet))
+  /// Saves the selected packages in one field at a new revision. Needs manage on the host.
+  @effect(update)
+  save_packages(request: PackageChange): call(u64)
+}
+
+/// A package in a profile's catalogue.
+PackageChoice: type {
+  /// Its full id, including the source.
+  id: String
+  /// The package name and whether it is a default.
+  label: String
+  /// What the package provides.
+  description: String
+  /// Selected unless explicitly removed.
+  default_on: Bool
+}
+
+/// One package field of the role or an enabled feature.
+PackageSet: type {
+  /// The selection's key within this host.
+  key: String
+  /// The role or feature and field.
+  label: String
+  /// The current selection at a glance.
+  summary: String
+  /// The revision read.
+  revision: u64
+  /// The identity of the choices and defaults.
+  catalogue: String
+  /// The packages this field can select.
+  available: List(PackageChoice)
+  /// The selected package ids, including enabled defaults.
+  selected: List(String)
+  /// The field accepts apt package names.
+  apt: Bool
+  /// The field accepts npm package names.
+  npm: Bool
+  /// The field accepts pipx package names.
+  pipx: Bool
+}
+
+/// A new selection for one package field.
+PackageChange: type {
+  /// The host.
+  host: HostId
+  /// The revision read.
+  base: u64
+  /// The key of the field.
+  key: String
+  /// The identity of the choices and defaults read.
+  catalogue: String
+  /// Uncheck a default to exclude it. Turn off this group to keep the saved selection.
+  selected?: List(String)
+  /// Package names such as ripgrep.
+  apt?: List(String)
+  /// Package names such as @biomejs/biome.
+  npm?: List(String)
+  /// Package names such as black.
+  pipx?: List(String)
 }
 
 /// A plugin feature a profile applies.
@@ -218,7 +280,7 @@ Catalogue: type {
   features: List(FeatureInfo)
 }
 
-rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.7.0", case = camel, doc_key = "doc") {
+rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.8.0", case = camel, doc_key = "doc") {
   service(profiles, id = 0, name = "Profiles") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -254,6 +316,14 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.7.0", ca
       annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
       annotation("sparrow.level", "use")
     }
+    package_sets = method<idempotent, unwrap>(9) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    save_packages = method<unwrap>(10) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "aborted"])
+      annotation("sparrow.level", "use")
+    }
   }
 
   Principal = alias(64)
@@ -278,6 +348,9 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.7.0", ca
   FeatureSecretInfo = struct(141)
   EnabledFeature = struct(142)
   RoleOverride = struct(143)
+  PackageChoice = struct(144)
+  PackageSet = struct(145)
+  PackageChange = struct(146)
   HostType = enum(560, sigils = [560, 561, 562])
 }
 
@@ -286,7 +359,7 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.7.0", ca
 /// Hosts' profiles and what they can hold.
 @display("Profiles")
 @icon("list-checks")
-rookery_profiles: sparrow.facet("rookery.profiles", version = "1.7.0", case = camel, implements = rookery_profiles_v1) {
+rookery_profiles: sparrow.facet("rookery.profiles", version = "1.8.0", case = camel, implements = rookery_profiles_v1) {
   annotation("sparrow.category", "Infrastructure")
 
   view("", {
@@ -378,6 +451,30 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.7.0", case = ca
             ],
             empty = "No features enabled.",
           }},
+        ]},
+        {id = "packages", title = "Packages", icon = "package", body = [
+          {collection = {
+            id = "package-sets", call = {method = package_sets, set = [{to = [], from = {input = []}}]}, key = [key], layout = list,
+            item = {title = [label], summary = [summary]},
+            each = [{record = {id = "package-set", item = {title = [label]}, groups = [{fields = [[summary]]}], actions = [
+              {form = {
+                id = "edit-packages", label = "Edit packages", icon = "package", present = sheet, submit = "Save",
+                call = {method = save_packages, set = [
+                  {to = [host], from = {input = []}}, {to = [base], from = {item = [revision]}},
+                  {to = [key], from = {item = [key]}}, {to = [catalogue], from = {item = [catalogue]}},
+                ]},
+                initial = [{to = [selected], from = {item = [selected]}}],
+                fields = [
+                  {path = [selected], label = "Change selection", options = {path = [available], key = [id], search = true, item = {title = [label], subtitle = [id], summary = [description]}}},
+                  {path = [apt], label = "Other APT packages", when = {compare = {source = {item = [apt]}, value = true}}},
+                  {path = [npm], label = "Other npm packages", when = {compare = {source = {item = [npm]}, value = true}}},
+                  {path = [pipx], label = "Other pipx packages", when = {compare = {source = {item = [pipx]}, value = true}}},
+                ],
+              }},
+            ]}}],
+            empty = "Packages require a workstation or a nest.",
+          }},
+          {link = {id = "catalogue", facet = "rookery.catalogue", view = "", label = "Search package sources", icon = "search"}},
         ]},
         {id = "settings", title = "Settings", icon = "sliders-horizontal", body = [{collection = {
           id = "overrides", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [overrides], key = [key], layout = list, density = compact,

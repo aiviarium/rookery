@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -39,15 +40,17 @@ type profilesFacet struct {
 func Build(d facet.Deps) (*node.Facet, error) {
 	f := &profilesFacet{d: d, s: Store{P: d.State}, t: sval.New(conform.Facet(interfaces.Profiles, Name))}
 	return conform.Bind(interfaces.Profiles, Name, map[string]session.Handler{
-		"Profiles.get":         session.HandlerFunc(f.get),
-		"Profiles.getRevision": session.HandlerFunc(f.getRevision),
-		"Profiles.put":         session.HandlerFunc(f.put),
-		"Profiles.restore":     session.HandlerFunc(f.restore),
-		"Profiles.check":       session.HandlerFunc(f.check),
-		"Profiles.history":     session.HandlerFunc(f.history),
-		"Profiles.catalogue":   session.HandlerFunc(f.catalogue),
-		"Profiles.setSecret":   session.HandlerFunc(f.setSecret),
-		"Profiles.clearSecret": session.HandlerFunc(f.clearSecret),
+		"Profiles.get":          session.HandlerFunc(f.get),
+		"Profiles.getRevision":  session.HandlerFunc(f.getRevision),
+		"Profiles.put":          session.HandlerFunc(f.put),
+		"Profiles.restore":      session.HandlerFunc(f.restore),
+		"Profiles.check":        session.HandlerFunc(f.check),
+		"Profiles.history":      session.HandlerFunc(f.history),
+		"Profiles.catalogue":    session.HandlerFunc(f.catalogue),
+		"Profiles.setSecret":    session.HandlerFunc(f.setSecret),
+		"Profiles.clearSecret":  session.HandlerFunc(f.clearSecret),
+		"Profiles.packageSets":  session.HandlerFunc(f.packageSets),
+		"Profiles.savePackages": session.HandlerFunc(f.savePackages),
 	})
 }
 
@@ -431,7 +434,12 @@ func itoa(i int) string {
 }
 
 // Keep the full values in the draft. The lists only need a short description.
-func settingSummary(value any) string {
+func settingSummary(value any, ann schema.Annotations) string {
+	if _, ok := ann["rookery.ui.packages"]; ok {
+		if overrides, ok := value.(map[string]any); ok {
+			return fmt.Sprintf("%d added · %d excluded", len(ids(overrides["add"])), len(ids(overrides["remove"])))
+		}
+	}
 	switch v := value.(type) {
 	case bool:
 		if v {
@@ -456,21 +464,21 @@ func overrideSummary(ft provision.Feature, values map[string]any) string {
 	if len(values) == 0 {
 		return "Defaults"
 	}
-	labels := map[string]string{}
+	fields := map[string]schema.Annotations{}
 	if ft.Facet != nil {
 		if cfg := configOf(ft.Facet); cfg != nil {
 			for _, fd := range cfg.Fields {
-				labels[fd.Name] = plugindef.AnnotationText(fd.Annotations, "sparrow.title")
+				fields[fd.Name] = fd.Annotations
 			}
 		}
 	}
 	var parts []string
 	for _, key := range slices.Sorted(maps.Keys(values)) {
-		label := labels[key]
+		label := plugindef.AnnotationText(fields[key], "sparrow.title")
 		if label == "" {
 			label = key
 		}
-		parts = append(parts, label+" "+settingSummary(values[key]))
+		parts = append(parts, label+" "+settingSummary(values[key], fields[key]))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -483,7 +491,7 @@ func (f *profilesFacet) roleOverrides(values map[string]any) []any {
 			if label == "" {
 				label = fd.Name
 			}
-			out = append(out, f.t.MustStruct("RoleOverride", map[string]any{"key": fd.Name, "label": label, "summary": settingSummary(val)}))
+			out = append(out, f.t.MustStruct("RoleOverride", map[string]any{"key": fd.Name, "label": label, "summary": settingSummary(val, fd.Annotations)}))
 		}
 	}
 	return out

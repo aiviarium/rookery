@@ -194,6 +194,9 @@ type Job struct {
 	Options rk.HandlerOptions
 }
 
+// HostNodeID is the hub node of a host.
+func HostNodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }
+
 // HostResource is a host's resource for grants: host://<32 hex digits>.
 func HostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id[:]) }
 

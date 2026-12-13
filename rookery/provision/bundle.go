@@ -121,7 +121,7 @@ func Features(p Profile, plugins map[string]*Plugin) ([]AppliedFeature, error) {
 // carries a stored value written for an older field into the one there is.
 func dropUnknownConfig(p Profile, c Catalogue) Profile {
 	out := p
-	out.Settings = migrateSettings(p.Settings)
+	out.Settings = MigrateSettings(p.Settings)
 	out.Features = make([]FeatureUse, len(p.Features))
 	for i, u := range p.Features {
 		f, ok := c.Feature(u.Feature)
@@ -147,10 +147,10 @@ func dropUnknownConfig(p Profile, c Catalogue) Profile {
 	return out
 }
 
-// migrateSettings carries a stored role setting written for an older
+// MigrateSettings carries a stored role setting written for an older
 // field into this one: the extra packages were a list before they became
 // a selection, and the list is what the profile adds.
-func migrateSettings(settings map[string]any) map[string]any {
+func MigrateSettings(settings map[string]any) map[string]any {
 	v, ok := settings["packages"]
 	if !ok {
 		return settings
@@ -216,9 +216,11 @@ func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, err
 	if err != nil {
 		return nil, err
 	}
-	// The union beside each feature's own list: the role removes a
-	// package only when no applied feature selects it.
-	vars[AllPackageIDsVar] = toAny(PackageIDs(features))
+	// Removing a feature selection must not uninstall a host extra.
+	// An exclusion in the host extras cannot cancel a feature's selection.
+	extras, _ := p.Settings["packages"].(map[string]any)
+	host := SelectedPackages(nil, stringsOf(extras["add"]), stringsOf(extras["remove"]))
+	vars[AllPackageIDsVar] = toAny(SelectedPackages(PackageIDs(features), host, nil))
 	files := map[string][]byte{}
 	add := func(prefix string, fsys fs.FS) error {
 		return fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {

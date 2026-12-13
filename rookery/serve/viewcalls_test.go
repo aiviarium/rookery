@@ -55,6 +55,7 @@ var entered = map[string]map[string]any{
 	"rookery.profiles.get":          {},
 	"rookery.profiles.put":          {},
 	"rookery.profiles.check":        {},
+	"rookery.profiles.savePackages": {"selected": []any{"apt:evince"}, "apt": []any{"studio-cli"}},
 	"rookery.machines.create":       {"name": "bench-2", "provisioner": "host.0123456789abcdef0123456789abcdef.prov.incus.container", "arguments": map[string]any{}},
 	"rookery.machines.setPower":     {"state": "stopped"},
 	"rookery.machines.exec":         {"command": []any{"true"}},

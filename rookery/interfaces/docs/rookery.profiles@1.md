@@ -4,9 +4,9 @@
 
 Hosts' profiles, with revisions: what an apply makes of a host. And the catalogue of host types, role settings and plugin features a profile can hold.
 
-- Version: 1.7.0
+- Version: 1.8.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `01995087006047e4b40153c829fbb6533ebe6d7af9828758c0d835904b6cf3597b`
+- Hash: `01abcb68c3c779ad32876ef0de48c5c4a0e3e5a0de6c64d272c2d87a00aef952cd`
 - Vectors: [vectors/rookery.profiles@1.json](../vectors/rookery.profiles@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -26,6 +26,8 @@ Hosts' profiles and what they can hold.
 | 6 | `restore` | [ProfileAt](#profileat) | [Profile](#profile) | use | not_found, permission_denied, aborted | Stores a new revision that restores an earlier one. Needs manage on it. Apply it with rookery.hosts. |
 | 7 | `setSecret` | [SetSecret](#setsecret) | unit | use | invalid_argument, not_found, permission_denied, failed_precondition | Sets a feature's declared secret, sealed apart from the profile. Needs manage on the host. |
 | 8 | `clearSecret` | [SecretRef](#secretref) | unit | use | invalid_argument, not_found, permission_denied, failed_precondition | Forgets a feature's declared secret. Needs manage on the host. |
+| 9 | `packageSets` | [HostId](#hostid) | list<[PackageSet](#packageset)> | use | not_found | The role and enabled features' package selections, with the current choices. (idempotent) |
+| 10 | `savePackages` | [PackageChange](#packagechange) | uint | use | invalid_argument, not_found, permission_denied, aborted | Saves the selected packages in one field at a new revision. Needs manage on the host. |
 
 ## Types
 
@@ -252,6 +254,49 @@ struct 143. One saved role setting at a glance.
 | 0 | `key` | string | Its field name. |
 | 1 | `label` | string | Its label in the role's catalogue. |
 | 2 | `summary` | string | Its value or a short description for a structured setting. |
+
+### PackageChoice
+
+struct 144. A package in a profile's catalogue.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | string | Its full id, including the source. |
+| 1 | `label` | string | The package name and whether it is a default. |
+| 2 | `description` | string | What the package provides. |
+| 3 | `defaultOn` | bool | Selected unless explicitly removed. |
+
+### PackageSet
+
+struct 145. One package field of the role or an enabled feature.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `key` | string | The selection's key within this host. |
+| 1 | `label` | string | The role or feature and field. |
+| 2 | `summary` | string | The current selection at a glance. |
+| 3 | `revision` | uint | The revision read. |
+| 4 | `catalogue` | string | The identity of the choices and defaults. |
+| 5 | `available` | list<[PackageChoice](#packagechoice)> | The packages this field can select. |
+| 6 | `selected` | list<string> | The selected package ids, including enabled defaults. |
+| 7 | `apt` | bool | The field accepts apt package names. |
+| 8 | `npm` | bool | The field accepts npm package names. |
+| 9 | `pipx` | bool | The field accepts pipx package names. |
+
+### PackageChange
+
+struct 146. A new selection for one package field.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `host` | [HostId](#hostid) | The host. |
+| 1 | `base` | uint | The revision read. |
+| 2 | `key` | string | The key of the field. |
+| 3 | `catalogue` | string | The identity of the choices and defaults read. |
+| 4 | `selected` | list<string>, optional | Uncheck a default to exclude it. Turn off this group to keep the saved selection. |
+| 5 | `apt` | list<string>, optional | Package names such as ripgrep. |
+| 6 | `npm` | list<string>, optional | Package names such as @biomejs/biome. |
+| 7 | `pipx` | list<string>, optional | Package names such as black. |
 
 ### HostType
 

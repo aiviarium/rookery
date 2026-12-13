@@ -17,10 +17,10 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -300,7 +300,7 @@ func (f *catalogueFacet) connected(h rk.Host) bool {
 	if f.d.Nodes == nil {
 		return false
 	}
-	state, _, ok := f.d.Nodes.Node(hosts.NodeID(h.ID))
+	state, _, ok := f.d.Nodes.Node(facet.HostNodeID(h.ID))
 	return ok && state == "connected"
 }
 
@@ -328,22 +328,28 @@ func pluginSource(d facet.Deps) Source {
 			}
 			return nil
 		}
-		ids := make([]string, 0, len(all))
-		for id := range all {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		var out []Entry
-		for _, id := range ids {
-			if all[id].Definition == nil {
-				continue
-			}
-			for _, e := range all[id].Definition.Catalogue {
-				out = append(out, Entry{ID: e.ID, Label: e.Label, Description: e.Description, Group: e.Group, Size: e.Size})
-			}
-		}
-		return out
+		return PluginEntries(all)
 	}
+}
+
+// PluginEntries merges the package entries in plugin id order. Use the same
+// catalogue in the profile editor and in package search.
+func PluginEntries(all map[string]*provision.Plugin) []Entry {
+	ids := make([]string, 0, len(all))
+	for id := range all {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var out []Entry
+	for _, id := range ids {
+		if all[id].Definition == nil {
+			continue
+		}
+		for _, e := range all[id].Definition.Catalogue {
+			out = append(out, Entry{ID: e.ID, Label: e.Label, Description: e.Description, Group: e.Group, Size: e.Size})
+		}
+	}
+	return out
 }
 
 // hubPackages calls a host's rookery.packages through the hub.
@@ -354,7 +360,7 @@ func (h hubPackages) Search(ctx context.Context, host rk.Host, source, text stri
 	if err != nil {
 		return nil, err
 	}
-	id := hosts.NodeID(host.ID)
+	id := facet.HostNodeID(host.ID)
 	var pf *schema.Facet
 	if s := n.Session(); s != nil {
 		pf = s.PeerFacet(id)

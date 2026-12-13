@@ -105,12 +105,20 @@ rookery_catalogue: sparrow.facet("rookery.catalogue", version = "1.1.0", case = 
 
   view("", {
     title = "Catalogue",
-    summary = "The packages Rookery offers to put on a host, and a search of a package source on a host.",
+    summary = "Browse curated packages or search on a host.",
     icon = "library",
     width = wide,
     rest = "More",
     actions = [{form = {
-      id = "search", call = {method = search}, label = "Search a package source", icon = "search", emphasis = secondary, present = sheet, submit = "Search", result = {path = [items], fields = [[label], [id], [description], [installed]]},
+      id = "search", call = {method = search}, label = "Search a package source", icon = "search", emphasis = secondary, present = sheet, submit = "Search",
+      fields = [
+        {path = [text], label = "Package"},
+        {path = [source], label = "Source", control = choice, choices = [
+          {value = "apt", label = "APT"}, {value = "npm", label = "npm"}, {value = "pipx", label = "pipx"},
+        ]},
+        {path = [host], label = "Host", placeholder = "First online workstation"},
+      ],
+      result = {fields = [[host], [note], [items]]},
     }}],
     body = [{collection = {
       id = "entries", call = {method = list}, path = [items], key = [id], layout = table, density = compact, query = [text],

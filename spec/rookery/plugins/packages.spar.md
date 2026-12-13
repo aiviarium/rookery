@@ -20,7 +20,7 @@
 </rule>
 
 <rule id="package_remove" refs="system.host_daemon">
-<must>write what it installed to `/var/lib/rookery/packages/<plugin>.<feature>.json`, and remove a package that leaves the selection, appears in no other applied feature's selection and is in that file, with `apt-get remove` without purge or autoremove, `npm uninstall -g` or `pipx uninstall`</must>
+<must>write what it installed to `/var/lib/rookery/packages/<plugin>.<feature>.json`, and remove a package that leaves the selection, is absent from both the host extras and every other applied feature's selection and is in that file, with `apt-get remove` without purge or autoremove, `npm uninstall -g` or `pipx uninstall`</must>
 <then>Rookery never removes a package it did not install, and a recipe has no uninstall unless it gives a `remove` tasks file</then>
 </rule>
 

@@ -79,6 +79,27 @@ func TestPackageSelection(t *testing.T) {
 	}
 }
 
+func TestHostExtrasProtectFeaturePackages(t *testing.T) {
+	p := provision.Profile{Type: "workstation",
+		Settings: map[string]any{"packages": map[string]any{
+			"add":    []any{"apt:gimp", "apt:krita", "npm:pnpm"},
+			"remove": []any{"apt:mousepad", "apt:krita"},
+		}},
+		Features: []provision.FeatureUse{{Feature: "workstation/applications",
+			Config: map[string]any{"packages": map[string]any{"add": []any{}, "remove": []any{"apt:gimp"}}}}},
+	}
+	b, err := provision.Build(p, 2, builtin(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := b.Vars[provision.AllPackageIDsVar].([]any)
+	if slices.Contains(pkgIDs(b.Features[0].Packages), "apt:gimp") ||
+		!slices.Contains(ids, "apt:gimp") || !slices.Contains(ids, "npm:pnpm") ||
+		!slices.Contains(ids, "apt:mousepad") || slices.Contains(ids, "apt:krita") {
+		t.Fatalf("unexpected protection across selections: %v", ids)
+	}
+}
+
 // TestPackageSelectionRefused: an id from a source that is no package
 // source, or a recipe no catalogue has, is refused at apply, naming it.
 func TestPackageSelectionRefused(t *testing.T) {

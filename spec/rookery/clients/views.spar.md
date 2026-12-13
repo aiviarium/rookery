@@ -246,6 +246,10 @@ Code](#hosts.host_clients).
 <must>author in `rookery.profiles` a main view that opens a host's profile from its host state or by choosing a name from the caller's paged list of hosts and lists the catalogue's features and the host types; a view `profile`, whose input is a `HostId`, that shows the profile, puts it, checks it, sets and clears a feature's secret, links to the feature's configuration and the host, and lists the profile's revisions; and a view `revision`, whose input is a profile at a revision, that shows it and restores it</must>
 </rule>
 
+<rule id="profile_packages" refs="system.server">
+<must>offer Packages on a host profile. For each selectable set, show what the profile selects and open an editor with the current choices checked. Offer searchable choices with ids and default markers, fields for extra names by source and a link to the package catalogue. Bind the host, field, revision and catalogue to the save. Show the sources to search and identify the host, any note from the search and whether the results came from the catalogue</must>
+</rule>
+
 <rule id="profile_feature" refs="system.server">
 <must>name the host on its profile. Show the labels and saved overrides of enabled features in apply order. Keep the profile open while editing features or role settings in a sheet. Offer Edit features there, grouped with Role settings by the inline `editors` view of `rookery.featureconfig` with the host's id. Read its selection, revision and settings on opening. Offer the features for that type with their names and typed fields. Warn that removing features clears their secrets. Bind the revision on save and return to the same profile</must>
 </rule>

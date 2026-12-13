@@ -227,6 +227,8 @@ func authoredFacets() []authoredFacet {
 				"get(<-input[])",
 				"setSecret(ref.host<-input[], ref.feature<-item[feature])",
 				"clearSecret(host<-input[], feature<-item[feature])",
+				"packageSets(<-input[])",
+				"savePackages(host<-input[], base<-item[revision], key<-item[key], catalogue<-item[catalogue]) starting item[selected]",
 				"get(<-input[])",
 				"history(host<-input[])",
 				"restore(host<-input[], revision<-item[revision])",

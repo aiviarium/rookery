@@ -28,6 +28,7 @@ func addRole(def *schema.Facet, host uint64, put *schema.Method) *v.View {
 	settings := sval.TypeOf(role, "Settings")
 	for i := range settings.Fields {
 		fd := &settings.Fields[i]
+		describePackages(fd)
 		fd.Flags |= schema.FieldOptional
 		if fd.Type.Kind != schema.RefOptional {
 			fd.Type = schema.Optional(fd.Type)
@@ -55,7 +56,7 @@ func (f *configFacet) getRole(ctx context.Context, call *session.ServerCall) (an
 	if err != nil {
 		return nil, err
 	}
-	values, err := sval.StructFromPlain(f.t.Facet(), sval.TypeOf(f.t.Facet(), "Settings"), r.Profile.Settings, "settings")
+	values, err := sval.StructFromPlain(f.t.Facet(), sval.TypeOf(f.t.Facet(), "Settings"), provision.MigrateSettings(r.Profile.Settings), "settings")
 	if err != nil {
 		return nil, err
 	}

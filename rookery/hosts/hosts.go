@@ -36,7 +36,7 @@ const Name = "rookery.hosts"
 var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 
 // NodeID is the hub node of a host: host. and the 32 hex digits of its id.
-func NodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }
+func NodeID(id [16]byte) string { return facet.HostNodeID(id) }
 
 type hostsFacet struct {
 	d facet.Deps
