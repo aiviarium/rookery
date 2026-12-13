@@ -56,7 +56,7 @@ let programs = [
 /// workstation.
 workstation: plugin(
   name = "Workstation",
-  version = "0.14.0",
+  version = "0.15.0",
   icon = "monitor",
   license = "MIT OR Apache-2.0",
   requires = Requires(rookery = "^2.0.0"),
@@ -159,6 +159,26 @@ workstation: plugin(
     }
 
     rdp: port(3389, label = "Remote desktop (RDP)", protocol = rdp)
+  }
+
+  /// Forward the IDE port with rookery forward HOST ide. In Files, open ~/.config/rookery/ide-token for the sign-in token.
+  ide: feature(
+    label = "Theia IDE",
+    packages = ["dbus-user-session", "libsecret-1-dev", "libx11-dev", "libxkbfile-dev", "openssl"],
+    tasks = "tasks/ide.yml",
+    guide = "templates/ide.md.j2",
+  ) {
+    Config: type {
+      /// Folder under the agent's home to open. Created if missing.
+      @label("Workspace folder")
+      workspace: String = "workspace"
+
+      /// Optional hub origin such as https://hub.example.com, without credentials.
+      @label("Sparrow hub")
+      hub: String = ""
+    }
+
+    ide: port(3100, label = "Theia IDE", protocol = http)
   }
 
   /// Node.js and the chosen toolchains for the agent, through mise and

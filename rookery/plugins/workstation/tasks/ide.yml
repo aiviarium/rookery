@@ -1,0 +1,134 @@
+---
+# The workstation role supplies Git, Python, the C++ toolchain and pkg-config.
+# The build and the IDE itself both run as the agent.
+- name: Read the Sparrow revision shipped with the feature
+  ansible.builtin.set_fact:
+    rookery_ide_revision: "{{ lookup('ansible.builtin.file', rookery_plugin_dir ~ '/files/sparrow.rev') | trim }}"
+    rookery_ide_uid: "{{ ansible_facts.getent_passwd[rookery_user][1] }}"
+- name: Check the workspace and the optional hub origin
+  ansible.builtin.assert:
+    that:
+      - rookery_ide_revision is match('^[a-f0-9]{40}\Z')
+      - rookery_workstation_workspace is match('^[a-zA-Z0-9_][a-zA-Z0-9._-]*(/[a-zA-Z0-9_][a-zA-Z0-9._-]*)*\Z')
+      - rookery_workstation_hub == '' or rookery_workstation_hub is match('^https?://([a-zA-Z0-9.-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?/?\Z')
+    fail_msg: Choose a folder under the agent's home such as projects/notes and a hub such as https://hub.example.com or leave the hub empty.
+- name: Check for an existing build of this revision
+  ansible.builtin.stat:
+    path: "{{ rookery_home }}/.local/share/rookery/ide/{{ rookery_ide_revision }}/bin/node"
+    follow: true
+  register: rookery_ide_node
+- name: Build the IDE
+  when: not rookery_ide_node.stat.exists
+  block:
+    - name: Set up mise
+      ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/tasks/mise.yml"
+    - name: Install the build script
+      ansible.builtin.copy:
+        src: "{{ rookery_plugin_dir }}/files/build-ide.sh"
+        dest: /usr/local/lib/rookery/features/build-ide
+        mode: "0755"
+    - name: Build Sparrow and Theia with the workspace toolchain
+      ansible.builtin.command:
+        argv: [timeout, -k, 30s, 30m, /usr/local/lib/rookery/features/build-ide, "{{ rookery_ide_revision }}"]
+        chdir: "{{ rookery_home }}"
+      become: true
+      become_user: "{{ rookery_user }}"
+      environment:
+        HOME: "{{ rookery_home }}"
+        MISE_YES: "1"
+        GIT_TERMINAL_PROMPT: "0"
+        GOMAXPROCS: "2"
+        MAKEFLAGS: "-j2"
+  rescue:
+    - name: Report an unsuccessful IDE build
+      ansible.builtin.fail:
+        msg: Check network access to the build tools and package registries, disk space and the build output above, then apply again.
+- name: Prepare the agent's IDE
+  become: true
+  become_user: "{{ rookery_user }}"
+  block:
+    - name: Make the agent's configuration folders
+      ansible.builtin.file:
+        path: "{{ rookery_home }}/.config/{{ item }}"
+        state: directory
+      loop: [rookery, systemd/user]
+    - name: Open or create the workspace inside the agent's home
+      ansible.builtin.shell: |
+        case "$(realpath -m "$IDE_WORKSPACE")" in
+          "$HOME"/*) mkdir -p "$IDE_WORKSPACE" ;;
+          *) echo "Choose a workspace inside the agent's home." >&2; exit 1 ;;
+        esac
+      environment:
+        HOME: "{{ rookery_home }}"
+        IDE_WORKSPACE: "{{ rookery_home }}/{{ rookery_workstation_workspace }}"
+      changed_when: false
+    - name: Install the agent's IDE service
+      ansible.builtin.copy:
+        dest: "{{ rookery_home }}/.config/systemd/user/rookery-ide.service"
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Sparrow Theia workspace
+          [Service]
+          WorkingDirectory=%h/.local/share/rookery/ide/{{ rookery_ide_revision }}/source
+          Environment="PATH=%h/.local/share/rookery/ide/{{ rookery_ide_revision }}/bin:%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
+          Environment="PORT=3100"
+          Environment="IDE_TOKEN_FILE=%h/.config/rookery/ide-token"
+          Environment="IDE_WORKSPACE=%h/{{ rookery_workstation_workspace }}"
+          Environment="SPARROW_HUB={{ rookery_workstation_hub }}"
+          ExecStart=%h/.local/share/rookery/ide/{{ rookery_ide_revision }}/bin/node heron/editors/theia/workspace.mjs
+          Restart=on-failure
+          RestartSec=5
+          [Install]
+          WantedBy=default.target
+      register: rookery_ide_unit
+- name: Start the IDE on the workstation
+  when: rookery_start_services | bool and not ansible_check_mode
+  block:
+    - name: Generate the IDE token once on this machine
+      ansible.builtin.shell: |
+        set -e
+        umask 077
+        token=$(mktemp .ide-token.XXXXXXXX)
+        openssl rand -hex 32 > "$token"
+        mv -f "$token" ide-token
+      args:
+        chdir: "{{ rookery_home }}/.config/rookery"
+        creates: "{{ rookery_home }}/.config/rookery/ide-token"
+      become: true
+      become_user: "{{ rookery_user }}"
+      no_log: true
+      register: rookery_ide_token
+    - name: Start the agent's services at boot
+      ansible.builtin.command: loginctl enable-linger {{ rookery_user }}
+      args:
+        creates: "/var/lib/systemd/linger/{{ rookery_user }}"
+    - name: Start the agent's service manager
+      ansible.builtin.systemd_service:
+        name: "user@{{ rookery_ide_uid }}.service"
+        state: started
+    - name: Start the IDE as the agent
+      ansible.builtin.systemd_service:
+        scope: user
+        name: rookery-ide.service
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if rookery_ide_unit.changed or rookery_ide_token.changed else 'started' }}"
+      become: true
+      become_user: "{{ rookery_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ rookery_ide_uid }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ rookery_ide_uid }}/bus"
+    - name: Wait for the IDE sign-in page
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3100/
+        use_proxy: false
+        timeout: 3
+      register: rookery_ide_page
+      until: rookery_ide_page.status == 200 and rookery_ide_page.x_sparrow_ide | default('') == 'workspace'
+      retries: 20
+      delay: 2
+  rescue:
+    - name: Report a startup failure
+      ansible.builtin.fail:
+        msg: Check the agent's rookery-ide.service journal and whether another service uses port 3100, then apply again.

@@ -10,6 +10,16 @@ A workstation's desktop is reached through forwards over the hub, like every por
 <must>let a forward through for callers with `use` on the host</must>
 </rule>
 
+<rule id="workspace_ide" refs="system.host_daemon">
+<when>the profile includes `workstation/ide`</when>
+<must>build Sparrow's Theia workspace at the revision the plugin supplies and run it as the [agent account](#hosts.hosts.agent_account) on loopback. Open a folder under the agent's home, chosen in the profile. Keep the person's files and installed extensions on reapply. Declare the HTTP port `ide` for the same forward as the desktop</must>
+<then>with `rookery forward studio ide` a person with use on studio can open the address it prints. The IDE's files, tools, language servers, terminals and extensions run on studio</then>
+</rule>
+
+<rule id="workspace_token" refs="system.host_daemon">
+<must>generate a separate IDE token on each workstation at first start. Keep it in the agent's private file `~/.config/rookery/ide-token`, available through `Files.read`. Require it to sign in, even over loopback. Never put the token in an address, argument or log</must>
+</rule>
+
 <rule id="desktop_sessions" refs="system.host_daemon">
 <must>give each remote desktop login as the [agent account](#hosts.hosts.agent_account) a session of its own that stays when the client leaves, with clipboard, resize and sound</must>
 </rule>

@@ -31,7 +31,7 @@ func TestBuiltin(t *testing.T) {
 		t.Fatalf("github/cli: %+v", f)
 	}
 	// The workstation plugin's features.
-	for _, id := range []string{"workstation/desktop", "workstation/toolchains", "workstation/applications"} {
+	for _, id := range []string{"workstation/desktop", "workstation/toolchains", "workstation/applications", "workstation/ide"} {
 		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || f.ForType(provision.TypeNest) {
 			t.Errorf("%s: %+v", id, f)
 		}
@@ -70,6 +70,30 @@ func TestBuiltin(t *testing.T) {
 	}
 	if probs := provision.Check(provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "host/physical", Config: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
 		t.Fatal("laptop: maybe was taken")
+	}
+}
+
+// TestWorkspaceIDE covers the profile and bundle of workspace_ide. It
+// must also work on its own, without the desktop or toolchain features.
+func TestWorkspaceIDE(t *testing.T) {
+	p := provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{
+		Feature: "workstation/ide", Config: map[string]any{"workspace": "projects/notes", "hub": "https://hub.example.com"},
+	}}}
+	b, err := provision.Build(p, 1, builtin(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rf, err := provision.RoleFeatures(b.Features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rf) != 1 {
+		t.Fatalf("got %d features, want just the IDE", len(rf))
+	}
+	ide := rf[0].(map[string]any)
+	cfg := ide["vars"].(map[string]any)
+	if ide["tasks"] != "tasks/ide.yml" || cfg["rookery_workstation_workspace"] != "projects/notes" || cfg["rookery_workstation_hub"] != "https://hub.example.com" {
+		t.Fatalf("IDE role: %v", ide)
 	}
 }
 

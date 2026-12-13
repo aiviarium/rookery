@@ -236,8 +236,7 @@ func TestConfigScope(t *testing.T) {
 	}
 }
 
-// TestWorkstationPorts checks the ports the workstation's desktops
-// declare, which are all Network.connect reaches on a workstation.
+// TestWorkstationPorts checks the ports a workstation's features declare.
 func TestWorkstationPorts(t *testing.T) {
 	ev, err := plugins.Evaluated("workstation")
 	if err != nil {
@@ -248,8 +247,12 @@ func TestWorkstationPorts(t *testing.T) {
 		"desktop": {{Port: 5901, Name: "vnc", Label: "Shared desktop (VNC)", Protocol: "vnc"},
 			{Port: 6080, Name: "novnc", Label: "Shared desktop in a browser (noVNC)", Protocol: "http"}},
 		"remote-desktop": {{Port: 3389, Name: "rdp", Label: "Remote desktop (RDP)", Protocol: "rdp"}},
+		"ide":            {{Port: 3100, Name: "ide", Label: "Theia IDE", Protocol: "http"}},
 		"toolchains":     nil,
 		"applications":   nil,
+	}
+	if len(d.Features) != len(want) {
+		t.Fatalf("got %d workstation features, want %d", len(d.Features), len(want))
 	}
 	for _, f := range d.Features {
 		w, ok := want[f.ID]

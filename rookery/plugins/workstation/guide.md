@@ -7,13 +7,23 @@ with on a workstation.
 | --- | --- |
 | `workstation/desktop` | One XFCE session on display :1 as the agent, in TigerVNC with noVNC beside it, which the console's Remote desktop tab draws through the hub, and a guide for agents |
 | `workstation/remote-desktop` | xrdp on 127.0.0.1:3389 with an XFCE session per login as the agent, which `rookery desktop HOST` opens in a native RDP client through the hub |
+| `workstation/ide` | Theia on 127.0.0.1:3100 with terminals, extensions and language servers on the workstation |
 | `workstation/toolchains` | Node.js and the toolchains of the chosen categories, through mise and Ubuntu's packages, and Chrome |
 | `workstation/applications` | LibreOffice, GIMP, Firefox, the command line programs the agent works with and Python tools for documents |
 
-`workstation/desktop` declares its VNC (5901) and noVNC (6080) ports and
-`workstation/remote-desktop` its RDP port (3389): people with use on the
-host reach them with `rookery forward HOST PORT`, through the hub, and
-nothing else on the host listens for them beyond the loopback.
+Use `rookery forward HOST PORT` to reach a service through the hub. Each
+listens on loopback. The port names are `vnc`, `novnc`, `rdp` and `ide`.
+
+## Theia IDE
+
+Add `workstation/ide` to the profile and apply it. The first apply builds
+the IDE from the Sparrow revision in `files/sparrow.rev`. The plugin pins
+that revision so each workstation builds the same IDE.
+
+Open the address printed by `rookery forward HOST ide`. In the host's
+Files view, open `.config/rookery/ide-token` in the agent's home and copy
+the token into the sign-in form. The IDE opens `~/workspace` by default.
+Set `workspace` to another folder under the agent's home to change it.
 
 ## Heavy commands
 

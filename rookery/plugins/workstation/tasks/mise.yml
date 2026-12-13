@@ -1,0 +1,21 @@
+---
+# mise's own installer reads its latest version from the same file.
+- name: Find the latest mise
+  ansible.builtin.uri:
+    url: https://mise.jdx.dev/VERSION
+    return_content: true
+    timeout: 30
+  register: rookery_toolchains_mise_latest
+  changed_when: false
+- name: Download mise
+  vars:
+    rookery_toolchains_mise_version: "{{ rookery_toolchains_mise_latest.content | trim | regex_replace('^v', '') }}"
+    rookery_toolchains_mise_url: "https://github.com/jdx/mise/releases/download/v{{ rookery_toolchains_mise_version }}"
+    rookery_toolchains_mise_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'x64' }}"
+  ansible.builtin.get_url:
+    url: "{{ rookery_toolchains_mise_url }}/mise-v{{ rookery_toolchains_mise_version }}-linux-{{ rookery_toolchains_mise_arch }}"
+    # The release's own list of checksums, which names the file for both architectures.
+    checksum: "sha256:{{ rookery_toolchains_mise_url }}/SHASUMS256.txt"
+    timeout: 120
+    dest: /usr/local/bin/mise
+    mode: "0755"

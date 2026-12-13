@@ -46,6 +46,22 @@ The command ids are `rookery.host.terminal`, `rookery.host.forward`, `rookery.ho
 
 The files of a host follow the rules of its `Files` service: they stay inside the host's roots.
 
+## Theia IDE on a workstation {#theia_ide}
+
+Add **Theia IDE** to the workstation's profile and apply it. The first apply builds the IDE. It runs under the agent's account, including terminals, Git, extensions and language servers. You can use it without a desktop.
+
+```sh
+rookery profile set ws-1 --keep --feature workstation/ide
+rookery apply ws-1
+rookery forward ws-1 ide
+```
+
+Open the address the forward prints. In VS Code you can also choose **Forward a port**, **3100 (Theia IDE)** and **Open in browser**. In the host's **Files** view, open `.config/rookery/ide-token` under the agent's home. Copy the token into the sign-in form.
+
+On Linux with Wayland and the default agent account, you can copy the token straight to your clipboard with `rookery file get ws-1 /home/agent/.config/rookery/ide-token - | wl-copy`.
+
+The **Workspace folder** setting chooses the folder to open under the agent's home. Its default is `workspace`. To connect the IDE to a hub, set **Sparrow hub** to an origin such as `https://hub.example.com`. Keep credentials out of this setting.
+
 ## RDP from the command line {#rdp_from_the_command_line}
 
 Add `workstation/remote-desktop` to the profile and apply it:
