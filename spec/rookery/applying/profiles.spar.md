@@ -53,6 +53,10 @@ actions and the provisioner types it offers.
 <must>leave `put` as it is for every client that sends the whole profile</must>
 </rule>
 
+<rule id="edit_features" refs="system.server">
+<must>let a caller read the current feature selection and its explicit settings in `FeatureConfig.getFeatures`. Use the host’s profile type and revision. Let a manager save the selection with `saveFeatures` against that revision and catalogue. Reject a stale revision or catalogue and incompatible feature selections. Use the installed features’ configuration types. Presence includes a feature, even with no settings. Absence removes it. Preserve role settings, features outside the editor and the order of retained features. Check the result as a profile before saving</must>
+</rule>
+
 <rule id="typed_role" refs="system.server">
 <must>offer `getRole` and `saveRole` in `rookery.featureconfig` at the access of reading and saving a profile. Read the host's current profile type, revision and explicit overrides typed from the role's Settings. Require manage on that host and the revision read to replace those overrides. Validate and save a new profile revision without changing its type or features or applying it. Leave omitted settings to their defaults</must>
 </rule>

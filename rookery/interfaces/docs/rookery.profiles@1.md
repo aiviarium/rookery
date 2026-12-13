@@ -4,9 +4,9 @@
 
 Hosts' profiles, with revisions: what an apply makes of a host. And the catalogue of host types, role settings and plugin features a profile can hold.
 
-- Version: 1.6.0
+- Version: 1.7.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `01c60e91664b1cd309b78cf146a0eed613ec24eefc72c8032c47a9e2032fe0e40e`
+- Hash: `01995087006047e4b40153c829fbb6533ebe6d7af9828758c0d835904b6cf3597b`
 - Vectors: [vectors/rookery.profiles@1.json](../vectors/rookery.profiles@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -103,6 +103,9 @@ struct 129. A host's profile at one revision.
 | 4 | `settings` | [ValueMap](#valuemap) | The role's settings: a value of the catalogue's role Settings, by field name. |
 | 5 | `updatedAt` | timestamp | When this revision was made. |
 | 6 | `updatedBy` | [Principal](#principal) | Who made it. |
+| 7 | `name` | string, optional | The current name of the host. |
+| 8 | `enabled` | list<[EnabledFeature](#enabledfeature)>, optional | Enabled features in apply order, with catalogue labels for the current overrides. |
+| 9 | `overrides` | list<[RoleOverride](#roleoverride)>, optional | Explicit role settings with their catalogue labels. |
 
 ### ProfileDraft
 
@@ -228,6 +231,27 @@ struct 141. A secret a feature declares, as a client shows it.
 | 1 | `label` | string | Its name for people. |
 | 2 | `help` | string, optional | What it is for, for people. |
 | 3 | `file` | string, optional | A path on the host it is written to, ~ being the agent's home. |
+
+### EnabledFeature
+
+struct 142. A feature as it appears in a saved profile.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `feature` | string | Its identifier. |
+| 1 | `label` | string | The installed feature’s label, or its identifier if no longer installed. |
+| 2 | `summary` | string | A short description of the overrides. |
+| 3 | `secrets` | list<string>, optional | The names of secrets with a value. |
+
+### RoleOverride
+
+struct 143. One saved role setting at a glance.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `key` | string | Its field name. |
+| 1 | `label` | string | Its label in the role's catalogue. |
+| 2 | `summary` | string | Its value or a short description for a structured setting. |
 
 ### HostType
 

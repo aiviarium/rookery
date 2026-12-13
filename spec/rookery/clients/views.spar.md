@@ -247,11 +247,11 @@ Code](#hosts.host_clients).
 </rule>
 
 <rule id="profile_feature" refs="system.server">
-<must>offer Configure feature from a host's profile. Open the `configure` view of `rookery.featureconfig` with that host's id. Ask for the feature and its typed settings, explain that saving replaces its configuration and offer the base revision for a checked change. Return to the same host's profile on success</must>
+<must>name the host on its profile. Show the labels and saved overrides of enabled features in apply order. Keep the profile open while editing features or role settings in a sheet. Offer Edit features there, grouped with Role settings by the inline `editors` view of `rookery.featureconfig` with the host's id. Read its selection, revision and settings on opening. Offer the features for that type with their names and typed fields. Warn that removing features clears their secrets. Bind the revision on save and return to the same profile</must>
 </rule>
 
 <rule id="profile_role" refs="system.server">
-<must>offer Role settings on a host's profile. Bind the host and revision and ask for the settings declared for its type, with their titles, help, choices and existing overrides. Return to the same profile on save. Let a person edit or check the profile's type and features while keeping the role settings, and keep the full profile form as an advanced command even when no feature has a configuration</must>
+<must>show the saved role overrides under their catalogue labels and offer Role settings on a host's profile. Bind the host and revision and ask for the settings declared for its type, with their titles, help, choices and existing overrides. Return to the same profile on save. Let a person change the type or check the profile while keeping its features and role settings, and keep the full profile form as an advanced command even when no feature has a configuration</must>
 </rule>
 
 <rule id="plugins_views" refs="system.server">

@@ -107,16 +107,28 @@ func TestConfigureFeatureView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Input != sval.TypeOf(def, "HostId").ID || len(v.Body) != 1 || v.Body[0].Tag != viewsiface.ElementForm {
-		t.Fatal("expected a feature form for a host")
+	read := v.Body[0].Show
+	get, _ := def.Method(read.Call.Method)
+	if v.Input != sval.TypeOf(def, "HostId").ID || get.Name != "getFeatures" || read.Call.Set[0].From.Tag != viewsiface.SourceInput {
+		t.Fatal("configure must read features for the host")
 	}
-	form := v.Body[0].Form
+	form := read.Display.Each[0].Form
 	method, _ := def.Method(form.Call.Method)
-	if method == nil || method.Name != "set" || len(form.Call.Set) != 1 || !slices.Equal(form.Call.Set[0].To, []uint64{0}) || form.Call.Set[0].From.Tag != viewsiface.SourceInput {
-		t.Fatal("configure must supply the host to set")
+	set := form.Call.Set
+	if method.Name != "saveFeatures" || len(set) != 3 || !slices.Equal(set[2].To, []uint64{3}) || !slices.Equal(set[2].From.Item, []uint64{3}) || !slices.Equal(set[0].To, []uint64{0}) || set[0].From.Tag != viewsiface.SourceInput ||
+		!slices.Equal(set[1].To, []uint64{1}) || set[1].From.Tag != viewsiface.SourceItem || !slices.Equal(set[1].From.Item, []uint64{1}) || form.Confirm == "" {
+		t.Fatal("save must confirm and bind the host and current revision")
 	}
-	if len(form.Fields) != 2 || !slices.Equal(form.Fields[0].Path, []uint64{2}) || !slices.Equal(form.Fields[1].Path, []uint64{1}) {
-		t.Fatal("ask only for the feature config and base revision")
+	fields := sval.TypeOf(def, "FeatureSelection").Fields
+	if len(fields) != len(form.Fields) || len(fields) != len(form.Initial) || len(fields) == 0 {
+		t.Fatal("missing feature fields")
+	}
+	for i, fd := range fields {
+		field, initial := form.Fields[i], form.Initial[i]
+		path := []uint64{2, fd.Tag}
+		if !fd.Optional() || field.When == nil || !slices.Equal(field.Path, path) || !slices.Equal(initial.To, path) || initial.From.Tag != viewsiface.SourceItem || !slices.Equal(initial.From.Item, path) {
+			t.Errorf("expected a conditional selection with current config for %s", fd.Name)
+		}
 	}
 	next := form.Then
 	if next == nil || next.Facet == nil || next.Facet.Value.Text != profiles.Name || next.View != "profile" || next.Input == nil || len(next.Input.Set) != 1 || next.Input.Set[0].From.Tag != viewsiface.SourceInput {

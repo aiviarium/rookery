@@ -63,7 +63,7 @@ func Definition(cat provision.Catalogue) (*schema.Facet, map[string]string, erro
 	def := &schema.Facet{Name: ConfigName, Version: firstVersion, Annotations: schema.Annotations{
 		"sparrow.title":    cbor.AppendText(nil, "Feature config"),
 		"sparrow.category": cbor.AppendText(nil, "Operations"),
-		"sparrow.doc":      cbor.AppendText(nil, "Sets one plugin feature's config in a host's profile, typed as the feature's own. The facet follows the installed plugins."),
+		"sparrow.doc":      cbor.AppendText(nil, "Edit a host’s role settings and installed features using the current catalogue."),
 	}}
 	b := &builder{nextType: copiedBase, nextSigil: copiedBase, names: map[string]bool{host.Name: true}, lib: map[uint64]bool{host.ID: true}}
 	variants := map[string]string{}
@@ -124,7 +124,12 @@ func Definition(cat provision.Catalogue) (*schema.Facet, map[string]string, erro
 		ID: setFeatureMethod, Name: "set", Input: schema.Named(setFeatureType), Output: schema.Named(schema.TypeUint),
 		Errors: slices.Clone(put.Errors), Annotations: ann}}}}
 	role := addRole(def, host.ID, put)
-	views, err := viewsiface.AuthoredAnnotation(map[string]*viewsiface.View{"configure": configureView(host.ID), "role": role})
+	configure := addFeatures(def, host.ID, put, cat, union)
+	editors := &viewsiface.View{Title: "Edit profile", Input: host.ID, Body: []viewsiface.Element{viewsiface.El(viewsiface.Stack{
+		Axis: viewsiface.AxisHorizontal, Wrap: true, Density: viewsiface.DensityCompact,
+		Body: []viewsiface.Element{configure.Body[0], role.Body[0]},
+	})}}
+	views, err := viewsiface.AuthoredAnnotation(map[string]*viewsiface.View{"configure": configure, "role": role, "editors": editors})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,25 +146,6 @@ func Definition(cat provision.Catalogue) (*schema.Facet, map[string]string, erro
 		return nil, nil, fmt.Errorf("profiles: the feature config facet: %w", err)
 	}
 	return def, variants, nil
-}
-
-// The catalogue supplies the variants of config. Bind the host once so
-// a change from its profile cannot land on a different host.
-func configureView(hostType uint64) *viewsiface.View {
-	host := viewsiface.Source{Tag: viewsiface.SourceInput, Input: []uint64{}}
-	form := viewsiface.Form{
-		Command: viewsiface.Command{
-			Common: viewsiface.Common{ID: "configure"},
-			Call:   &viewsiface.Call{Method: setFeatureMethod, Set: []viewsiface.Assign{{To: []uint64{0}, From: host}}},
-			Label:  "Configure feature", Icon: "sliders-horizontal", Emphasis: viewsiface.EmphasisPrimary, Then: profileLink(host),
-		},
-		Present: viewsiface.PresentInline, Submit: "Save",
-		Fields: []viewsiface.FormField{
-			{Path: []uint64{2}, Label: "Feature", Help: "Saving replaces this feature's settings. Apply the profile to activate them."},
-			{Path: []uint64{1}, Label: "Base revision", Help: "Optional. Set it to prevent overwriting a newer profile."},
-		},
-	}
-	return &viewsiface.View{Title: form.Label, Icon: form.Icon, Input: hostType, Width: viewsiface.WidthMedium, Body: []viewsiface.Element{viewsiface.El(form)}}
 }
 
 func profileLink(host viewsiface.Source) *viewsiface.ViewLink {

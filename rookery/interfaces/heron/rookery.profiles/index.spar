@@ -1,4 +1,4 @@
-// rookery.profiles 1.5.0, generated from its document by heron's
+// rookery.profiles 1.7.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/sparrow@3", "std/site@2")
@@ -56,6 +56,34 @@ Profile: type {
   updated_at: Timestamp
   /// Who made it.
   updated_by: Principal
+  /// The current name of the host.
+  name?: String
+  /// Enabled features in apply order, with catalogue labels for the current overrides.
+  enabled?: List(EnabledFeature)
+  /// Explicit role settings with their catalogue labels.
+  overrides?: List(RoleOverride)
+}
+
+/// One saved role setting at a glance.
+RoleOverride: type {
+  /// Its field name.
+  key: String
+  /// Its label in the role's catalogue.
+  label: String
+  /// Its value or a short description for a structured setting.
+  summary: String
+}
+
+/// A feature as it appears in a saved profile.
+EnabledFeature: type {
+  /// Its identifier.
+  feature: String
+  /// The installed feature’s label, or its identifier if no longer installed.
+  label: String
+  /// A short description of the overrides.
+  summary: String
+  /// The names of secrets with a value.
+  secrets?: List(String)
 }
 
 /// A profile to check or store.
@@ -190,7 +218,7 @@ Catalogue: type {
   features: List(FeatureInfo)
 }
 
-rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.6.0", case = camel, doc_key = "doc") {
+rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.7.0", case = camel, doc_key = "doc") {
   service(profiles, id = 0, name = "Profiles") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -248,6 +276,8 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.6.0", ca
   SecretRef = struct(139)
   SetSecret = struct(140)
   FeatureSecretInfo = struct(141)
+  EnabledFeature = struct(142)
+  RoleOverride = struct(143)
   HostType = enum(560, sigils = [560, 561, 562])
 }
 
@@ -256,7 +286,7 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.6.0", ca
 /// Hosts' profiles and what they can hold.
 @display("Profiles")
 @icon("list-checks")
-rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = camel, implements = rookery_profiles_v1) {
+rookery_profiles: sparrow.facet("rookery.profiles", version = "1.7.0", case = camel, implements = rookery_profiles_v1) {
   annotation("sparrow.category", "Infrastructure")
 
   view("", {
@@ -289,7 +319,6 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = ca
 
   view("profile", {
     title = "Profile",
-    summary = "A host's profile: its type, settings and features, how it changed, and how to change it.",
     icon = "list-checks",
     input = HostId,
     width = wide,
@@ -302,19 +331,17 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = ca
           {to = [profile, features], from = {item = [features]}},
           {to = [profile, settings], from = {item = [settings]}},
         ],
-        label = "Edit the profile", icon = "pencil", emphasis = primary, present = sheet, submit = "Save",
-        fields = [{path = [profile, type]}, {path = [profile, features]}],
+        label = "Change type", icon = "pencil", present = dialog, submit = "Save",
+        fields = [{path = [profile, type], label = "Host type"}],
         then = {view = "profile", input = {type = HostId, set = [{to = [], from = {item = [host]}}]}},
       }},
-      {link = {id = "role", view = "role", facet = "rookery.featureconfig", label = "Role settings", icon = "settings", input = {set = [{to = [], from = {input = []}}]}}},
       {form = {
         id = "check", call = {method = check, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
         initial = [{to = [profile, type], from = {item = [type]}}, {to = [profile, features], from = {item = [features]}}, {to = [profile, settings], from = {item = [settings]}}],
-        label = "Check the profile", icon = "shield-check", emphasis = secondary, present = dialog, submit = "Check", result = {},
-        fields = [{path = [profile, type]}, {path = [profile, features]}],
+        label = "Check profile", icon = "shield-check", menu = true, present = dialog, submit = "Check", result = {},
+        fields = [{path = [profile, type], label = "Host type"}],
       }},
-      {link = {id = "typed", view = "configure", facet = "rookery.featureconfig", label = "Configure feature", icon = "sliders-horizontal", input = {set = [{to = [], from = {input = []}}]}}},
-      {link = {id = "apply", view = "host", facet = "rookery.hosts", label = "Open host", icon = "server", input = {set = [{to = [], from = {input = []}}]}}},
+      {link = {id = "apply", view = "host", facet = "rookery.hosts", label = "Open host", icon = "server", menu = true, input = {set = [{to = [], from = {input = []}}]}}},
       {form = {
         id = "advanced", call = {method = put, set = [{to = [host], from = {input = []}}]}, load = {method = get, set = [{to = [], from = {input = []}}]},
         initial = [
@@ -329,15 +356,14 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = ca
     ],
     body = [
       {show = {id = "profile", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {each = [
-        {record = {id = "head", item = {title = [type], time = [updated_at], person = [updated_by]}, groups = [{fields = [[host], [revision], [type], [updated_at], [updated_by]], columns = 5}]}},
+        {record = {id = "head", item = {title = [name], status = [type], time = [updated_at]}, groups = [{fields = [[revision]]}]}},
       ]}}},
+      {link = {id = "editors", view = "editors", facet = "rookery.featureconfig", present = inline, input = {set = [{to = [], from = {input = []}}]}}},
       {tabs = {id = "tabs", tabs = [
         {id = "features", title = "Features", icon = "puzzle", body = [
-          {text = {id = "features-help", text = "In the order they apply."}},
           {collection = {
-            id = "feature-use", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [features], key = [feature], layout = table, density = compact,
-            item = {title = [feature], subtitle = [secrets]},
-            columns = [[feature], [secrets], [config]],
+            id = "feature-use", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [enabled], key = [feature], layout = list, density = compact,
+            item = {title = [label], summary = [summary], badges = [[secrets]]},
             actions = [
               {form = {
                 id = "set-secret", call = {method = set_secret, set = [{to = [ref, host], from = {input = []}}, {to = [ref, feature], from = {item = [feature]}}]},
@@ -350,10 +376,13 @@ rookery_profiles: sparrow.facet("rookery.profiles", version = "1.6.0", case = ca
                 confirm = "Forget this secret? The host keeps working until its next apply.", fields = [{path = [name], label = "Secret name", help = "The secret to forget."}],
               }},
             ],
-            empty = "This profile has no feature.",
+            empty = "No features enabled.",
           }},
         ]},
-        {id = "settings", title = "Settings", icon = "sliders-horizontal", body = [{show = {id = "settings-show", call = {method = get, set = [{to = [], from = {input = []}}]}, display = {fields = [[settings]]}}}]},
+        {id = "settings", title = "Settings", icon = "sliders-horizontal", body = [{collection = {
+          id = "overrides", call = {method = get, set = [{to = [], from = {input = []}}]}, path = [overrides], key = [key], layout = list, density = compact,
+          item = {title = [label], summary = [summary]}, empty = "Using role defaults.",
+        }}]},
         {id = "history", title = "History", icon = "history", body = [{collection = {
           id = "revisions", call = {method = history, set = [{to = [host], from = {input = []}}]}, key = [revision], layout = table, density = compact,
           item = {title = [revision], time = [at], person = [by]},

@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -15,6 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
@@ -426,17 +430,86 @@ func itoa(i int) string {
 	return itoa(i/10) + digits[i%10:i%10+1]
 }
 
+// Keep the full values in the draft. The lists only need a short description.
+func settingSummary(value any) string {
+	switch v := value.(type) {
+	case bool:
+		if v {
+			return "On"
+		}
+		return "Off"
+	case string:
+		if v == "" {
+			return "Empty"
+		}
+		return v
+	case []any:
+		return fmt.Sprintf("%d items", len(v))
+	case map[string]any:
+		return strings.Join(slices.Sorted(maps.Keys(v)), ", ")
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+func overrideSummary(ft provision.Feature, values map[string]any) string {
+	if len(values) == 0 {
+		return "Defaults"
+	}
+	labels := map[string]string{}
+	if ft.Facet != nil {
+		if cfg := configOf(ft.Facet); cfg != nil {
+			for _, fd := range cfg.Fields {
+				labels[fd.Name] = plugindef.AnnotationText(fd.Annotations, "sparrow.title")
+			}
+		}
+	}
+	var parts []string
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		label := labels[key]
+		if label == "" {
+			label = key
+		}
+		parts = append(parts, label+" "+settingSummary(values[key]))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (f *profilesFacet) roleOverrides(values map[string]any) []any {
+	out := []any{}
+	for _, fd := range sval.TypeOf(provision.RoleFacet(), "Settings").Fields {
+		if val, ok := values[fd.Name]; ok {
+			label := plugindef.AnnotationText(fd.Annotations, "sparrow.title")
+			if label == "" {
+				label = fd.Name
+			}
+			out = append(out, f.t.MustStruct("RoleOverride", map[string]any{"key": fd.Name, "label": label, "summary": settingSummary(val)}))
+		}
+	}
+	return out
+}
+
 func (f *profilesFacet) profileOut(ctx context.Context, h rk.Host, r Record) (any, error) {
-	features := []any{}
+	features, enabled := []any{}, []any{}
+	// A profile must remain readable even when its catalogue is unavailable.
+	cat, _, _ := f.d.Catalogue(ctx)
 	for _, u := range r.Profile.Features {
 		fu := map[string]any{"feature": u.Feature, "config": sval.ValuesOut(f.t, u.Config)}
 		names, err := f.s.SecretNames(ctx, h, u.Feature)
 		if err != nil {
 			return nil, err
 		}
+		ft, _ := cat.Feature(u.Feature)
+		label := ft.Label
+		if label == "" {
+			label = u.Feature
+		}
+		summary := map[string]any{"feature": u.Feature, "label": label, "summary": overrideSummary(ft, u.Config)}
 		if len(names) > 0 {
 			fu["secrets"] = strs(names)
+			summary["secrets"] = strs(names)
 		}
+		enabled = append(enabled, f.t.MustStruct("EnabledFeature", summary))
 		features = append(features, f.t.MustStruct("FeatureUse", fu))
 	}
 	by := r.By
@@ -447,6 +520,6 @@ func (f *profilesFacet) profileOut(ctx context.Context, h rk.Host, r Record) (an
 	if typ == "" {
 		typ = string(h.Type)
 	}
-	return f.t.Struct("Profile", map[string]any{"host": value.UUID(h.ID), "revision": r.Revision, "type": f.t.Enum("HostType." + typ),
-		"features": features, "settings": sval.ValuesOut(f.t, r.Profile.Settings), "updatedAt": r.At, "updatedBy": by})
+	return f.t.Struct("Profile", map[string]any{"name": h.Name, "host": value.UUID(h.ID), "revision": r.Revision, "type": f.t.Enum("HostType." + typ),
+		"overrides": f.roleOverrides(r.Profile.Settings), "enabled": enabled, "features": features, "settings": sval.ValuesOut(f.t, r.Profile.Settings), "updatedAt": r.At, "updatedBy": by})
 }

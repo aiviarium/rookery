@@ -629,7 +629,7 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.13.0", case = camel, 
         {link = {id = "terminal", view = "terminal", facet = {item = [facet]}, label = "Open terminal", icon = "terminal", when = {compare = {source = {item = [terminal_ready]}, value = true}}}},
         {link = {id = "desktop", view = "desktop", facet = {item = [facet]}, label = "Open desktop", icon = "monitor", when = {compare = {source = {item = [desktop_ready]}, value = true}}}},
         {link = {id = "record", view = "host", label = "Open host", icon = "server", input = {type = HostId, set = [{to = [], from = {input = []}}]}}},
-        {link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Host profile", icon = "list-checks", input = {set = [{to = [], from = {input = []}}]}}},
+        {link = {id = "profile", facet = "rookery.profiles", view = "profile", label = "Edit profile", icon = "pencil", input = {set = [{to = [], from = {input = []}}]}}},
       ]}},
     ]}}}],
   })
